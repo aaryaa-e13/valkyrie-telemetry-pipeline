@@ -168,6 +168,12 @@ LATE_EXTRA_FIELDS = (StructField("watermark_used", TimestampType(), True),
                      StructField("lag_behind_wm_ms", LongType(), True))
 # Phase 3: soft-rule flags on silver and late rows ([] = none; NULL = row from before Phase 3).
 QUALITY_FLAGS = StructField("quality_flags", ArrayType(StringType()), True)
+# Slice 3 (D3.8): who wrote the row. NULL = the stream; "replay" + its replay_id = a replay
+# (streaming/replay.py). The stream's MERGEs name their columns (D3.4) and never set
+# these, so they stay NULL on every stream row and the per-batch work is unchanged.
+ORIGIN_REPLAY = "replay"
+REPLAY_FIELDS = (StructField("origin", StringType(), True),
+                 StructField("replay_id", StringType(), True))
 REASON, REASONS = "_reason", "_reasons"            # internal plan columns, never written
 # Carried in the plan for the DLQ rows; never written to silver or late.
 PLAN_EXTRA = (REASON, REASONS, "raw_value", "ingest_date")
@@ -313,8 +319,10 @@ def _base_silver_schema(bronze_df: DataFrame) -> StructType:
 
 def silver_schema(bronze_df: DataFrame) -> StructType:
     """Silver schema derived from bronze's, every column nullable (like bronze, D2.2),
-    plus Phase 3's quality_flags at the end (where ALTER ADD COLUMNS puts it)."""
-    return StructType([*_base_silver_schema(bronze_df).fields, QUALITY_FLAGS])
+    plus Phase 3's quality_flags and slice 3's origin/replay_id at the end (where
+    ALTER ADD COLUMNS puts them)."""
+    return StructType([*_base_silver_schema(bronze_df).fields, QUALITY_FLAGS,
+                       *REPLAY_FIELDS])
 
 
 def late_schema(bronze_df: DataFrame) -> StructType:
@@ -424,20 +432,23 @@ def ensure_silver_tables(spark: SparkSession, cfg: SilverJobConfig) -> None:
     where they would hide lost data):
       * slice 4: control's slice 4 columns; the late table for an existing silver;
       * Phase 3: control's Phase 3 columns; `quality_flags` on silver and late; the
-        DLQ, resolutions and replays tables for an existing silver.
+        DLQ, resolutions and replays tables for an existing silver;
+      * slice 3: `origin` and `replay_id` on silver and late (D3.8).
     """
     from delta.tables import DeltaTable
 
     bronze = spark.read.format("delta").load(cfg.bronze_path)
     _ensure_table(spark, cfg.table_path, silver_schema(bronze), PARTITION_COLUMN, "silver")
-    _add_missing_columns(spark, cfg.table_path, silver_schema(bronze), "silver", "Phase 3")
+    _add_missing_columns(spark, cfg.table_path, silver_schema(bronze), "silver",
+                         "Phase 3 / slice 3 replay")
     control_had_rows = table_has_data(spark, cfg.control_path)
     _ensure_table(spark, cfg.control_path, CONTROL_SCHEMA, None, "silver control")
     _add_missing_columns(spark, cfg.control_path, CONTROL_SCHEMA, "control",
                          "slice 4 D2.4 / Phase 3")
     late_existed = DeltaTable.isDeltaTable(spark, cfg.late_path)
     _ensure_table(spark, cfg.late_path, late_schema(bronze), None, "silver late")
-    _add_missing_columns(spark, cfg.late_path, late_schema(bronze), "late", "Phase 3")
+    _add_missing_columns(spark, cfg.late_path, late_schema(bronze), "late",
+                         "Phase 3 / slice 3 replay")
     if not late_existed and control_had_rows:
         log.warning("upgrade: late table created for an existing silver (slice 4, D2.4); "
                     "earlier batches had no watermark", extra={"fields": {

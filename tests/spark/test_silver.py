@@ -127,6 +127,48 @@ def test_process_batch_inserts_once_and_replay_writes_nothing(spark: SparkSessio
 
 
 @fast
+def test_origin_and_replay_id_columns_new_and_upgraded_tables(spark: SparkSession,
+                                                              tmp_path: Path) -> None:
+    """D3.8: silver and late get origin/replay_id; the stream writes NULL into both.
+
+    Fresh tables are created with them. Tables from before slice 3 get them by the
+    start-up upgrade (ALTER ADD COLUMNS, still append-only), and old rows read NULL.
+    """
+    from pyspark.sql.types import StructType
+
+    from streaming import silver as sv
+
+    names = {f.name for f in sv.REPLAY_FIELDS}
+    assert names == {"origin", "replay_id"}
+    fresh = _ready(spark, tmp_path / "fresh")
+    for path in (fresh.table_path, fresh.late_path):
+        assert names <= set(spark.read.format("delta").load(path).columns)
+    process_batch(_bronze_rows(spark, [(1, "e-1", T0)]), 0, fresh, "q-1")
+    assert [(r.event_id, r.origin, r.replay_id) for r in _silver(spark, fresh).collect()] \
+        == [("e-1", None, None)]
+
+    from tests.spark.silver_helpers import _bronze, _cfg
+
+    old = _cfg(tmp_path / "old")
+    _bronze(spark, old, [])
+    bronze = spark.read.format("delta").load(old.bronze_path)
+    for path, schema, part, what in (
+            (old.table_path, sv.silver_schema(bronze), sv.PARTITION_COLUMN, "silver"),
+            (old.late_path, sv.late_schema(bronze), None, "silver late")):
+        pre = StructType([f for f in schema.fields if f.name not in names])
+        sv._ensure_table(spark, path, pre, part, what)
+        assert names.isdisjoint(spark.read.format("delta").load(path).columns)
+    sv.ensure_silver_tables(spark, old)        # the start-up upgrade (prepare_silver)
+    process_batch(_bronze_rows(spark, [(1, "e-1", T0)]), 0, old, "q-1")
+    for path in (old.table_path, old.late_path):
+        assert names <= set(spark.read.format("delta").load(path).columns)
+        assert spark.sql(f"DESCRIBE DETAIL delta.`{path}`").first()["properties"][
+            "delta.appendOnly"] == "true"
+    assert [(r.event_id, r.origin, r.replay_id) for r in _silver(spark, old).collect()] \
+        == [("e-1", None, None)]
+
+
+@fast
 def test_cross_batch_duplicate_is_not_inserted_again(spark: SparkSession, tmp_path: Path,
                                                      tail_offsets: Any) -> None:
     cfg = _ready(spark, tmp_path)
