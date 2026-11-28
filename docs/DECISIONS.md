@@ -1901,3 +1901,34 @@ Plan `docs/plans/phase3-slice2-plan.md`, approved with these decisions:
 - **Noted, not changed:** the control row's `clamped_rows` still counts a keyed row with
   Kafka time < event_time even when the row is past the S1 tolerance and so not in m_k. It
   is a report counter only (no rule reads it).
+
+### D3.8 Slice 3: replay of DLQ rows under a newer rules version, the lease, R12 (2026-11-28)
+Plan `docs/plans/phase3-slice3-plan.md`, approved with these decisions:
+- **Q1 A:** verify's `spark-tools` default limit goes 1536m → 2g (`SPARK_TOOLS_MEM_LIMIT`);
+  its heap stays 1g. Slice 2 verify reached its 1.5 GiB limit once (D3.7 results).
+- **Q2 A:** the stream stays on rules v1 after a replay, so `new_region` stays predictable
+  (corrupt.py: DLQ `bad_enum` under v1) and smoke-bad stays judgeable.
+- **Q3 A:** replay needs P == C == T. If a stop left a batch in flight (P == C + 1, D3.2
+  P3), the laptop wrapper first lets the job finish it (start, wait for `commits/P` and
+  idle, graceful stop), at most twice, then refuses. This happens before the lease exists.
+- **Q4 A:** the selection is lake-wide: every D_open row with the given reasons and an
+  older rules version. smoke-replay run 1 therefore also replays slice 2's open SEA rows.
+- **Q5:** the live runs, approved as one batch: 3 × `make smoke-replay` + 5 × `make smoke`
+  (about 805 events), including 3 lease probes.
+- **Q6:** the wrapper removes its own lease after a completed replay. `make replay-unlock`
+  exists, but is never run without asking the project owner.
+
+**Memory lines, changed at approval (plan 2.4 replaced).** The rule behind the change: no
+"limit minus a margin" lines for the batch containers. JVM non-heap memory grows into the
+room it is given, so a peak near the limit is not by itself a fault.
+- `spark-tools` and `spark-batch`: **STOP only on an OOM kill.** Peak, anon, heap and swap
+  are reported only.
+- The laptop sum: reported only. The limits of the containers that can run at once add up
+  to at most 6.25 GiB (Kafka 1 + job 3 + spark-tools 2 + simulator 0.25).
+- The job's lines stay as written, and each one is a STOP: container peak ≤ 2.8 GiB,
+  GC ≤ 10 %, 0 OOM kills, 0 swap, and the growth line on same-target runs (Part B,
+  5 × smoke: growth 3 → 4 and 4 → 5 ≤ 0.1 GiB, D3.3). The heap peak is reported (it
+  cannot reach 1.6 GiB with `-Xmx1536m`, D3.7 condition 2).
+
+**Build rule:** build in plan order, the pins first. If a pin in step 1 contradicts the
+plan: STOP and report.
