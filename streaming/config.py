@@ -104,6 +104,9 @@ class SilverJobConfig:
     dlq_path: str = ""
     resolutions_path: str = ""
     replays_path: str = ""
+    # The writer lease file (streaming/lease.py, D3.8). Empty = <parent of control_path>/
+    # writer.lease. While it exists the job refuses to start (a replay is writing).
+    lease_path: str = ""
     # Quality rules version (streaming/gates.py). Fixed while a batch is in flight.
     rules_version: int = 1
     # Start although the silver checkpoint and silver/control tables disagree
@@ -129,6 +132,10 @@ class SilverJobConfig:
         if not self.replays_path:
             object.__setattr__(self, "replays_path",
                                str(Path(self.control_path).parent / "replays"))
+        if not self.lease_path:
+            from streaming.lease import default_path
+
+            object.__setattr__(self, "lease_path", str(default_path(self.control_path)))
         if isinstance(self.rules_version, bool) or self.rules_version not in RULES_VERSIONS:
             raise ValueError(f"rules_version must be one of {list(RULES_VERSIONS)}, "
                              f"got {self.rules_version!r}")
@@ -165,6 +172,7 @@ class SilverJobConfig:
             dlq_path=get("SILVER_DLQ_PATH", ""),
             resolutions_path=get("DLQ_RESOLUTIONS_PATH", ""),
             replays_path=get("REPLAYS_PATH", ""),
+            lease_path=get("WRITER_LEASE_PATH", ""),
             rules_version=int(get("QUALITY_RULES_VERSION", str(d.rules_version))),
         )
 

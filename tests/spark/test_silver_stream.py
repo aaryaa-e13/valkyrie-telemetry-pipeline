@@ -163,6 +163,31 @@ def test_one_failing_query_stops_the_other(spark: SparkSession, tmp_path: Path) 
     assert "silver broke" in str(bad.exception())
 
 
+@fast
+def test_the_job_refuses_to_start_while_the_writer_lease_exists(tmp_path: Path) -> None:
+    """D3.8: a held lease (a replay is writing) stops start-up before the JVM, exit 2.
+
+    Nothing is created: no checkpoint and no table, so a refused start leaves no trace.
+    """
+    from streaming import lease
+    from streaming.config import BronzeJobConfig, SilverJobConfig
+    from streaming.pipeline import EXIT_REFUSED, run
+
+    scfg = SilverJobConfig(bronze_path=str(tmp_path / "bronze"),
+                           table_path=str(tmp_path / "silver"),
+                           control_path=str(tmp_path / "_control" / "silver_batches"),
+                           late_path=str(tmp_path / "late"),
+                           checkpoint_path=str(tmp_path / "cp_silver"), status_path="")
+    bcfg = BronzeJobConfig(table_path=str(tmp_path / "bronze"),
+                           checkpoint_path=str(tmp_path / "cp_bronze"), status_path="")
+    (tmp_path / "_control").mkdir()
+    lease.acquire(scfg.lease_path, "rp-test")
+    before = sorted(p.name for p in tmp_path.iterdir())
+    assert run(bcfg, scfg, "local[1]", "1g") == EXIT_REFUSED
+    assert sorted(p.name for p in tmp_path.iterdir()) == before == ["_control"]
+    assert lease.read(scfg.lease_path).holder == "rp-test"   # the refusal leaves it
+
+
 # --- verify --layer silver ------------------------------------------------------------------
 
 def test_verify_silver_passes_then_catches_duplicates_and_missing(spark: SparkSession,

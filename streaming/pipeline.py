@@ -2,6 +2,8 @@
 
 Start-up (both guards run before any query starts, so a refusal never leaves
 one query running alone):
+    0. writer lease: refuse while `writer.lease` exists, before the JVM starts
+       (a replay is writing; streaming/lease.py, D3.8)
     1. bronze guard + create/check bronze table   (streaming/bronze.py, D2.2)
     2. silver guard + create/check silver/control (streaming/silver.py, D2.3)
     3. start bronze (Kafka -> bronze), then silver (bronze -> silver)
@@ -33,7 +35,7 @@ from types import FrameType
 from pyspark.sql.streaming import StreamingQuery
 
 from common.logging_setup import setup_logging
-from streaming import faults
+from streaming import faults, lease
 from streaming.bronze import (
     EXIT_REFUSED,
     kafka_source,
@@ -64,6 +66,12 @@ def _stop_all(queries: list[StreamingQuery]) -> None:
 
 def run(bcfg: BronzeJobConfig, scfg: SilverJobConfig, master: str, driver_memory: str) -> int:
     """Start both queries and block until a stop signal or a failure."""
+    try:
+        lease.refuse_if_held(scfg.lease_path)   # before the JVM: a replay is writing
+    except lease.LeaseHeldError as exc:
+        log.error("start-up refused", extra={"fields": {"error": str(exc),
+                                                       "lease_path": scfg.lease_path}})
+        return EXIT_REFUSED
     snapshot_partitions = delta_snapshot_partitions_from_env()
     spark = build_spark("valkyrie-pipeline", master, driver_memory,
                         delta_snapshot_partitions=snapshot_partitions)
