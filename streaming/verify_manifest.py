@@ -80,6 +80,14 @@ Phase 3 slice 2 (manifest v4 with bad_data, D3.7; pure verdicts in oracle_dlq.py
        copy that passes every hard rule (verify's gates), or dup_of_dlq + late_dup_of_dlq
        > 0 over Phase 3 batches.
     bad_evidence  per gate, the numbers e2e.smoke_bad's evidence table needs.
+Phase 3 slice 3 (replay, D3.8; pure verdicts in streaming/oracle_replay.py):
+    R12 the replay audit, lake-wide (oracle_replay's docstring: R12a-i), with verify's
+       own gates under each replay's target version. Not checkable without a replays
+       table.
+    Replay-aware rules (a correct replay must not fail them): R2 on v4 subtracts the
+       resolved ids from the expected DLQ ids; R11 judges a row with a resolution under
+       its rules_version_used; R9, R14 and their cut use the NEWEST cut, a Phase 3
+       control row's or a completed replay's (R12i checks that cuts are ordered).
 R10c, R10d, R11 and R14 run for every manifest version (a good-data run expects no DLQ
 row and no flag). A v4 manifest whose bad_events list was left out is refused (exit 2).
 The key check follows the job's (C3): a blank event_id is no key.
@@ -114,12 +122,14 @@ from typing import Any
 from pyspark.sql import Column, DataFrame, SparkSession
 from pyspark.sql import functions as F
 
+from common import delta_log
 from common.logging_setup import setup_logging
 from common.manifest_reader import Manifest, ManifestError, load_manifest
 from streaming import dlq as dlq_mod
 from streaming import oracle as orc
 from streaming import oracle_dlq as odl
 from streaming import oracle_gates as ogt
+from streaming import oracle_replay as orp
 
 log = logging.getLogger("streaming.verify_manifest")
 
@@ -130,6 +140,7 @@ DEFAULT_LATE = "/data/lake/silver/late_events"
 DEFAULT_SILVER_CHECKPOINT = "/data/checkpoints/silver"
 DEFAULT_DLQ = "/data/lake/silver/dead_letter"
 DEFAULT_RESOLUTIONS = "/data/lake/_control/dlq_resolutions"
+DEFAULT_REPLAYS = "/data/lake/_control/replays"
 OFFSET_KEY = ("kafka_topic", "kafka_partition", "kafka_offset")
 EPOCH_UTC = datetime(1970, 1, 1, tzinfo=UTC)
 LAYERS = ("bronze", "silver", "all")
@@ -274,7 +285,8 @@ def _table_stats(df: Any) -> dict[str, int]:
 def verify_silver(spark: SparkSession, manifest_path: Path, silver_path: str, late_path: str,
                   control_path: str, checkpoint_path: str, bronze_path: str,
                   horizon_days: int, dlq_path: str | None = None,
-                  resolutions_path: str | None = None) -> dict[str, Any]:
+                  resolutions_path: str | None = None,
+                  replays_path: str | None = None) -> dict[str, Any]:
     """Silver + late (+ DLQ) section of the report (see module docstring). Read-only.
 
     dlq_path / resolutions_path default to the job's sibling folders of the late and
@@ -285,6 +297,7 @@ def verify_silver(spark: SparkSession, manifest_path: Path, silver_path: str, la
 
     dlq_path = dlq_path or str(Path(late_path).parent / "dead_letter")
     resolutions_path = resolutions_path or str(Path(control_path).parent / "dlq_resolutions")
+    replays_path = replays_path or str(Path(control_path).parent / "replays")
     rep: dict[str, Any] = {"table_path": silver_path, "late_path": late_path}
     if not DeltaTable.isDeltaTable(spark, silver_path):
         rep["table_missing"] = True
@@ -298,6 +311,13 @@ def verify_silver(spark: SparkSession, manifest_path: Path, silver_path: str, la
     expected = spark.createDataFrame([(e,) for _, e in manifest.event_pairs
                                       if e not in dlq_ids], "event_id string").distinct()
     rep["expected_dlq_ids"] = len(dlq_ids)
+    # Slice 3: an expected DLQ id with a resolution (a replay moved it) is expected in
+    # S ∪ L instead. `expected` (the good ids) stays as it is for R10a/R10b.
+    resolved = resolved_event_ids(spark, resolutions_path) & dlq_ids
+    rep["expected_dlq_ids_resolved"] = len(resolved)
+    expected_acc = expected.union(spark.createDataFrame(
+        [(e,) for e in sorted(resolved)], "event_id string")).distinct() if resolved \
+        else expected
     # Two tables are two snapshots, not one transaction (D5): a batch committing in
     # between can be half visible. e2e calls verify after silver caught up, when no
     # batch with rows is in flight. R1 cannot be faked by this: the job keeps the
@@ -310,7 +330,7 @@ def verify_silver(spark: SparkSession, manifest_path: Path, silver_path: str, la
         "versionAsOf", latest_version(spark, bronze_path)).load(bronze_path)
 
     def per_run(df: Any) -> tuple[Any, int, int]:
-        per_id = df.join(expected, "event_id").groupBy("event_id").count()
+        per_id = df.join(expected_acc, "event_id").groupBy("event_id").count()
         st = per_id.agg(F.count("*").alias("found"),
                         F.coalesce(F.sum("count"), F.lit(0)).alias("rows")).first()
         return per_id.select("event_id"), int(st["found"]), int(st["rows"]) - int(st["found"])
@@ -318,7 +338,7 @@ def verify_silver(spark: SparkSession, manifest_path: Path, silver_path: str, la
     s_ids, s_found, s_dupes = per_run(silver)
     l_ids, l_found, l_dupes = per_run(late)
     union = s_ids.union(l_ids).distinct()
-    expected_unique = expected.count()
+    expected_unique = expected_acc.count()
     found = union.count()
     s_tab, l_tab = _table_stats(silver), _table_stats(late)
     rep.update({
@@ -327,8 +347,8 @@ def verify_silver(spark: SparkSession, manifest_path: Path, silver_path: str, la
         "found_unique_ids": found,                       # |S ∪ L|
         "silver_found_ids": s_found, "late_found_ids": l_found,   # |S|, |L|
         "missing_ids": expected_unique - found,          # R2
-        "missing_examples": [r.event_id for r in
-                             expected.join(union, "event_id", "left_anti").limit(20).collect()],
+        "missing_examples": [r.event_id for r in expected_acc.join(
+            union, "event_id", "left_anti").limit(20).collect()],
         "in_both_ids": s_ids.join(l_ids, "event_id").count(),     # R1 (this run)
         "duplicate_rows": s_dupes + l_dupes,             # R3 (this run)
         "total_rows": s_tab["total"], "late_total_rows": l_tab["total"],
@@ -342,9 +362,10 @@ def verify_silver(spark: SparkSession, manifest_path: Path, silver_path: str, la
     })
     # R2 on v4 (C7) is an equality: an id the manifest expects in the DLQ must not be in
     # S ∪ L either.
+    open_ids = dlq_ids - resolved
     rep["dlq_ids_in_accepted"] = silver.select("event_id").union(late.select("event_id")).join(
-        spark.createDataFrame([(e,) for e in dlq_ids], "event_id string"), "event_id",
-        "left_semi").distinct().count() if dlq_ids else 0
+        spark.createDataFrame([(e,) for e in open_ids], "event_id string"), "event_id",
+        "left_semi").distinct().count() if open_ids else 0
     # Which send's copy was kept? (smoke-dupes: must be this manifest's send.)
     if manifest.kafka_offsets and manifest.topic:
         in_send = reduce(lambda x, y: x | y, [
@@ -366,11 +387,14 @@ def verify_silver(spark: SparkSession, manifest_path: Path, silver_path: str, la
     committed = committed_source_offset(checkpoint_path)
     rep["dlq"] = dlq_section(spark, manifest, expected, silver_path, late_path, control_path,
                              dlq_path, resolutions_path, state.query_id,
-                             None if committed is None else committed[0])
+                             None if committed is None else committed[0], replays_path)
     consumed_v, consumed_reason = consumed_bronze_version(committed)
     rep["dlq"].update(slice2_section(
         spark, manifest, bronze, silver, late, control_path, dlq_path, resolutions_path,
         bronze_path, rep["dlq"], consumed_v, consumed_reason))
+    rep["dlq"]["r12"] = replay_section(spark, silver, late, control_path, dlq_path,
+                                       resolutions_path, replays_path, silver_path,
+                                       late_path)
 
     # --- consistency, pinned to what silver has consumed --------------------------
     cons: dict[str, Any] = {"checkable": False}
@@ -485,8 +509,13 @@ def r10_counts(manifest: Manifest, expected: DataFrame, dlq: DataFrame) -> dict[
 def dlq_section(spark: SparkSession, manifest: Manifest, expected: DataFrame,
                 silver_path: str, late_path: str, control_path: str, dlq_path: str,
                 resolutions_path: str, query_id: str | None,
-                committed_batch: int | None) -> dict[str, Any]:
-    """R8 over every control row, R9 at batch C's cut, and this run's DLQ rows."""
+                committed_batch: int | None, replays_path: str | None = None
+                ) -> dict[str, Any]:
+    """R8 over every control row, R9 at the newest cut, and this run's DLQ rows.
+
+    The newest cut is batch C's control row's, or a completed replay's when that one is
+    larger in every component (slice 3: a replay writes after batch C). Cuts that are not
+    ordered make R9 not checkable here; R12i FAILs them."""
     from delta.tables import DeltaTable
 
     out: dict[str, Any] = {"dlq_path": dlq_path, "resolutions_path": resolutions_path}
@@ -523,10 +552,22 @@ def dlq_section(spark: SparkSession, manifest: Manifest, expected: DataFrame,
         return out
     out["cut_batch"] = committed_batch
     cut = {k: cut_row[f"{k}_version"] for k in ("silver", "late", "dlq", "resolutions")}
-    out["cut"] = cut
+    out["cut_source"] = f"control batch {committed_batch}"
     if None in cut.values():
+        out["cut"] = cut
         out["r9"] = {"checkable": False, "reason": f"incomplete cut {cut}"}
         return out
+    for rid, rcut in completed_replay_cuts(spark, replays_path):
+        a, b = tuple(cut.values()), tuple(rcut[k] for k in cut)
+        if all(x <= y for x, y in zip(a, b, strict=True)):
+            if a != b:
+                cut, out["cut_source"] = dict(rcut), f"replay {rid}"
+        elif not all(x >= y for x, y in zip(a, b, strict=True)):
+            out["cut"] = cut
+            out["r9"] = {"checkable": False, "reason": f"cuts not ordered: {out['cut_source']}"
+                         f" {cut} vs replay {rid} {rcut} (R12i)"}
+            return out
+    out["cut"] = cut
 
     def ids(path: str, v: int) -> DataFrame:
         return spark.read.format("delta").option("versionAsOf", v).load(path)
@@ -741,9 +782,22 @@ def slice2_section(spark: SparkSession, manifest: Manifest, bronze: DataFrame,
                     rec_by_flag[f] = rec_by_flag.get(f, 0) + 1
         act = {r.dlq_key: (r.reason_code, tuple(r.reasons or ()), r.rules_version)
                for r in act_dlq}
+        # Slice 3: a row a replay resolved is judged twice: its DLQ row under v (still
+        # rejected there; the DLQ is append-only) and its S ∪ L row under the resolution's
+        # rules_version_used (accepted there).
+        used = resolution_versions(spark, resolutions_path)
+        for r in run:
+            if r.event_id not in used or r.event_id in rec_flags:
+                continue
+            vd = ogt.classify(r.raw_value, topic=r.kafka_topic,
+                              partition=int(r.kafka_partition), offset=int(r.kafka_offset),
+                              ingest_time=_utc(r.ingest_us), rules_version=used[r.event_id])
+            if vd.keyed and not vd.rejected:
+                rec_flags[r.event_id] = vd.flags
         act_f = {r.event_id: (None if r.quality_flags is None else tuple(r.quality_flags))
                  for r in act_acc}
         out["r11"] = {"checkable": True, "rules_version": v, "bronze_rows": len(run),
+                      "resolved_rows_rejudged": sum(1 for r in run if r.event_id in used),
                       "recomputed_rejections": len(rec_dlq),
                       "recomputed_accepted": len(rec_flags),
                       "by_reason": rec_by_reason, "by_flag": rec_by_flag,
@@ -827,6 +881,171 @@ def slice2_section(spark: SparkSession, manifest: Manifest, bronze: DataFrame,
                       "counter_dup_of_dlq": counter,
                       "examples": sorted(stranded)[:odl.MAX_EXAMPLES]}
     return out
+
+
+# --- Phase 3 slice 3: replay (R12, the newest cut, D3.8) -----------------------------------
+
+_RES_COLS = ("dlq_key", "event_id", "resolved_to", "resolved_by", "replay_id",
+             "rules_version_used")
+_CUT = ("silver_version", "late_version", "dlq_version", "resolutions_version")
+
+
+def _is_delta(spark: SparkSession, path: str | None) -> bool:
+    from delta.tables import DeltaTable
+
+    return bool(path) and DeltaTable.isDeltaTable(spark, path)
+
+
+def _at(spark: SparkSession, path: str, version: int | None = None) -> DataFrame:
+    v = latest_version(spark, path) if version is None else version
+    return spark.read.format("delta").option("versionAsOf", v).load(path)
+
+
+def resolved_event_ids(spark: SparkSession, resolutions_path: str) -> set[str]:
+    """Event ids with a resolution (newest version); empty when there is no table."""
+    if not _is_delta(spark, resolutions_path):
+        return set()
+    return {r.event_id for r in _at(spark, resolutions_path).select("event_id")
+            .where(F.col("event_id").isNotNull()).distinct().collect()}
+
+
+def resolution_versions(spark: SparkSession, resolutions_path: str) -> dict[str, int]:
+    """event_id -> rules_version_used of its resolution (R11 judges the row under it)."""
+    if not _is_delta(spark, resolutions_path):
+        return {}
+    return {r.event_id: int(r.rules_version_used) for r in _at(spark, resolutions_path)
+            .where(F.col("event_id").isNotNull() & F.col("rules_version_used").isNotNull())
+            .select("event_id", "rules_version_used").collect()}
+
+
+def completed_replay_cuts(spark: SparkSession, replays_path: str | None
+                          ) -> list[tuple[str, dict[str, int]]]:
+    """(replay_id, after cut) of every completed replay with a complete cut."""
+    if not _is_delta(spark, replays_path):
+        return []
+    assert replays_path is not None
+    rows = _at(spark, replays_path).where(F.col("phase") == "completed").collect()
+    out = []
+    for r in rows:
+        if all(r[c] is not None for c in _CUT):
+            out.append((r.replay_id, {k: int(r[f"{k}_version"]) for k in orp.CUT_KEYS}))
+    return sorted(out, key=lambda x: tuple(x[1].values()))
+
+
+def _d_open(spark: SparkSession, dlq_path: str, res_path: str, dlq_v: int,
+            res_v: int | None) -> DataFrame:
+    d = _at(spark, dlq_path, dlq_v).where(F.col("key_kind") == dlq_mod.KEY_KIND_ID)
+    if res_v is None:
+        return d
+    return d.join(_at(spark, res_path, res_v).select("dlq_key"), "dlq_key", "left_anti")
+
+
+def _by_reason(df: DataFrame) -> dict[str, int]:
+    return {r.reason_code: int(r["n"]) for r in df.groupBy("reason_code").agg(
+        F.count(F.lit(1)).alias("n")).collect()}
+
+
+def _commit_meta(path: str, lo: int, hi: int) -> list[tuple[int, str | None]]:
+    """(version, commitInfo.userMetadata) of the commits in (lo, hi]."""
+    out = []
+    for v in range(lo + 1, hi + 1):
+        infos = [a["commitInfo"] for a in delta_log.read_commit(path, v) if "commitInfo" in a]
+        out.append((v, infos[0].get("userMetadata") if infos else None))
+    return out
+
+
+def _accepted(df: DataFrame, table: str, ids: set[str]) -> list[orp.Accepted]:
+    has = set(df.columns)
+    origin = F.col("origin") if "origin" in has else F.lit(None).cast("string")
+    rid = F.col("replay_id") if "replay_id" in has else F.lit(None).cast("string")
+    wm = (F.unix_micros("watermark_used") if "watermark_used" in has
+          else F.lit(None).cast("long"))
+    flags = (F.col("quality_flags") if "quality_flags" in has
+             else F.lit(None).cast("array<string>"))
+    cond = origin.isNotNull() | rid.isNotNull()
+    if ids:
+        cond = cond | F.col("event_id").isin(sorted(ids))
+    rows = df.where(cond).select("event_id", origin.alias("o"), rid.alias("r"),
+                                 "silver_query_id", "silver_batch_id", wm.alias("wm"),
+                                 flags.alias("f")).collect()
+    return [orp.Accepted(r.event_id, table, r.o, r.r, r.silver_query_id,
+                         None if r.silver_batch_id is None else int(r.silver_batch_id),
+                         r.wm if table == "late" else None,
+                         None if r.f is None else tuple(r.f)) for r in rows]
+
+
+def replay_section(spark: SparkSession, silver: DataFrame, late: DataFrame,
+                   control_path: str, dlq_path: str, resolutions_path: str,
+                   replays_path: str, silver_path: str, late_path: str) -> dict[str, Any]:
+    """R12's inputs (oracle_replay.r12), lake-wide. Read-only."""
+    has_res = _is_delta(spark, resolutions_path)
+    res = ([r.asDict() for r in _at(spark, resolutions_path).select(*_RES_COLS).collect()]
+           if has_res else [])
+    res_ids = {r["event_id"] for r in res if r["event_id"] is not None}
+    accepted = _accepted(silver, "silver", res_ids) + _accepted(late, "late", res_ids)
+    has_replays = _is_delta(spark, replays_path)
+    if not has_replays:
+        moved = [a for a in accepted if a.origin is not None or a.replay_id is not None]
+        by_replay = [r for r in res if r["resolved_by"] == "replay"]
+        if not moved and not by_replay:
+            return {"checkable": False, "reason": f"no replays table at {replays_path} "
+                    "(no replay has run)"}
+    audit = ([r.asDict() for r in _at(spark, replays_path).collect()] if has_replays else [])
+    ctl = _at(spark, control_path)
+    cols = set(ctl.columns)
+    wm = F.unix_micros("watermark_used") if "watermark_used" in cols else F.lit(None)
+    ctl_rows = ctl.select("silver_query_id", "batch_id", wm.alias("wm"),
+                          *[F.col(c) if c in cols else F.lit(None).alias(c) for c in _CUT]
+                          ).collect()
+    control_wm = {(r.silver_query_id, int(r.batch_id)): r.wm for r in ctl_rows}
+    control_cuts = [(f"control {r.silver_query_id}/{r.batch_id}",
+                     tuple(int(r[c]) for c in _CUT)) for r in ctl_rows
+                    if all(r[c] is not None for c in _CUT)]
+    phases: dict[str, dict[str, Any]] = {}
+    for r in audit:
+        phases.setdefault(r["replay_id"], {}).setdefault(r["phase"], r)
+    inputs: list[orp.ReplayInputs] = []
+    for rid, ph in sorted(phases.items()):
+        st, co = ph.get("started"), ph.get("completed")
+        if st is None or co is None or any(
+                st[c] is None or co[c] is None for c in _CUT):
+            continue                                   # R12a / R12h report these
+        sel = json.loads(st["selection"] or "{}")
+        target = int(st["target_rules_version"])
+        before = _d_open(spark, dlq_path, resolutions_path, int(st["dlq_version"]),
+                         int(st["resolutions_version"]))
+        after = _d_open(spark, dlq_path, resolutions_path, int(co["dlq_version"]),
+                        int(co["resolutions_version"]))
+        chosen = before.where(F.col("reason_code").isin(*sel.get("reasons", []))
+                              & (F.col("rules_version")
+                                 < F.lit(int(sel.get("rules_version_below", target)))))
+        entries, reason_of = [], {}
+        for e in chosen.select("dlq_key", "event_id", "reason_code", "raw_value",
+                               "kafka_topic", "kafka_partition", "kafka_offset",
+                               "silver_query_id", "silver_batch_id",
+                               F.unix_micros("event_time").alias("et"),
+                               F.unix_micros("watermark_used").alias("wm"),
+                               F.unix_micros("bronze_ingest_time").alias("ing")).collect():
+            vd = ogt.classify(e.raw_value, topic=e.kafka_topic,
+                              partition=int(e.kafka_partition), offset=int(e.kafka_offset),
+                              ingest_time=_utc(e.ing), rules_version=target)
+            entries.append(orp.Entry(
+                e.dlq_key, e.event_id, e.silver_query_id,
+                None if e.silver_batch_id is None else int(e.silver_batch_id), e.et, e.wm,
+                vd.keyed and not vd.rejected, tuple(vd.flags)))
+            reason_of[e.dlq_key] = e.reason_code
+        meta = {name: _commit_meta(path, int(st[f"{key}_version"]), int(co[f"{key}_version"]))
+                for name, path, key in (("silver", silver_path, "silver"),
+                                        ("late", late_path, "late"),
+                                        ("resolutions", resolutions_path, "resolutions"))}
+        inputs.append(orp.ReplayInputs(
+            rid, st, co, entries,
+            _at(spark, silver_path, int(st["silver_version"])).count(),
+            _at(spark, silver_path, int(co["silver_version"])).count(),
+            _at(spark, late_path, int(st["late_version"])).count(),
+            _at(spark, late_path, int(co["late_version"])).count(),
+            _by_reason(before), _by_reason(after), meta, reason_of))
+    return orp.r12(audit, res, accepted, control_wm, inputs, control_cuts)
 
 
 # --- oracle R4-R6 (slice 5) --------------------------------------------------------
@@ -1114,7 +1333,8 @@ def evaluate_dlq(dl: dict[str, Any]) -> tuple[bool, list[str]]:
         v10 = {"R10a": reason, "R10b": reason}
     extra: dict[str, str] = {}
     for rule, key, fn in (("R10c", "r10c", odl.r10c_verdict), ("R10d", "r10d", odl.r10d_verdict),
-                          ("R11", "r11", odl.r11_verdict), ("R14", "r14", odl.r14_verdict)):
+                          ("R11", "r11", odl.r11_verdict), ("R14", "r14", odl.r14_verdict),
+                          ("R12", "r12", orp.r12_verdict)):
         if key in dl:
             extra[rule], n = fn(dl[key])
             notes += n
@@ -1146,6 +1366,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--silver-checkpoint", default=DEFAULT_SILVER_CHECKPOINT)
     p.add_argument("--dlq-path", default=DEFAULT_DLQ)
     p.add_argument("--resolutions-path", default=DEFAULT_RESOLUTIONS)
+    p.add_argument("--replays-path", default=DEFAULT_REPLAYS)
     p.add_argument("--dedupe-horizon-days", type=int,
                    default=int(os.environ.get("DEDUPE_HORIZON_DAYS", "7")))
     p.add_argument("--fail-on-duplicates", action="store_true")
@@ -1178,7 +1399,7 @@ def main(argv: list[str] | None = None) -> int:
             silver = verify_silver(spark, args.manifest, args.silver_path, args.late_path,
                                    args.control_path, args.silver_checkpoint, args.table_path,
                                    args.dedupe_horizon_days, args.dlq_path,
-                                   args.resolutions_path)
+                                   args.resolutions_path, args.replays_path)
         if args.layer in ("bronze", "all"):
             report = verify(spark, args.manifest, args.table_path, args.versions)
     finally:

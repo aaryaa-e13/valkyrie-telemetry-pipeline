@@ -1,0 +1,189 @@
+"""streaming/oracle_replay.py: R12a-i on hand-built inputs (no Spark; D3.8)."""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+import pytest
+
+from streaming import oracle_replay as orp
+
+WM = 1_000_000          # the batch's watermark (micros)
+Q = "q-1"
+
+
+def _cut(s: int, lt: int, d: int, r: int) -> dict[str, int]:
+    return {"silver_version": s, "late_version": lt, "dlq_version": d,
+            "resolutions_version": r}
+
+
+def _world() -> dict[str, Any]:
+    """One correct replay rp-1: e-on -> silver, e-late -> late, e-bad stays open."""
+    started = {"replay_id": "rp-1", "phase": "started", **_cut(3, 2, 5, 1),
+               "counts": {"silver_rows": 10, "late_rows": 4}}
+    completed = {"replay_id": "rp-1", "phase": "completed", **_cut(4, 3, 5, 2),
+                 "counts": {"after:silver_rows": 11, "after:late_rows": 5, "selected": 3,
+                            "passed": 2, "to_silver": 1, "to_late": 1}}
+    res = [{"dlq_key": "id:e-on", "event_id": "e-on", "resolved_to": "silver",
+            "resolved_by": "replay", "replay_id": "rp-1", "rules_version_used": 2},
+           {"dlq_key": "id:e-late", "event_id": "e-late", "resolved_to": "late",
+            "resolved_by": "replay", "replay_id": "rp-1", "rules_version_used": 2}]
+    acc = [orp.Accepted("e-on", "silver", "replay", "rp-1", Q, 1, None, ()),
+           orp.Accepted("e-late", "late", "replay", "rp-1", Q, 1, WM, ())]
+    sel = [orp.Entry("id:e-on", "e-on", Q, 1, WM + 5, WM, True, ()),
+           orp.Entry("id:e-late", "e-late", Q, 1, WM - 5, WM, True, ()),
+           orp.Entry("id:e-bad", "e-bad", Q, 1, WM + 5, WM, False, ())]
+    x = orp.ReplayInputs(
+        "rp-1", started, completed, sel, 10, 11, 4, 5,
+        {"bad_enum": 3, "bad_type": 1}, {"bad_enum": 1, "bad_type": 1},
+        {"silver": [(4, "replay:rp-1")], "late": [(3, "replay:rp-1")],
+         "resolutions": [(2, "replay:rp-1")]},
+        {"id:e-on": "bad_enum", "id:e-late": "bad_enum", "id:e-bad": "bad_enum"})
+    return {"audit": [started, completed], "res": res, "acc": acc, "wm": {(Q, 1): WM},
+            "x": x, "cuts": [("control q-1/1", (3, 2, 5, 1)), ("control q-1/2", (5, 4, 6, 2))]}
+
+
+def _r12(w: dict[str, Any]) -> dict[str, Any]:
+    return orp.r12(w["audit"], w["res"], w["acc"], w["wm"], [w["x"]], w["cuts"])
+
+
+def _failing(w: dict[str, Any]) -> set[str]:
+    out = _r12(w)
+    return {p for p in orp.PARTS if out[p]["violations"]}
+
+
+def _with(w: dict[str, Any], **change: Any) -> dict[str, Any]:
+    w = copy.deepcopy(w)
+    w["x"] = orp.ReplayInputs(**{**w["x"].__dict__, **change})
+    return w
+
+
+def test_a_correct_replay_passes() -> None:
+    out = _r12(_world())
+    assert orp.r12_verdict(out) == ("PASS", [])
+    assert (out["replays"], out["replay_ids"], out["resolutions_by_replay"]) == (
+        1, ["rp-1"], 2)
+
+
+def test_started_without_completed_is_incomplete() -> None:
+    w = _world()
+    w["audit"] = w["audit"][:1]
+    out = _r12(w)
+    assert out["R12a"]["violations"] == 1
+    assert "re-run the same id" in out["R12a"]["examples"][0]
+
+
+def test_two_started_rows_fail_a() -> None:
+    w = _world()
+    w["audit"].append(dict(w["audit"][0]))
+    assert "R12a" in _failing(w)
+
+
+def test_a_flipped_resolved_to_fails_c() -> None:
+    w = _world()
+    w["res"][0]["resolved_to"] = "late"
+    assert _failing(w) == {"R12b", "R12c"}     # to_silver/to_late recounted from resolutions
+
+
+def test_a_row_in_both_tables_fails_c() -> None:
+    w = _world()
+    w["acc"].append(orp.Accepted("e-on", "late", "replay", "rp-1", Q, 1, WM, ()))
+    assert "R12c" in _failing(w)
+
+
+def test_an_on_time_row_in_late_fails_d() -> None:
+    w = _world()
+    w["acc"][0] = orp.Accepted("e-on", "late", "replay", "rp-1", Q, 1, WM, ())
+    w["res"][0]["resolved_to"] = "late"
+    assert "R12d" in _failing(w)
+
+
+def test_a_watermark_that_differs_from_the_control_row_fails_d() -> None:
+    w = _world()
+    w["wm"] = {(Q, 1): WM + 1}
+    assert _failing(w) == {"R12d"}
+
+
+def test_a_row_moved_to_another_batch_fails_d() -> None:
+    w = _world()
+    w["acc"][0] = orp.Accepted("e-on", "silver", "replay", "rp-1", Q, 7, None, ())
+    assert _failing(w) == {"R12d"}
+
+
+def test_a_replay_row_without_its_resolution_fails_e() -> None:
+    w = _world()
+    w["acc"].append(orp.Accepted("e-x", "silver", "replay", "rp-1", Q, 1, None, ()))
+    assert _failing(w) == {"R12e"}
+
+
+def test_a_stream_row_with_a_replay_id_fails_e() -> None:
+    w = _world()
+    w["acc"].append(orp.Accepted("e-y", "silver", None, "rp-1", Q, 1, None, ()))
+    assert _failing(w) == {"R12e"}
+
+
+def test_a_dlq_key_resolved_twice_fails_f() -> None:
+    w = _world()
+    w["res"].append({**w["res"][0], "resolved_by": "valid_copy", "replay_id": None})
+    assert "R12f" in _failing(w)
+
+
+def test_a_resolved_entry_verify_rejects_fails_g() -> None:
+    """T4's shape: the still-failing entry resolved and inserted."""
+    w = _world()
+    w["res"].append({"dlq_key": "id:e-bad", "event_id": "e-bad", "resolved_to": "silver",
+                     "resolved_by": "replay", "replay_id": "rp-1", "rules_version_used": 2})
+    w["acc"].append(orp.Accepted("e-bad", "silver", "replay", "rp-1", Q, 1, None, ()))
+    assert "R12g" in _failing(w)
+
+
+def test_a_missed_entry_fails_b_and_g() -> None:
+    """T5's shape: one resolution and its row removed."""
+    w = _world()
+    w["res"] = w["res"][1:]
+    w["acc"] = w["acc"][1:]
+    assert _failing(w) == {"R12b", "R12g"}
+
+
+def test_edited_after_counts_fail_b() -> None:
+    w = _world()
+    w["x"].completed["counts"]["after:silver_rows"] = 12
+    assert _failing(w) == {"R12b"}
+
+
+def test_flags_that_differ_from_verify_fail_g() -> None:
+    w = _world()
+    w["acc"][0] = orp.Accepted("e-on", "silver", "replay", "rp-1", Q, 1, None,
+                               ("future_ts",))
+    assert _failing(w) == {"R12g"}
+
+
+def test_a_commit_without_the_replay_metadata_fails_h() -> None:
+    w = _with(_world(), commit_meta={"silver": [(4, None)], "late": [(3, "replay:rp-1")],
+                                     "resolutions": [(2, "replay:rp-1")]})
+    assert _failing(w) == {"R12h"}
+
+
+def test_a_dlq_write_during_the_replay_fails_h() -> None:
+    w = _world()
+    w["x"].completed["dlq_version"] = 6
+    assert "R12h" in _failing(w)
+
+
+@pytest.mark.parametrize("cut", [(5, 2, 5, 1), (2, 9, 9, 9)], ids=["crossed", "behind"])
+def test_cuts_not_ordered_fail_i(cut: tuple[int, ...]) -> None:
+    w = _world()
+    w["cuts"].append(("control q-1/3", cut))
+    assert _failing(w) == {"R12i"}
+
+
+def test_equal_cuts_are_ordered() -> None:
+    p = orp.Part()
+    orp.cuts_ordered([("a", (1, 1, 1, 1)), ("b", (1, 1, 1, 1)), ("c", (2, 1, 3, 1))], p)
+    assert p.violations == 0
+
+
+def test_not_checkable_verdict() -> None:
+    v, notes = orp.r12_verdict({"checkable": False, "reason": "no replays table"})
+    assert v.startswith("not checkable") and notes
