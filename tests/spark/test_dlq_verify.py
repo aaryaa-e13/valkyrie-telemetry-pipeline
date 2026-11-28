@@ -64,7 +64,7 @@ def _verify(spark: SparkSession, cfg: SilverJobConfig, tmp_path: Path,
     rep = verify_silver(spark, path, cfg.table_path, cfg.late_path, cfg.control_path,
                         cfg.checkpoint_path, cfg.bronze_path, 7)
     failed, notes = evaluate_silver(rep)
-    rules = {m.group(1) for n in notes if (m := re.match(r"(?:\d+ )?(R\d+[a-d]?):", n))}
+    rules = {m.group(1) for n in notes if (m := re.match(r"(?:\d+ )?(R\d+[a-i]?):", n))}
     assert failed == bool(rules), notes
     return rules, rep, notes
 
@@ -80,7 +80,8 @@ def test_verify_r8_r9_and_good_data_rejected(spark: SparkSession, tmp_path: Path
     # Manifest v1 has no kafka_offsets: R10b is not checkable (never a PASS).
     assert dl["verdicts"] == {"R8": "PASS", "R9": "PASS", "R10a": "PASS",
                               "R10b": "not checkable: the manifest has no kafka_offsets (v1)",
-                              "R10c": "PASS", "R10d": "PASS", "R11": "PASS", "R14": "PASS"}
+                              "R10c": "PASS", "R10d": "PASS", "R11": "PASS", "R12": "PASS",
+                              "R14": "PASS"}
 
     assert (dl["phase3_batches"], dl["dlq_rows_for_run"], dl["dlq_total_rows"]) == (1, 0, 2)
     assert dl["versions_after_cut"] == {"silver": 0, "late": 0, "dlq": 0, "resolutions": 0}
