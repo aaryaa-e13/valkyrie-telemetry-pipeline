@@ -2,7 +2,9 @@
 
 Wraps ONE make target (the target itself does the Kafka writes; this script does none):
 
-    1. starts e2e.memory_sampler (docker stats + Spark REST /executors), stopped by a file;
+    1. starts e2e.memory_sampler (docker stats + Spark REST /executors), stopped by a file,
+       and bench.cgroup_sampler (every valkyrie-* container's cgroup files, the laptop
+       sum; slice 3, D3.8) with the same stop file;
     2. runs `make <target>` and keeps its full output;
     3. reads `docker logs valkyrie-spark` for the run's window and keeps every
        "batch progress" line with input rows (silver and bronze);
@@ -75,15 +77,21 @@ def main(argv: list[str] | None = None) -> int:
          "--seconds", "3600", "--label", a.label,
          "--container-peak-gib", str(a.peak_limit_gib)],
         stdout=subprocess.PIPE, text=True)
+    cgroups = subprocess.Popen(
+        [sys.executable, "-m", "bench.cgroup_sampler", "--until-file", str(stop)],
+        stdout=subprocess.PIPE, text=True)
     m0 = time.monotonic()
     run = subprocess.run(["make", a.target], capture_output=True, text=True, check=False)
     seconds = round(time.monotonic() - m0, 1)
     memory: dict[str, Any] | None = None
+    stop.touch()
     if sampler is not None:
-        stop.touch()
         out, _ = sampler.communicate(timeout=120)
         line = next((x for x in out.splitlines() if x.startswith("MEMORY ")), None)
         memory = json.loads(line[len("MEMORY "):]) if line else None
+    c_out, _ = cgroups.communicate(timeout=120)
+    c_line = next((x for x in c_out.splitlines() if x.startswith("CGROUPS ")), None)
+    containers = json.loads(c_line[len("CGROUPS "):]) if c_line else None
     t1 = datetime.now(UTC)
     started_after = spark_started_at()
     batches = progress_lines(t0.isoformat(), t1.isoformat())
@@ -107,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
         "silver_max_ms": max(ms) if ms else None,
         "silver_over_10s": sum(1 for x in ms if x > 10_000),
         "bronze_add_batch_ms": [b["add_batch_ms"] for b in batches if b["query"] == "bronze"],
-        "memory": memory, "summary_line": summary,
+        "memory": memory, "containers": containers, "summary_line": summary,
         "output_tail": text.splitlines()[-25:],
     }
     with a.out.open("a", encoding="utf-8") as fh:
