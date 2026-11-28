@@ -132,3 +132,11 @@ def run_verify(manifest_rel: str, extra: list[str] | None = None,
            "python", "-m", "streaming.verify_manifest", "--manifest", f"/app/{manifest_rel}",
            *(["--fail-on-duplicates"] if fail_on_duplicates else []), *(extra or [])]
     return run(cmd, timeout=600)
+
+
+def run_replay_job(replay_id: str, rules_version: int, reasons: Sequence[str]) -> Result:
+    """Run streaming.replay in the read-write spark-batch container (D3.8)."""
+    cmd = [*COMPOSE, "--profile", "batch", "run", "--rm", "-T", "spark-batch",
+           "python", "-m", "streaming.replay", "--replay-id", replay_id,
+           "--rules-version", str(rules_version), "--reasons", ",".join(reasons)]
+    return run(cmd, timeout=1200)

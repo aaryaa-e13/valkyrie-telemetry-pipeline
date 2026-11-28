@@ -212,7 +212,41 @@ services:
         read_only: true
         bind:
           create_host_path: false
-    mem_limit: ${SPARK_TOOLS_MEM_LIMIT:-1536m} # verify uses a 1g driver heap
+    # verify keeps a 1g driver heap; 2g (was 1536m) gives native memory room: slice 2
+    # verify reached 1.5 GiB once (D3.7 results; D3.8 Q1 A). Not a bigger JVM.
+    mem_limit: ${SPARK_TOOLS_MEM_LIMIT:-2g}
+    init: true
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # One-shot batch WRITER jobs (profile: batch), e.g. the DLQ replay (slice 3, D3.8):
+  #   docker compose --profile batch run --rm -T spark-batch python -m streaming.replay ...
+  # Same image as `spark`. ./data is READ-WRITE (it writes silver, late, resolutions,
+  # replays), so it runs only while the streaming job is stopped and the writer lease is
+  # held: `make replay` (e2e/replay_run.py) enforces both. Verify never runs here.
+  # ---------------------------------------------------------------------------
+  spark-batch:
+    profiles: ["batch"]
+    image: valkyrie-spark:dev                 # built by `make spark-build`
+    pull_policy: never                        # never try Docker Hub for a local image
+    environment:
+      SPARK_MASTER: local[2]
+      SPARK_DRIVER_MEMORY: ${SPARK_BATCH_DRIVER_MEMORY:-1g}
+      SPARK_LOCAL_DIRS: /tmp/spark-local
+      BRONZE_PATH: /data/lake/bronze/game_events
+      SILVER_PATH: /data/lake/silver/game_events
+      SILVER_CONTROL_PATH: /data/lake/_control/silver_batches
+      SILVER_LATE_PATH: /data/lake/silver/late_events
+      SILVER_CHECKPOINT_PATH: /data/checkpoints/silver
+      DELTA_SNAPSHOT_PARTITIONS: ${DELTA_SNAPSHOT_PARTITIONS-4}
+      LOG_LEVEL: ${SPARK_JOB_LOG_LEVEL:-INFO}
+    volumes:
+      - type: bind
+        source: ./data
+        target: /data
+        bind:
+          create_host_path: false
+    mem_limit: ${SPARK_BATCH_MEM_LIMIT:-2g}
     init: true
     restart: "no"
 

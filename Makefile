@@ -24,7 +24,7 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 
 .PHONY: help env up down ps logs topics describe-topic venv sim-dry sim-local sim-tiny sim \
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
-	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes e2e-images smoke-restart smoke-late smoke-bad smoke-faults faults-config-check \
+	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes e2e-images smoke-restart smoke-late smoke-bad smoke-faults faults-config-check replay replay-unlock \
 	delta-compat jars-lock
 
 help: ## List available targets
@@ -122,6 +122,18 @@ verify: dirs spark-image ## Compare bronze+silver with a manifest (MANIFEST=... 
 	$(COMPOSE) --profile tools run --rm -T spark-tools \
 		python -m streaming.verify_manifest --manifest /app/$(MANIFEST) --layer $(or $(LAYER),all) \
 		$(VERIFY_ARGS)
+
+# Replay open DLQ rows under a newer rules version (slice 3, D3.8). The job must be
+# stopped; the wrapper settles a batch in flight, takes the writer lease, runs the
+# replay in spark-batch and removes the lease after it completes.
+replay: dirs spark-image ## Replay DLQ rows (REPLAY_ID=... RULES_VERSION=2 REASONS=bad_enum; job stopped)
+	@test -n "$(REPLAY_ID)" -a -n "$(RULES_VERSION)" -a -n "$(REASONS)" || \
+		(echo "usage: make replay REPLAY_ID=rp-1 RULES_VERSION=2 REASONS=bad_enum" && exit 2)
+	$(PY) -m e2e.replay_run --replay-id $(REPLAY_ID) --rules-version $(RULES_VERSION) \
+		--reasons $(REASONS)
+
+replay-unlock: ## Operator action: delete a stale writer lease (CONFIRM=1; prefer re-running the replay id)
+	$(PY) -m e2e.replay_run --unlock $(if $(CONFIRM),--confirm,)
 
 # One pytest process (one JVM) per Spark test file: a single JVM keeps every Delta table
 # path it opened (DeltaLog + plans, ~5 MB each) and ran out of its 2 GB heap after ~120
