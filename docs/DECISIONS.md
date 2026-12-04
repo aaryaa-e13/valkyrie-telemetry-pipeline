@@ -1932,3 +1932,52 @@ room it is given, so a peak near the limit is not by itself a fault.
 
 **Build rule:** build in plan order, the pins first. If a pin in step 1 contradicts the
 plan: STOP and report.
+
+**Amendment (2026-12-04): R12 scope, option b.** smoke-replay run 3's last verify hit the
+600 s timeout. A measured re-run took 316 s and PASSed with 2.7 % GC, so the cause was not
+verify's memory (WHAT_BROKE). Decision: R12's time-travel parts run only where they add
+something new.
+- R12a, c, d, e, f, i run lake-wide in every verify. R12d now reads each resolved entry's
+  DLQ row as it is now (the DLQ is append-only); R12i takes every replay's cut from its
+  audit row.
+- R12b, g, h run for the replays in scope. Default: newer than the last verified replay
+  in `data/status/r12_verified.json`. `--replay-id X`: only X. `--all-replays`: every
+  replay. No usable state file: every replay. Library calls (the Spark tests): every replay.
+- The state file is written by the e2e host (`orchestrator.verify_report`) only after R12
+  PASSes in the default or all scope, atomically. Verify stays read-only. `make verify`
+  by hand records nothing (conservative).
+- Trade-off, accepted and tested: a tamper only R12b/g can see, made after a replay was
+  verified, is found by `--all-replays` only. The smoke SUMMARY records the scope of
+  every run (mode, in_scope, skipped).
+
+**Growth STOP decision (2026-12-04).** Part B smoke 3 → 4 grew +0.246 GiB (heap flat,
+native memory). Rule fixed before more runs: 5 more smokes on the same job; cgroup peak
+growth from smoke 5 to smoke 10 ≤ 0.1 GiB is a plateau (a WHAT_BROKE known limit, Native
+Memory Tracking in Phase 4); more is STOP. Result: +0.054 GiB, plateau.
+
+**Results (2026-11-28 to 2026-12-04).**
+- Spark test files, one container each (D3.5): all pass. Peaks 1.5-3.78 GiB, none at the
+  3.8 GiB flag, 0 OOM, 0 swap. After option b, the 6 files that use verify: all pass,
+  108 tests.
+- Open SEA rows left by slice 2 (read-only count): 92, all `bad_enum`, in 3 matches.
+- smoke-replay (Part A), on all 3 runs:
+  - the lease probe refused the job (exit 2, no query start, C/P/T unchanged);
+  - the replays resolved 121, 38 and 31 rows, every SEA event of each run, nothing else;
+  - R12 PASSed after each replay;
+  - "same id again" changed no version in the 6 tables.
+- Part A outcome: runs 1 and 2 PASS. Run 3 was NOT CHECKABLE (the timeout above). Its
+  missing check was done in the measured re-run: R12 PASS.
+- smoke-replay memory: job peak ≤ 1.74 GiB, spark-batch ≤ 1.64 GiB (replay JVM heap
+  ≤ 0.48 GiB), spark-tools ≤ 1.96 GiB, 0 OOM, 0 swap. Laptop sum ≤ 4.3 GiB.
+- Part B, 10 × smoke on one job (5, the STOP, then 5 more): all PASS, 0 DLQ rows per run,
+  R12 PASS.
+  - Smoke 1 ran R12b, g, h for all 3 replays and recorded the state.
+  - Smokes 6-10 record scope default, in_scope empty, 3 skipped, about 13 s for R12
+    (VERIFIED in their SUMMARY lines). Smokes 2-5 ran before that field existed.
+- Part B memory: job peak ≤ 2.06 GiB, GC ≤ 0.31 %, 0 OOM, 0 swap. Laptop sum ≤ 4.6 GiB.
+- Full audit (`verify --all-replays`, once at the end, smoke 10's manifest): 388 s, PASS, every
+  rule PASS, R12 all 9 parts 0 over the 3 replays (190 resolutions). R12 took 126 s, of
+  which b, g, h 111.5 s (about 37 s per replay); in the default scope it takes about 13 s.
+  spark-tools peak 1.88 GiB, 0 OOM.
+- Totals: 852 unit tests; 207 Spark tests (slice 2's 168 by collect-only, plus 39 added in
+  slice 3, counted per file from the test runs).
