@@ -187,3 +187,84 @@ def test_equal_cuts_are_ordered() -> None:
 def test_not_checkable_verdict() -> None:
     v, notes = orp.r12_verdict({"checkable": False, "reason": "no replays table"})
     assert v.startswith("not checkable") and notes
+
+
+# --- scope (slice 3 part 2, option b) -----------------------------------------------------
+
+DONE = [("rp-1", (4, 3, 5, 2)), ("rp-2", (6, 3, 5, 3)), ("rp-3", (8, 4, 6, 4))]
+
+
+def _state(rid: str, cut: tuple[int, ...]) -> dict[str, Any]:
+    return {"replay_id": rid, "cut": dict(zip(orp.CUT_KEYS, cut, strict=True)),
+            "recorded_at": "t"}
+
+
+def test_scope_all_and_replay_id() -> None:
+    assert orp.scope_replays(DONE, "all")["in_scope"] == ["rp-1", "rp-2", "rp-3"]
+    s = orp.scope_replays(DONE, "replay-id", "rp-2")
+    assert (s["in_scope"], s["skipped"], s["error"]) == (["rp-2"], ["rp-1", "rp-3"], None)
+    assert "no completed replay" in orp.scope_replays(DONE, "replay-id", "rp-9")["error"]
+
+
+def test_scope_default_runs_only_replays_newer_than_the_state() -> None:
+    s = orp.scope_replays(DONE, "default", state=_state("rp-1", (4, 3, 5, 2)))
+    assert (s["in_scope"], s["skipped"]) == (["rp-2", "rp-3"], ["rp-1"])
+    s = orp.scope_replays(DONE, "default", state=_state("rp-3", (8, 4, 6, 4)))
+    assert (s["in_scope"], s["skipped"]) == ([], ["rp-1", "rp-2", "rp-3"])
+
+
+@pytest.mark.parametrize("state", [None, _state("rp-9", (4, 3, 5, 2)),
+                                   _state("rp-1", (4, 3, 5, 9))],
+                         ids=["no file", "unknown id", "cut differs"])
+def test_scope_default_without_a_usable_state_checks_every_replay(
+        state: dict[str, Any] | None) -> None:
+    s = orp.scope_replays(DONE, "default", state=state)
+    assert s["in_scope"] == ["rp-1", "rp-2", "rp-3"] and s["note"]
+
+
+def test_a_replay_out_of_scope_skips_b_g_h_but_d_and_i_still_run() -> None:
+    """The heavy inputs are left out (as verify does for a skipped replay): a tampered
+    row class (d) and a crossed cut (i) are still found; a b-only tamper is not."""
+    w = _world()
+    rows = {e.dlq_key: orp.DlqRow(e.dlq_key, e.silver_query_id, e.silver_batch_id,
+                                  e.event_time_us, e.watermark_used_us)
+            for e in w["x"].selected}
+    scope = orp.scope_replays([("rp-1", (4, 3, 5, 2))], "default",
+                              state=_state("rp-1", (4, 3, 5, 2)))
+
+    def failing(world: dict[str, Any]) -> set[str]:
+        out = orp.r12(world["audit"], world["res"], world["acc"], world["wm"], [],
+                      world["cuts"], rows, scope)
+        assert out["heavy_checked"] == [] and out["scope"]["skipped"] == ["rp-1"]
+        return {p for p in orp.PARTS if out[p]["violations"]}
+
+    assert failing(w) == set()
+    t3 = copy.deepcopy(w)
+    t3["acc"][0] = orp.Accepted("e-on", "late", "replay", "rp-1", Q, 1, WM, ())
+    t3["res"][0]["resolved_to"] = "late"
+    assert failing(t3) == {"R12d"}
+    t8 = copy.deepcopy(w)
+    t8["cuts"].append(("control q-1/3", (5, 2, 5, 1)))      # crosses the replay's cut
+    assert failing(t8) == {"R12i"}
+    t6 = copy.deepcopy(w)
+    t6["audit"][1]["counts"]["after:silver_rows"] = 12      # R12b only: not seen here
+    assert failing(t6) == set()
+    assert _failing(t6) == {"R12b"}                          # seen with rp-1 in scope
+
+
+def test_a_resolution_without_a_dlq_row_fails_d() -> None:
+    w = _world()
+    out = orp.r12(w["audit"], w["res"], w["acc"], w["wm"], [], w["cuts"], {}, None)
+    assert out["R12d"]["violations"] == 2
+
+
+def test_the_state_candidate_is_the_newest_completed_replay() -> None:
+    out = _r12(_world())
+    assert out["state_candidate"] == {"replay_id": "rp-1", "cut": {
+        "silver": 4, "late": 3, "dlq": 5, "resolutions": 2}}
+    w = _world()
+    one = orp.scope_replays([("rp-1", (4, 3, 5, 2))], "replay-id", "rp-1")
+    out = orp.r12(w["audit"], w["res"], w["acc"], w["wm"], [w["x"]], w["cuts"], None, one)
+    assert out["state_candidate"] is None                    # --replay-id proposes nothing
+    w["audit"] = w["audit"][:1]                               # started only
+    assert _r12(w)["state_candidate"] is None

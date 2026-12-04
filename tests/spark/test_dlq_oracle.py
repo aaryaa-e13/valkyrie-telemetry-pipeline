@@ -99,12 +99,14 @@ def _append(spark: SparkSession, cfg: SilverJobConfig, df: DataFrame) -> None:
     df.coalesce(1).write.format("delta").mode("append").save(cfg.bronze_path)
 
 
-def check(spark: SparkSession, cfg: SilverJobConfig, manifest: Path
+def check(spark: SparkSession, cfg: SilverJobConfig, manifest: Path,
+          r12_scope: dict[str, Any] | None = None
           ) -> tuple[set[str], dict[str, Any], list[str]]:
     """(failing rules, report, notes); "balance" stands for the consistency balance,
-    "not_in_bronze" for ids_not_in_bronze; R12's parts (R12a-i) count as R12."""
+    "not_in_bronze" for ids_not_in_bronze; R12's parts (R12a-i) count as R12.
+    r12_scope: verify's R12 scope (None: every replay, as the library default)."""
     rep = verify_silver(spark, manifest, cfg.table_path, cfg.late_path, cfg.control_path,
-                        cfg.checkpoint_path, cfg.bronze_path, 7)
+                        cfg.checkpoint_path, cfg.bronze_path, 7, r12_scope=r12_scope)
     failed, notes = evaluate_silver(rep)
     rules = {m.group(1) for n in notes if (m := re.match(r"(?:\d+ )?(R\d+[a-i]?):", n))}
     rules = {"R12" if r.startswith("R12") else r for r in rules}
@@ -646,3 +648,74 @@ def test_t8_a_control_row_whose_cut_is_not_ordered(spark: SparkSession, v4r: Any
     rules, rep, notes = check(spark, cfg, path)
     assert rules == {"R12"}, notes
     assert rep["dlq"]["r12"]["R12i"]["violations"] >= 1
+
+
+# --- 7. slice 3 part 2: R12 scope (option b) on the real replayed lake --------------------
+
+def _state_of(rep: dict[str, Any]) -> dict[str, Any]:
+    """The state the host would record from this report (common/r12_state.py)."""
+    from common import r12_state
+
+    cand = r12_state.candidate({"silver": rep})
+    assert cand is not None
+    return {"version": 1, "recorded_at": "t", "manifest": "m", **cand}
+
+
+def test_scope_the_state_skips_b_g_h_and_the_lake_wide_parts_still_run(
+        spark: SparkSession, v4r: Any) -> None:
+    cfg, path = v4r
+    rules, rep, notes = check(spark, cfg, path, {"mode": "all"})
+    r12 = rep["dlq"]["r12"]
+    assert rules == set() and r12["heavy_checked"] == ["rp-1"], notes
+    c = spark.read.format("delta").load(cfg.replays_path).where("phase = 'completed'").first()
+    assert r12["state_candidate"] == {"replay_id": "rp-1", "cut": {
+        "silver": c["silver_version"], "late": c["late_version"], "dlq": c["dlq_version"],
+        "resolutions": c["resolutions_version"]}}
+    state = _state_of(rep)
+    rules, rep, notes = check(spark, cfg, path, {"mode": "default", "state": state})
+    r12 = rep["dlq"]["r12"]
+    assert rules == set(), notes
+    assert (r12["heavy_checked"], r12["scope"]["skipped"]) == ([], ["rp-1"])
+    assert rep["dlq"]["verdicts"]["R12"] == "PASS"
+    # T3 (a replayed on-time row moved to late) is still found: R12d is lake-wide.
+    eid = sorted(_region_ids(path))[0]
+    row = spark.read.format("delta").load(cfg.table_path).where(f"event_id = '{eid}'")
+    late = spark.read.format("delta").load(cfg.late_path)
+    row.withColumn("watermark_used", F.lit(None).cast("timestamp")) \
+        .withColumn("lag_behind_wm_ms", F.lit(None).cast("long")).select(*late.columns) \
+        .write.format("delta").mode("append").save(cfg.late_path)
+    _sql(spark, cfg.table_path, f"DELETE FROM {{t}} WHERE event_id = '{eid}'")
+    rules, rep, notes = check(spark, cfg, path, {"mode": "default", "state": state})
+    assert rules == {"R6a", "R12"} and rep["dlq"]["r12"]["R12d"]["violations"] >= 1, notes
+
+
+def test_scope_t5_after_the_state_is_only_found_by_all_replays(
+        spark: SparkSession, v4r: Any) -> None:
+    """The trade-off, written down: a tamper only R12b/g can see (T5: one resolution and
+    its row removed), made after rp-1 was verified, passes the default scope and fails
+    --all-replays (and --replay-id rp-1)."""
+    cfg, path = v4r
+    _, rep, _ = check(spark, cfg, path, {"mode": "all"})
+    state = _state_of(rep)
+    eid = sorted(_region_ids(path))[0]
+    _sql(spark, cfg.resolutions_path, f"DELETE FROM {{t}} WHERE event_id = '{eid}'")
+    _sql(spark, cfg.table_path, f"DELETE FROM {{t}} WHERE event_id = '{eid}'")
+    rules, _, notes = check(spark, cfg, path, {"mode": "default", "state": state})
+    assert rules == set(), notes
+    for scope in ({"mode": "all"}, {"mode": "replay-id", "replay_id": "rp-1"}):
+        rules, rep, notes = check(spark, cfg, path, scope)
+        r12 = rep["dlq"]["r12"]
+        assert rules == {"R12"}, (scope, notes)
+        assert r12["R12b"]["violations"] >= 1 and r12["R12g"]["violations"] >= 1
+
+
+def test_scope_a_foreign_state_or_unknown_replay_id(spark: SparkSession, v4r: Any) -> None:
+    cfg, path = v4r
+    foreign = {"version": 1, "replay_id": "rp-other", "recorded_at": "t", "manifest": "m",
+               "cut": {"silver": 1, "late": 1, "dlq": 1, "resolutions": 1}}
+    rules, rep, notes = check(spark, cfg, path, {"mode": "default", "state": foreign})
+    r12 = rep["dlq"]["r12"]
+    assert rules == set() and r12["heavy_checked"] == ["rp-1"], notes
+    assert "not a completed replay of this lake" in r12["scope"]["note"]
+    _, rep, _ = check(spark, cfg, path, {"mode": "replay-id", "replay_id": "rp-9"})
+    assert rep["dlq"]["verdicts"]["R12"].startswith("not checkable: --replay-id rp-9")

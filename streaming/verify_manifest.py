@@ -88,6 +88,12 @@ Phase 3 slice 3 (replay, D3.8; pure verdicts in streaming/oracle_replay.py):
        resolved ids from the expected DLQ ids; R11 judges a row with a resolution under
        its rules_version_used; R9, R14 and their cut use the NEWEST cut, a Phase 3
        control row's or a completed replay's (R12i checks that cuts are ordered).
+    R12 scope (slice 3 part 2): R12a, c, d, e, f, i run lake-wide every time; R12b, g, h
+       (time travel to each replay's cuts) run for the replays in scope. Default: the
+       replays newer than the one in the state file (--r12-state, common/r12_state.py;
+       no usable file: every replay). --replay-id X: only X. --all-replays: every replay
+       (a full audit). Verify never writes the state file; the e2e host does, after a
+       PASS. Called as a library (verify_silver, the Spark tests), the scope is "all".
 R10c, R10d, R11 and R14 run for every manifest version (a good-data run expects no DLQ
 row and no flag). A v4 manifest whose bad_events list was left out is refused (exit 2).
 The key check follows the job's (C3): a blank event_id is no key.
@@ -103,6 +109,7 @@ Usage (inside the Spark container):
     python -m streaming.verify_manifest --manifest manifests/run_X.json
     python -m streaming.verify_manifest --manifest ... --fail-on-duplicates
     python -m streaming.verify_manifest --manifest ... --layer silver
+    python -m streaming.verify_manifest --manifest ... --all-replays
 
 Exit code: 0 PASS, 1 FAIL, 2 unusable manifest or unusable arguments.
 """
@@ -114,6 +121,7 @@ import json
 import logging
 import os
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from functools import reduce
 from pathlib import Path
@@ -122,7 +130,7 @@ from typing import Any
 from pyspark.sql import Column, DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from common import delta_log
+from common import delta_log, r12_state
 from common.logging_setup import setup_logging
 from common.manifest_reader import Manifest, ManifestError, load_manifest
 from streaming import dlq as dlq_mod
@@ -141,6 +149,7 @@ DEFAULT_SILVER_CHECKPOINT = "/data/checkpoints/silver"
 DEFAULT_DLQ = "/data/lake/silver/dead_letter"
 DEFAULT_RESOLUTIONS = "/data/lake/_control/dlq_resolutions"
 DEFAULT_REPLAYS = "/data/lake/_control/replays"
+DEFAULT_R12_STATE = r12_state.CONTAINER_PATH
 OFFSET_KEY = ("kafka_topic", "kafka_partition", "kafka_offset")
 EPOCH_UTC = datetime(1970, 1, 1, tzinfo=UTC)
 LAYERS = ("bronze", "silver", "all")
@@ -286,8 +295,12 @@ def verify_silver(spark: SparkSession, manifest_path: Path, silver_path: str, la
                   control_path: str, checkpoint_path: str, bronze_path: str,
                   horizon_days: int, dlq_path: str | None = None,
                   resolutions_path: str | None = None,
-                  replays_path: str | None = None) -> dict[str, Any]:
+                  replays_path: str | None = None,
+                  r12_scope: dict[str, Any] | None = None) -> dict[str, Any]:
     """Silver + late (+ DLQ) section of the report (see module docstring). Read-only.
+
+    r12_scope: {"mode": default|all|replay-id, "replay_id", "state", "state_note"} for
+    R12b, g, h; None is "all" (every replay).
 
     dlq_path / resolutions_path default to the job's sibling folders of the late and
     control tables (streaming/config.py)."""
@@ -394,7 +407,7 @@ def verify_silver(spark: SparkSession, manifest_path: Path, silver_path: str, la
         bronze_path, rep["dlq"], consumed_v, consumed_reason))
     rep["dlq"]["r12"] = replay_section(spark, silver, late, control_path, dlq_path,
                                        resolutions_path, replays_path, silver_path,
-                                       late_path)
+                                       late_path, r12_scope)
 
     # --- consistency, pinned to what silver has consumed --------------------------
     cons: dict[str, Any] = {"checkable": False}
@@ -976,8 +989,11 @@ def _accepted(df: DataFrame, table: str, ids: set[str]) -> list[orp.Accepted]:
 
 def replay_section(spark: SparkSession, silver: DataFrame, late: DataFrame,
                    control_path: str, dlq_path: str, resolutions_path: str,
-                   replays_path: str, silver_path: str, late_path: str) -> dict[str, Any]:
-    """R12's inputs (oracle_replay.r12), lake-wide. Read-only."""
+                   replays_path: str, silver_path: str, late_path: str,
+                   r12_scope: dict[str, Any] | None = None) -> dict[str, Any]:
+    """R12's inputs (oracle_replay.r12). Read-only. R12a, c, d, e, f, i are lake-wide;
+    R12b, g, h read each replay's cuts by time travel, for the replays in scope only."""
+    t0 = time.monotonic()
     has_res = _is_delta(spark, resolutions_path)
     res = ([r.asDict() for r in _at(spark, resolutions_path).select(*_RES_COLS).collect()]
            if has_res else [])
@@ -1004,12 +1020,33 @@ def replay_section(spark: SparkSession, silver: DataFrame, late: DataFrame,
     phases: dict[str, dict[str, Any]] = {}
     for r in audit:
         phases.setdefault(r["replay_id"], {}).setdefault(r["phase"], r)
+    complete = {rid: ph for rid, ph in phases.items()
+                if ph.get("started") is not None and ph.get("completed") is not None
+                and not any(ph["started"][c] is None or ph["completed"][c] is None
+                            for c in _CUT)}                # else R12a / R12h report it
+    completed = sorted(((rid, tuple(int(ph["completed"][c]) for c in _CUT))
+                        for rid, ph in complete.items()), key=lambda x: x[1])
+    sc = r12_scope or {"mode": "all"}
+    scope = orp.scope_replays(completed, sc["mode"], sc.get("replay_id"), sc.get("state"))
+    if sc.get("state_note") and scope.get("note") and sc["mode"] == "default":
+        scope["note"] = f"{scope['note']} ({sc['state_note']})"
+    if scope["error"]:
+        return {"checkable": False, "reason": scope["error"], "scope": scope}
+    # R12d, lake-wide: every replay resolution's DLQ row as it is now (append-only).
+    keys = sorted({r["dlq_key"] for r in res if r["resolved_by"] == "replay"})
+    dlq_rows: dict[str, orp.DlqRow] = {}
+    if keys and _is_delta(spark, dlq_path):
+        for e in (_at(spark, dlq_path).where(F.col("dlq_key").isin(keys))
+                  .select("dlq_key", "silver_query_id", "silver_batch_id",
+                          F.unix_micros("event_time").alias("et"),
+                          F.unix_micros("watermark_used").alias("wm")).collect()):
+            dlq_rows[e.dlq_key] = orp.DlqRow(
+                e.dlq_key, e.silver_query_id,
+                None if e.silver_batch_id is None else int(e.silver_batch_id), e.et, e.wm)
+    t_heavy = time.monotonic()
     inputs: list[orp.ReplayInputs] = []
-    for rid, ph in sorted(phases.items()):
-        st, co = ph.get("started"), ph.get("completed")
-        if st is None or co is None or any(
-                st[c] is None or co[c] is None for c in _CUT):
-            continue                                   # R12a / R12h report these
+    for rid in scope["in_scope"]:
+        st, co = complete[rid]["started"], complete[rid]["completed"]
         sel = json.loads(st["selection"] or "{}")
         target = int(st["target_rules_version"])
         before = _d_open(spark, dlq_path, resolutions_path, int(st["dlq_version"]),
@@ -1045,7 +1082,21 @@ def replay_section(spark: SparkSession, silver: DataFrame, late: DataFrame,
             _at(spark, late_path, int(st["late_version"])).count(),
             _at(spark, late_path, int(co["late_version"])).count(),
             _by_reason(before), _by_reason(after), meta, reason_of))
-    return orp.r12(audit, res, accepted, control_wm, inputs, control_cuts)
+    t_end = time.monotonic()
+    out = orp.r12(audit, res, accepted, control_wm, inputs, control_cuts, dlq_rows, scope)
+    out["seconds"] = {"total": round(time.monotonic() - t0, 1),
+                      "heavy_b_g_h": round(t_end - t_heavy, 1)}
+    return out
+
+
+def r12_scope_from_args(args: argparse.Namespace) -> dict[str, Any]:
+    """The CLI's R12 scope: --all-replays, --replay-id X, or the state file (default)."""
+    if args.all_replays:
+        return {"mode": "all"}
+    if args.replay_id:
+        return {"mode": "replay-id", "replay_id": args.replay_id}
+    state, note = r12_state.read(args.r12_state)
+    return {"mode": "default", "state": state, "state_note": note}
 
 
 # --- oracle R4-R6 (slice 5) --------------------------------------------------------
@@ -1367,6 +1418,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dlq-path", default=DEFAULT_DLQ)
     p.add_argument("--resolutions-path", default=DEFAULT_RESOLUTIONS)
     p.add_argument("--replays-path", default=DEFAULT_REPLAYS)
+    scope = p.add_mutually_exclusive_group()
+    scope.add_argument("--all-replays", action="store_true",
+                       help="R12b, g, h for every replay (a full audit)")
+    scope.add_argument("--replay-id", default=None, help="R12b, g, h for this replay only")
+    p.add_argument("--r12-state", default=DEFAULT_R12_STATE,
+                   help="the last verified replay (read only; the default scope)")
     p.add_argument("--dedupe-horizon-days", type=int,
                    default=int(os.environ.get("DEDUPE_HORIZON_DAYS", "7")))
     p.add_argument("--fail-on-duplicates", action="store_true")
@@ -1399,7 +1456,8 @@ def main(argv: list[str] | None = None) -> int:
             silver = verify_silver(spark, args.manifest, args.silver_path, args.late_path,
                                    args.control_path, args.silver_checkpoint, args.table_path,
                                    args.dedupe_horizon_days, args.dlq_path,
-                                   args.resolutions_path, args.replays_path)
+                                   args.resolutions_path, args.replays_path,
+                                   r12_scope_from_args(args))
         if args.layer in ("bronze", "all"):
             report = verify(spark, args.manifest, args.table_path, args.versions)
     finally:

@@ -23,6 +23,18 @@ Slice 3 plan, section 6.1:
     R12h  before cut <= after cut; the DLQ version is unchanged; every silver, late and
           resolutions commit between the cuts carries userMetadata "replay:<id>"
     R12i  all cuts (Phase 3 control rows and completed replays) are totally ordered
+
+Scope (slice 3 part 2, option b). R12a, c, d, e, f and i are cheap and always run
+lake-wide, over every replay (R12d reads each resolved entry's DLQ row as it is now: the
+DLQ is append-only). R12b, g and h re-read each replay's cuts by time travel, so verify
+runs them only for the replays in scope (`scope_replays`):
+    all        every completed replay (verify --all-replays; the Spark tests)
+    replay-id  one replay (verify --replay-id X)
+    default    the replays newer than the last verified cut: the replay named in the state
+               file (common/r12_state.py), whose b, g, h passed in an earlier verify. No
+               file, or a file naming a replay or cut that is not in the lake: all.
+A default or all run that passes proposes its newest completed replay as the next state
+(`state_candidate`); the host writes it, verify never writes (it is read-only).
 """
 
 from __future__ import annotations
@@ -117,6 +129,57 @@ class Entry:
 
 
 @dataclass(frozen=True)
+class DlqRow:
+    """A resolved entry's DLQ row as it is now (R12d, lake-wide; the DLQ is append-only)."""
+
+    dlq_key: str
+    silver_query_id: str | None
+    silver_batch_id: int | None
+    event_time_us: int | None
+    watermark_used_us: int | None
+
+
+MODES = ("default", "all", "replay-id")
+
+
+def scope_replays(completed: Sequence[tuple[str, tuple[int, ...]]], mode: str,
+                  replay_id: str | None = None, state: Mapping[str, Any] | None = None
+                  ) -> dict[str, Any]:
+    """Which completed replays get R12b, g, h. `completed`: (replay_id, after cut).
+
+    Returns {"mode", "in_scope": [ids], "skipped": [ids], "note": str | None,
+    "error": str | None}; an error makes R12 not checkable (an unknown --replay-id)."""
+    ids = [rid for rid, _ in completed]
+    out: dict[str, Any] = {"mode": mode, "in_scope": ids, "skipped": [], "note": None,
+                           "error": None}
+    if mode == "all":
+        return out
+    if mode == "replay-id":
+        if replay_id not in ids:
+            out.update(in_scope=[], error=f"--replay-id {replay_id}: no completed replay "
+                       "with that id")
+        else:
+            out.update(in_scope=[replay_id], skipped=[i for i in ids if i != replay_id])
+        return out
+    if mode != "default":
+        raise ValueError(f"unknown R12 scope mode {mode!r}")
+    if state is None:
+        out["note"] = "no state file: every replay"
+        return out
+    cut = tuple(state.get("cut", {}).get(k) for k in CUT_KEYS)
+    known = dict(completed)
+    if known.get(state.get("replay_id")) != cut:
+        out["note"] = (f"state names replay {state.get('replay_id')} with cut {list(cut)}, "
+                       "not a completed replay of this lake: every replay")
+        return out
+    newer = [rid for rid, c in completed if any(a > b for a, b in zip(c, cut, strict=True))]
+    out.update(in_scope=newer, skipped=[i for i in ids if i not in newer],
+               note=f"replays newer than {state['replay_id']} (verified "
+                    f"{state.get('recorded_at')})")
+    return out
+
+
+@dataclass(frozen=True)
 class ReplayInputs:
     """What verify read for one completed replay."""
 
@@ -136,11 +199,21 @@ class ReplayInputs:
 
 def r12(audit: Iterable[Mapping[str, Any]], resolutions: Sequence[Mapping[str, Any]],
         accepted: Sequence[Accepted], control_wm: Mapping[tuple[str, int], int | None],
-        replays: Sequence[ReplayInputs], control_cuts: Sequence[tuple[str, tuple[int, ...]]]
+        replays: Sequence[ReplayInputs], control_cuts: Sequence[tuple[str, tuple[int, ...]]],
+        dlq_rows: Mapping[str, DlqRow] | None = None, scope: Mapping[str, Any] | None = None
         ) -> dict[str, Any]:
-    """The R12 findings: {"checkable": True, "replays": n, part: {violations, examples}}."""
+    """The R12 findings: {"checkable": True, "replays": n, part: {violations, examples}}.
+
+    `replays`: the heavy inputs of the replays in scope (R12b, g, h run for these only).
+    `dlq_rows`: dlq_key -> its DLQ row now, for every replay resolution (R12d, lake-wide);
+    None builds it from the replays' selections (every replay in scope).
+    `scope`: scope_replays' result, reported; None means every replay ("all")."""
     parts = _parts()
     ids = audit_rows(audit, parts)
+    if dlq_rows is None:
+        dlq_rows = {e.dlq_key: DlqRow(e.dlq_key, e.silver_query_id, e.silver_batch_id,
+                                      e.event_time_us, e.watermark_used_us)
+                    for x in replays for e in x.selected}
     # R12f
     seen: dict[str, int] = {}
     for r in resolutions:
@@ -185,8 +258,42 @@ def r12(audit: Iterable[Mapping[str, Any]], resolutions: Sequence[Mapping[str, A
         if r is None or r["replay_id"] != a.replay_id:
             parts["R12e"].add(f"{a.event_id} ({a.table}): origin replay {a.replay_id}, "
                               f"resolution {None if r is None else r['replay_id']}")
-    # per completed replay: R12b, R12d, R12g, R12h
+    # R12d, lake-wide: every replay resolution's row against its DLQ entry
+    d = parts["R12d"]
+    for r in replay_res:
+        rid = r["replay_id"]
+        e = dlq_rows.get(r["dlq_key"])
+        rows = by_eid.get(r["event_id"], [])
+        if e is None:
+            d.add(f"{rid}: {r['dlq_key']} resolved, no DLQ row")
+            continue
+        if len(rows) != 1:
+            continue                                  # R12c already says so
+        a = rows[0]
+        late = (e.watermark_used_us is not None and e.event_time_us is not None
+                and e.event_time_us <= e.watermark_used_us)
+        want_table = "late" if late else "silver"
+        if a.table != want_table:
+            d.add(f"{rid}: {e.dlq_key} in {a.table}, its batch watermark says {want_table}")
+        key = (e.silver_query_id, e.silver_batch_id)
+        if key not in control_wm:
+            d.add(f"{rid}: {e.dlq_key} batch {key} has no control row")
+        elif control_wm[key] != e.watermark_used_us:
+            d.add(f"{rid}: {e.dlq_key} watermark_used {e.watermark_used_us} != control wm "
+                  f"{control_wm[key]} of batch {key}")
+        if (a.silver_query_id, a.silver_batch_id) != key:
+            d.add(f"{rid}: {e.dlq_key} row batch {(a.silver_query_id, a.silver_batch_id)} "
+                  f"!= entry batch {key}")
+        if a.table == "late" and a.watermark_used_us != e.watermark_used_us:
+            d.add(f"{rid}: {e.dlq_key} late row wm {a.watermark_used_us} != entry wm "
+                  f"{e.watermark_used_us}")
+    # R12i, lake-wide: control cuts and every completed replay's cut (from its audit row)
     cuts = list(control_cuts)
+    for rid, ph in sorted(ids.items()):
+        co = ph.get("completed")
+        if co is not None and None not in cut_of(co):
+            cuts.append((f"replay {rid}", tuple(int(v) for v in cut_of(co))))
+    # per replay in scope: R12b, R12g, R12h
     for x in replays:
         rid, st, co = x.replay_id, x.started, x.completed
         mine = [r for r in replay_res if r["replay_id"] == rid]
@@ -216,7 +323,7 @@ def r12(audit: Iterable[Mapping[str, Any]], resolutions: Sequence[Mapping[str, A
             if drop != res_reason.get(reason, 0):
                 b.add(f"{rid}: D_open {reason} fell by {drop}, resolutions "
                       f"{res_reason.get(reason, 0)}")
-        # R12d + R12g
+        # R12g
         sel = {e.dlq_key: e for e in x.selected}
         resolved_keys = {r["dlq_key"] for r in mine}
         for e in x.selected:
@@ -240,25 +347,6 @@ def r12(audit: Iterable[Mapping[str, Any]], resolutions: Sequence[Mapping[str, A
                     and tuple(a.quality_flags) != tuple(e.verify_flags):
                 parts["R12g"].add(f"{rid}: {e.dlq_key} flags {list(a.quality_flags)} != "
                                   f"verify {list(e.verify_flags)}")
-            late = (e.watermark_used_us is not None and e.event_time_us is not None
-                    and e.event_time_us <= e.watermark_used_us)
-            want_table = "late" if late else "silver"
-            d = parts["R12d"]
-            if a.table != want_table:
-                d.add(f"{rid}: {e.dlq_key} in {a.table}, its batch watermark says "
-                      f"{want_table}")
-            key = (e.silver_query_id, e.silver_batch_id)
-            if key not in control_wm:
-                d.add(f"{rid}: {e.dlq_key} batch {key} has no control row")
-            elif control_wm[key] != e.watermark_used_us:
-                d.add(f"{rid}: {e.dlq_key} watermark_used {e.watermark_used_us} != control "
-                      f"wm {control_wm[key]} of batch {key}")
-            if (a.silver_query_id, a.silver_batch_id) != key:
-                d.add(f"{rid}: {e.dlq_key} row batch {(a.silver_query_id, a.silver_batch_id)}"
-                      f" != entry batch {key}")
-            if a.table == "late" and a.watermark_used_us != e.watermark_used_us:
-                d.add(f"{rid}: {e.dlq_key} late row wm {a.watermark_used_us} != entry wm "
-                      f"{e.watermark_used_us}")
         # R12h
         h = parts["R12h"]
         cs, cc_ = cut_of(st), cut_of(co)
@@ -269,14 +357,25 @@ def r12(audit: Iterable[Mapping[str, Any]], resolutions: Sequence[Mapping[str, A
                 h.add(f"{rid}: before cut {cs} > after cut {cc_}")
             if cs[2] != cc_[2]:
                 h.add(f"{rid}: the DLQ changed during the replay ({cs[2]} -> {cc_[2]})")
-            cuts.append((f"replay {rid}", tuple(int(v) for v in cc_)))
         want = f"replay:{rid}"
         for table, metas in x.commit_meta.items():
             for v, meta in metas:
                 if meta != want:
                     h.add(f"{rid}: {table} version {v} written by {meta!r}, not {want}")
     cuts_ordered(cuts, parts["R12i"])
-    return {"checkable": True, "replays": len(replays), "replay_ids": sorted(ids),
+    scope = dict(scope) if scope is not None else {
+        "mode": "all", "in_scope": [x.replay_id for x in replays], "skipped": [],
+        "note": None, "error": None}
+    completed = sorted(((tuple(int(v) for v in cut_of(ph["completed"])), rid)
+                        for rid, ph in ids.items() if "completed" in ph
+                        and None not in cut_of(ph["completed"])))
+    candidate = None
+    if scope.get("mode") in ("default", "all") and completed:
+        cut, rid = completed[-1]
+        candidate = {"replay_id": rid, "cut": dict(zip(CUT_KEYS, cut, strict=True))}
+    return {"checkable": True, "replays": len(completed), "replay_ids": sorted(ids),
+            "heavy_checked": sorted(x.replay_id for x in replays), "scope": scope,
+            "state_candidate": candidate,
             "resolutions_by_replay": len(replay_res),
             "resolved_ids_by_replay": {rid: sorted(r["event_id"] for r in replay_res
                                                    if r["replay_id"] == rid)
