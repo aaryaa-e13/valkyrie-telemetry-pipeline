@@ -198,8 +198,9 @@ def memory_lines(doc: Mapping[str, Any], heap_bytes: int | None = None,
 
     The job: STOP lines (peak <= 2.8 GiB, GC <= 10 %, 0 OOM, 0 swap). spark-tools,
     spark-batch and spark-gold (slice 4): STOP only on an OOM kill. Everything else
-    (their peaks, anon, swap, the spark-batch heap, the laptop sum) is reported. `job_jvm`: the job's JVM metrics read
-    before smoke-replay stopped it (the sampler's end-of-run read finds no job then)."""
+    (their peaks, anon, swap, the spark-batch heap, the laptop sum) is reported.
+    `job_jvm`: the job's JVM metrics read before smoke-replay stopped it (the sampler's
+    end-of-run read finds no job then)."""
     stops: list[str] = []
     mem = dict(doc.get("memory") or {})
     if mem.get("gc_share") is None and _gc_share(job_jvm) is not None:
