@@ -110,8 +110,18 @@ Usage (inside the Spark container):
     python -m streaming.verify_manifest --manifest ... --fail-on-duplicates
     python -m streaming.verify_manifest --manifest ... --layer silver
     python -m streaming.verify_manifest --manifest ... --all-replays
+    python -m streaming.verify_manifest --manifest ... --layer gold
+    python -m streaming.verify_manifest --manifest ... --layer all --gold
 
-Exit code: 0 PASS, 1 FAIL, 2 unusable manifest or unusable arguments.
+R13 (Phase 3 slice 4, D3.9): the newest completed gold run, recomputed by verify on its own
+(streaming/oracle_gold.py, stdlib; this module never imports streaming/gold.py) from S ∪ L
+at the run's recorded cut, plus the run audit, the cut check (a recorded control or replay
+cut), the counts, the txn of each recorded table version and no later version. It runs
+with --layer gold, and with --layer all only when --gold is given. Not checkable (no gold
+run) is exit 2 with --layer gold, never PASS.
+
+Exit code: 0 PASS, 1 FAIL, 2 unusable manifest or unusable arguments, or R13 not
+checkable when gold was asked for (and nothing FAILed).
 """
 
 from __future__ import annotations
@@ -137,6 +147,7 @@ from streaming import dlq as dlq_mod
 from streaming import oracle as orc
 from streaming import oracle_dlq as odl
 from streaming import oracle_gates as ogt
+from streaming import oracle_gold as ogd
 from streaming import oracle_replay as orp
 
 log = logging.getLogger("streaming.verify_manifest")
@@ -152,7 +163,8 @@ DEFAULT_REPLAYS = "/data/lake/_control/replays"
 DEFAULT_R12_STATE = r12_state.CONTAINER_PATH
 OFFSET_KEY = ("kafka_topic", "kafka_partition", "kafka_offset")
 EPOCH_UTC = datetime(1970, 1, 1, tzinfo=UTC)
-LAYERS = ("bronze", "silver", "all")
+LAYERS = ("bronze", "silver", "all", "gold")
+DEFAULT_GOLD = "/data/lake/gold"
 
 
 def evaluate(report: dict[str, Any], fail_on_duplicates: bool) -> tuple[str, list[str]]:
@@ -1395,6 +1407,105 @@ def evaluate_dlq(dl: dict[str, Any]) -> tuple[bool, list[str]]:
     return "FAIL" in (v8, v9, *v10.values(), *extra.values()), notes
 
 
+# --- Phase 3 slice 4: R13, gold recomputed on its own (D3.9) --------------------------------
+
+GOLD_INPUT = ("event_id", "event_type", "event_time", "match_id", "match_seq",
+              "patch_version", "region", "champion_id", "team", "winning_team", "duration_s",
+              "quality_flags", "origin")
+
+
+def _gold_paths(gold_path: str) -> dict[str, str]:
+    return {"match_results": f"{gold_path}/match_results",
+            "champion_patch_stats": f"{gold_path}/champion_patch_stats",
+            "runs": f"{gold_path}/_runs"}
+
+
+def _txns_by_version(path: str) -> dict[int, list[tuple[str, int]]]:
+    out: dict[int, list[tuple[str, int]]] = {}
+    if delta_log.current_version(path) is None:
+        return out
+    for t in delta_log.txn_actions(delta_log.read_commits(Path(path))):
+        out.setdefault(int(t["delta_version"]), []).append((str(t["appId"]),
+                                                            int(t["version"])))
+    return out
+
+
+def recorded_cuts(spark: SparkSession, control_path: str, replays_path: str | None
+                  ) -> list[tuple[str, tuple[int, ...]]]:
+    """Every Phase 3 control row's cut and every completed replay's (verify's reading)."""
+    out: list[tuple[str, tuple[int, ...]]] = []
+    if _is_delta(spark, control_path):
+        ctl = _at(spark, control_path)
+        if all(c in ctl.columns for c in ("rules_version", *_CUT)):
+            for r in ctl.where(F.col("rules_version").isNotNull()).select(
+                    "silver_query_id", "batch_id", *_CUT).collect():
+                if all(r[c] is not None for c in _CUT):
+                    out.append((f"control {r.silver_query_id}/{r.batch_id}",
+                                tuple(int(r[c]) for c in _CUT)))
+    for rid, cut in completed_replay_cuts(spark, replays_path):
+        out.append((f"replay {rid}", tuple(cut[k] for k in orp.CUT_KEYS)))
+    return out
+
+
+def _plain(row: Any) -> dict[str, Any]:
+    return {k: (list(v) if isinstance(v, list | tuple) else
+                {a: b for a, b in v.items()} if isinstance(v, dict) else v)
+            for k, v in row.asDict().items()}
+
+
+def gold_section(spark: SparkSession, silver_path: str, late_path: str, control_path: str,
+                 replays_path: str | None, gold_path: str) -> dict[str, Any]:
+    """R13 for the newest completed gold run (module docstring)."""
+    gp = _gold_paths(gold_path)
+    out: dict[str, Any] = {"gold_path": gold_path}
+    if not _is_delta(spark, gp["runs"]):
+        out["r13"] = {"checkable": False, "reason": f"no gold runs table {gp['runs']}"}
+        return out
+    runs = [_plain(r) for r in _at(spark, gp["runs"]).collect()]
+    scratch = ogd.Part()
+    by_run, _ = ogd.audit_runs(runs, scratch)
+    rid = ogd.newest_completed(by_run)
+    cuts = recorded_cuts(spark, control_path, replays_path)
+    txns = {t: _txns_by_version(gp[t]) for t in ogd.TABLES}
+    latest = {t: delta_log.current_version(gp[t]) for t in ogd.TABLES}
+    matches = stats = expected = None
+    if rid is not None:
+        done = by_run[rid]["completed"]
+        try:
+            matches = [_plain(r) for r in _at(spark, gp["match_results"],
+                                              int(done["match_results_version"])).collect()]
+            stats = [_plain(r) for r in _at(spark, gp["champion_patch_stats"],
+                                            int(done["champion_patch_stats_version"])
+                                            ).collect()]
+            sv, lv = int(done["silver_version"]), int(done["late_version"])
+            rows = [_plain(r) for r in
+                    _at(spark, silver_path, sv).select(*GOLD_INPUT)
+                    .withColumn("source", F.lit("silver"))
+                    .unionByName(_at(spark, late_path, lv).select(*GOLD_INPUT)
+                                 .withColumn("source", F.lit("late"))).collect()]
+            expected = ogd.compute(rows)
+        except Exception as exc:  # noqa: BLE001 (a version VACUUM removed, a bad number)
+            out["read_error"] = f"{type(exc).__name__}: {str(exc).splitlines()[0][:300]}"
+            matches = stats = expected = None
+    t0 = time.monotonic()
+    out["r13"] = ogd.r13(ogd.GoldInputs(runs, cuts, matches, stats, expected, txns, latest))
+    out["r13_seconds"] = round(time.monotonic() - t0, 2)
+    if cuts and out["r13"].get("checkable"):
+        newest = max(c for _, c in cuts)
+        got = tuple(out["r13"]["cut"][k] for k in ogd.CUT_KEYS)
+        out["behind_newest_cut"] = dict(zip(ogd.CUT_KEYS, (a - b for a, b in
+                                                           zip(newest, got, strict=True)),
+                                            strict=True))
+    return out
+
+
+def evaluate_gold(g: dict[str, Any]) -> tuple[str, list[str]]:
+    """(R13 verdict, notes); also stores g["verdicts"]."""
+    verdict, notes = ogd.r13_verdict(g["r13"])
+    g["verdicts"] = {"R13": verdict}
+    return verdict, notes
+
+
 def _versions(text: str) -> list[int]:
     try:
         out = [int(v) for v in text.split(",") if v.strip()]
@@ -1418,6 +1529,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dlq-path", default=DEFAULT_DLQ)
     p.add_argument("--resolutions-path", default=DEFAULT_RESOLUTIONS)
     p.add_argument("--replays-path", default=DEFAULT_REPLAYS)
+    p.add_argument("--gold-path", default=DEFAULT_GOLD)
+    p.add_argument("--gold", action="store_true",
+                   help="with --layer all: also R13 (gold); --layer gold runs R13 only")
     scope = p.add_mutually_exclusive_group()
     scope.add_argument("--all-replays", action="store_true",
                        help="R12b, g, h for every replay (a full audit)")
@@ -1451,6 +1565,7 @@ def main(argv: list[str] | None = None) -> int:
     spark.sparkContext.setLogLevel("ERROR")
     report: dict[str, Any] = {}
     silver: dict[str, Any] | None = None
+    gold: dict[str, Any] | None = None
     try:
         if args.layer in ("silver", "all"):  # silver first: bronze is read after it
             silver = verify_silver(spark, args.manifest, args.silver_path, args.late_path,
@@ -1460,6 +1575,9 @@ def main(argv: list[str] | None = None) -> int:
                                    r12_scope_from_args(args))
         if args.layer in ("bronze", "all"):
             report = verify(spark, args.manifest, args.table_path, args.versions)
+        if args.layer == "gold" or (args.layer == "all" and args.gold):
+            gold = gold_section(spark, args.silver_path, args.late_path, args.control_path,
+                                args.replays_path, args.gold_path)
     finally:
         spark.stop()
 
@@ -1477,13 +1595,22 @@ def main(argv: list[str] | None = None) -> int:
         report["silver"] = silver
         failed = failed or s_failed
         notes += [f"silver: {n}" for n in s_notes]
-    result = "FAIL" if failed else "PASS"
+    not_checkable = False
+    if gold is not None:
+        g_verdict, g_notes = evaluate_gold(gold)
+        gold["result"] = g_verdict
+        report["gold"] = gold
+        failed = failed or g_verdict == "FAIL"
+        not_checkable = g_verdict.startswith("not checkable")
+        notes += [f"gold: {n}" for n in g_notes]
+    result = "FAIL" if failed else ("NOT CHECKABLE" if not_checkable else "PASS")
     report["layer"] = args.layer
+    report["gold_requested"] = gold is not None
     report["fail_on_duplicates"] = args.fail_on_duplicates
     report["notes"] = notes
     report["result"] = result
-    print(json.dumps(report, indent=2))
-    return 0 if result == "PASS" else 1
+    print(json.dumps(report, indent=2, default=str))
+    return {"PASS": 0, "FAIL": 1}.get(result, 2)
 
 
 if __name__ == "__main__":
