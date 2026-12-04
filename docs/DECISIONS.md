@@ -1981,3 +1981,117 @@ Memory Tracking in Phase 4); more is STOP. Result: +0.054 GiB, plateau.
   spark-tools peak 1.88 GiB, 0 OOM.
 - Totals: 852 unit tests; 207 Spark tests (slice 2's 168 by collect-only, plus 39 added in
   slice 3, counted per file from the test runs).
+
+### D3.9 Slice 4: gold (full recompute at the newest cut), R13, cut pinning (2026-12-04)
+Plan `docs/plans/phase3-slice4-plan.md`, approved with these decisions:
+- **Q1 A:** gold refuses (exit 2) while a replay is incomplete: `writer.lease` exists, or
+  a replay has `started` and no `completed`. An incomplete replay has no recorded cut, so
+  gold could not see its writes anyway; refusing keeps gold from publishing numbers the
+  replay is about to change, makes a stuck replay visible, and never runs two batch JVMs.
+- **Q2:** the same cut as the last completed run is a no-op ("up to date", 0 versions). A
+  run with `started` and no `completed` is resumed at **its own** cut; a table that already
+  has its txn (`gold`, run id) is skipped (slice 0 pin P4).
+- **Q3 A:** R13 runs with `--layer gold` and with `--layer all --gold`, not in a plain
+  `--layer all` (amendment A3). "Not checkable" is exit 2, never PASS.
+- **Q4:** a new `spark-gold` service: `./data` read-only, `./data/lake/gold` read-write on
+  top. Gold can write nothing but its own tables, even through a bug. Pinned in step 1
+  (a write under `/data` fails with EROFS; under `/data/lake/gold` it works). Same image
+  and limits as `spark-batch`: `local[2]`, driver 1g, `mem_limit` 2g.
+- **Q5:** the live runs, approved as one batch: Part A (0 Kafka writes) + 2 ×
+  `make smoke-gold` (about 490 events), including all probes.
+- **Q6:** `player_match_stats` is cut (later anti-cheat work).
+
+**The gold tables.**
+- Input: S at `cut.silver` ∪ L at `cut.late` (time travel). The DLQ is never an input.
+  Each field is read only from the event type that owns it (`team`, `champion_id` from
+  picks; `winning_team`, `duration_s` from `match_end`). If S and L share an event id at
+  the cut, gold refuses before any write (A6).
+- `gold/match_results`: one row per `match_id`. A match's `patch_version` and `region`
+  are its single value, else NULL (A8). X-checks: X1 no start or no end, X2 a NULL,
+  duplicate or missing `match_seq`, X3 blue ≠ red picks or 0 picks, X4 more than one end.
+  `complete` = none of X1, X3, X4; X2 is reported only (A7: in a bad-data run most
+  matches have a gap, and a missing pick or end is caught by X3 or X1).
+- Soft flags S1-S4, late rows and replayed rows all count ("soft means kept": gold makes
+  no decision a gate did not make). DLQ rows never count.
+- No run id or timestamp in a gold row, so the same cut gives the same rows (tested:
+  `EXCEPT ALL` both ways is empty).
+- Writes: each table one `coalesce(1)` overwrite with txn (`gold`, run id); 4 shuffle
+  partitions (fixed, not tuned). Audit: `gold/_runs` (append-only; `started` and
+  `completed` rows, insert-if-absent on run id + phase; path A1).
+- `gold.lease` (created by the host wrapper with `O_EXCL`) stops two gold runs at once.
+  Gold may run while the job runs: it reads pinned versions only, and a running batch
+  writes beyond the last recorded cut.
+
+**Change 1 at approval: the champion unit is the side (`match_id`, `team`).**
+- A per-match count would give a champion 100 % when both teams pick it and one wins.
+  `simulator/generator.py` cannot make that (`rng.sample` gives unique champions per
+  match), but gold must not depend on it.
+- `games` = distinct (match, team) sides of complete matches with a pick of the champion
+  on that patch; `wins` = those sides whose team won; `games_with_flags` = those sides
+  whose match has a flagged row. So a mirror pick is 1 game and 1 win for the winning side
+  plus 1 game for the losing side; the same champion twice on one team is 1 game.
+- A pick with a NULL patch is left out of the stats and counted in `_runs`
+  `picks_without_patch` (it is still a pick for X3).
+- Corpus cases, expected rows written before the code: mirror pick (m13), the same
+  champion twice on one team (m14), a NULL-patch pick (m15).
+- smoke-gold's evidence rule uses the same unit: per (champion, patch), the stats change
+  by the SEA match's sides, and nothing else changes.
+
+**R13 (verify), independent of `streaming/gold.py`.** `streaming/oracle_gold.py` (stdlib)
+recomputes both tables from S ∪ L at the newest completed run's recorded cut, against a
+hand-written shared corpus (`tests/gold_corpus.py`). An AST test checks that gold, the
+oracle and verify do not import each other's gold code. Parts: (a) the run audit, (b) the
+run's cut is a recorded control or replay cut, (c, d) each table at its recorded version
+equals the oracle's, (e) the counts, (f) the recorded versions carry the run's txn, (g)
+no later table version without a run's txn. Tampers T1-T7 fail exactly their planned
+parts.
+
+**Change 2 at approval: `.dockerignore` and the image ID.** A `.dockerignore` drops
+`**/__pycache__/` and `**/*.pyc` from the build context. Then 3 builds with no change gave
+3 different image IDs, while builds 2 and 3 share one linux/amd64 manifest. Docker's
+containerd image store gives every build a new top-level (index) ID, even a fully cached
+one, so the job's recorded ID can differ from the tag's without any change of content
+(WHAT_BROKE; no further digging, at the owner's request).
+
+**Change 3 at approval:** the slice 6 final gate runs verify with `--layer all --gold`
+(addendum 4).
+
+**Deviations from the plan, found while building.**
+- `heap_peak_bytes` is in gold's log line, not in `_runs` (as replay logs its heap); the
+  time column is `recorded_at`. `_runs` also has `picks_without_patch` and
+  `picks_without_champion`.
+- The overlap guard runs before the `started` row, so a refusal writes nothing (the plan
+  had it after).
+- `sr.memory_lines` (smoke-replay's D3.8 lines) treats `spark-gold` like `spark-batch`
+  and `spark-tools`: STOP only on an OOM kill.
+
+**Results (2026-12-04).**
+- Pins (step 1): an overwrite with txn records a `txn` action `delta_log` can read; the same
+  txn again writes no version; a `coalesce(1)` overwrite leaves one live file and no
+  orphan; the read-write gold mount inside the read-only `/data` works (EROFS elsewhere).
+- Spark tests, one container each (D3.5 gate), the 9 files that use slice 4 code: all
+  pass, 135 tests, each exit 0, 0 OOM, 0 swap (host `pswpin`/`pswpout` 0 before and
+  after). Peaks 1.07-3.70 GiB, none at the 3.8 GiB flag. New files: `test_slice4_pins` 3,
+  `test_gold` 16, `test_gold_oracle` 8.
+- Totals: 892 unit tests. Spark tests by collect-only (job stopped): **228** in 19 files.
+  Before slice 4 that is 201, not the README's computed 207; the README number is fixed in
+  slice 6 (addendum 4).
+- Part A (the live lake, 0 Kafka writes): run 1 at control batch 236's cut: 10,641 silver
+  + 135 late rows, 450 matches, 429 complete (X1 12, X2 41, X3 15, X4 0), 20 stat rows,
+  46 s in the job, heap ≤ 0.37 GiB, container peak 1.21 GiB. R13 PASS (all 7 parts 0),
+  verify 77 s. `make gold` again: "up to date", 0 versions. A probe `writer.lease`: exit
+  2, 0 versions; the probe lease removed.
+- Part B, 2 × `make smoke-gold`: both PASS (248 and 269 events; 14.4 and 14.6 min).
+  - G1 with the job running, at the newest control cut; G2 at the replay's cut; R13 PASS
+    (all parts 0) after each of the 4 runs, 22.5 and 24.5 s for R13 in a full verify.
+  - Both probes exit 2 with the lease message; job C/P/T and gold versions unchanged.
+  - The replays resolved 32/32 and 29/29 SEA events, nothing else; R12 PASS.
+  - Gold evidence, exact: complete matches +1, exactly the SEA match; its 6 sides changed
+    6 stat rows (+1 game each, +3 wins); every other row identical.
+  - G3: "up to date", 0 versions.
+- Memory: no STOP line crossed. Job peak ≤ 1.67 GiB, GC ≤ 0.37 %, 0 OOM, 0 swap.
+  spark-gold peaks 0.87-1.34 GiB (heap ≤ 0.52 GiB), spark-batch ≤ 1.47 GiB, laptop sum
+  ≤ 4.36 GiB. Reported only: in smoke-gold run 2 one spark-tools (verify) container
+  reached its 2 GiB limit (peak 2.00 GiB) and swapped 45 MiB, 0 OOM. Which of the run's
+  3 verifies it was is UNVERIFIED (the sampler records no time per container). It is the
+  first spark-tools swap seen (slice 3 highest: 1.96 GiB, no swap).

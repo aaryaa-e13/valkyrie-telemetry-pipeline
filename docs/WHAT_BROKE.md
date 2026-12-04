@@ -673,3 +673,30 @@ None of this touches the pipeline.
 - **Fix: none.** Known limit: a native warm-up step after smoke 3. Where the native memory
   goes (malloc arenas, thread stacks, direct buffers) is not known: measuring it needs the
   JVM's Native Memory Tracking (a start-up flag), planned for Phase 4.
+
+### The job's recorded image ID was not the tag's image ID (Phase 3 slice 3-4)
+- **Symptom:** the streaming job recorded image `cf756a…`, but `valkyrie-spark:dev`
+  pointed at another ID (index `744f…`), with no source change in between.
+- **What was found (VERIFIED, slice 4 step 1):** `__pycache__` folders were in the build
+  context (no `.dockerignore`), so a host test run changed the context. But even after a
+  `.dockerignore`, 3 builds with no change gave 3 different image IDs; builds 2 and 3
+  share one linux/amd64 manifest (same content). Docker's containerd image store gives
+  every build a new top-level index ID, even a fully cached one.
+- **Fix:** `.dockerignore` (`**/__pycache__/`, `**/*.pyc`; 0 `.pyc` in the image after).
+  The ID difference itself is how this store works; an image ID is not a content check
+  here. Where `cf756a` came from exactly was not traced further (owner's decision).
+
+### The gold corpus had one wrong expected number (Phase 3 slice 4, my test data)
+- **Symptom:** the oracle's first run against `tests/gold_corpus.py`: `ch_a` 14.3
+  `games_with_flags` was 0 in the table, the oracle said 1.
+- **Root cause:** a typo in the hand-written table. The derivation written next to it
+  says "m08 blue W (flagged)", so 1 is right.
+- **Fix:** the table entry, not the code. The rule: the written derivation decides; an
+  expected value is only changed for a proven typo, and the change is recorded.
+
+### An empty append made no Delta version (Phase 3 slice 4, my test)
+- **Symptom:** tamper T4 needs a later DLQ version that no cut records. The test's own
+  precondition failed: the version did not move.
+- **Root cause:** appending an empty DataFrame writes no commit in Delta 4.4.1.
+- **Fix:** `ALTER TABLE ... SET TBLPROPERTIES` makes a metadata-only commit; the test
+  checks the rows are unchanged. Then R13 failed exactly part b, as planned.
