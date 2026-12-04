@@ -36,6 +36,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from common import r12_state
 from common.delta_log import current_version, table_id
 from common.manifest_reader import Manifest, ManifestError, load_manifest
 from e2e import catchup, silver_checks
@@ -313,11 +314,30 @@ def verify_report(manifest: Manifest, versions: list[int] | None = None,
     extra = ["--versions", ",".join(str(v) for v in versions)] if versions else []
     res = run_verify(manifest.path.as_posix(), extra, fail_on_duplicates=fail_on_duplicates)
     try:
-        return res.returncode, json.loads(res.stdout)
+        report = json.loads(res.stdout)
     except ValueError:
         tail = "\n".join((res.stdout + res.stderr).splitlines()[-20:])
         raise Abort(EXIT_SETUP if res.returncode == 2 else EXIT_VERIFY,
                     f"verify exited {res.returncode} without a JSON report:\n{tail}") from None
+    record_r12_state(report, manifest.path.as_posix())
+    return res.returncode, report
+
+
+def record_r12_state(report: dict[str, Any], manifest: str,
+                     path: str | None = None) -> dict[str, Any] | None:
+    """Slice 3 part 2: after a verify whose R12 is PASS (scope default or all), record
+    its newest completed replay in the R12 state file (common/r12_state.py), so the next
+    default verify runs R12b, g, h only for newer replays. A failed write is reported and
+    changes nothing (the next verify then checks every replay again)."""
+    target = path or os.environ.get("E2E_R12_STATE_PATH", r12_state.HOST_PATH)
+    try:
+        st = r12_state.record(report, manifest, target)
+    except OSError as exc:
+        say(f"      WARNING: R12 state not recorded at {target}: {exc}")
+        return None
+    if st is not None:
+        say(f"      R12 state: last verified replay {st['replay_id']} {st['cut']} ({target})")
+    return st
 
 
 def summarize_verify(report: dict[str, Any]) -> dict[str, Any]:
