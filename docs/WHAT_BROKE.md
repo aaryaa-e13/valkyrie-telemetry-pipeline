@@ -611,3 +611,65 @@ None of this touches the pipeline.
   sampled before slice 2.
 - **Fix: none.** The plan's line for `spark-tools` is 0 OOM kills, and it held. No tuning
   without a decision.
+
+### Deleting `commits/1` alone did not make "a batch in flight" (Phase 3 slice 3, my test)
+- **Symptom:** in the test that makes P == C + 1 by deleting the checkpoint's `commits/1`
+  (the D2.2 technique), Spark refused to start the stream again: "Multiple streaming
+  queries are concurrently using …/commits".
+- **Root cause:** Spark keeps a checksum file `commits/.1.crc` next to `commits/1`. With
+  the commit gone and its checksum left behind, the folder looked like another query was
+  writing.
+- **Fix:** the test also deletes `commits/.1.crc` (`missing_ok`).
+  `tests/spark/test_replay.py`, only on the test's own temporary lake (pytest `tmp_path`,
+  inside a `run --rm` container with the repo read-only). The live lake is never touched.
+- **Note:** the plan named only `commits/N`. The `.crc` file was added during the build
+  without asking and reported later (slice 3 report, part 2).
+
+### `awaitTermination` raised the stream's exception instead of returning (Phase 3 slice 3, my test)
+- **Symptom:** the test of "a batch crashed before its control row" failed on the
+  exception it had planted.
+- **Root cause:** `StreamingQuery.awaitTermination()` re-raises the query's exception; it
+  does not return it.
+- **Fix:** the test expects it: `with pytest.raises(Exception, match="crash before the
+  control row")`.
+
+### Rule-name patterns stopped at R12d (Phase 3 slice 3, my test code, twice)
+- **Symptom 1:** tamper T8 (a control row whose cut is not ordered) found nothing in
+  `test_dlq_oracle.py`, though verify's notes said "R12i: 1 problems".
+- **Symptom 2:** `test_dlq_verify.py` failed in the step 7 run: its exact verdict dict
+  (slice 2) did not have `"R12": "PASS"`.
+- **Root cause:** both test helpers matched rule names with `R\d+[a-d]?`, written when the
+  sub-rules stopped at d. R12 has parts a-i. The job creates an empty replays table at
+  start-up, so R12 is PASS (not "not checkable") on every test lake.
+- **Fix:** `[a-i]` in both helpers; `"R12": "PASS"` in the expected dict. Only the failing
+  file was re-run.
+
+### smoke-replay run 3's last verify hit the 600 s timeout (Phase 3 slice 3)
+- **Symptom:** run 3 of `make smoke-replay` ended NOT CHECKABLE (exit 2): its third verify
+  (after "same replay id again") was stopped by `docker_ops.run_verify`'s 600 s timeout.
+  The verify times in the three runs grew from about 4 to more than 10 min.
+- **Measured (part 2):** the same verify on the unchanged lake, by hand, with the JVM's
+  GC log: 316 s, PASS (R12 all 9 parts), 2.7 % GC pause, no full GC, at most 476 MiB live
+  heap of 1 GiB. So it was not heap pressure, and not the lake. Why run 3 was slow is
+  UNVERIFIED (the machine at the time; Docker Desktop was restarted in between).
+- **Fix (your option b):** R12's time-travel parts (b, g, h) run only for the replays
+  newer than the last verified one (a state file the e2e host writes after a PASS), or
+  `--replay-id`; `--all-replays` is the full audit. The cheap parts (a, c, d, e, f, i)
+  stay lake-wide. With every replay already verified, R12 takes about 13 s per smoke.
+- **Trade-off, tested:** a tamper only R12b/g can see, made after a replay was verified,
+  is found by `--all-replays`, not by the default scope.
+
+### The job's native memory took one more step after the warm-up (Phase 3 slice 3) — KNOWN LIMIT
+- **What happened (VERIFIED, cgroup sampler and Spark REST):**
+  - Part B ran 5 × smoke on a fresh job. The container peak grew 1.747 → 1.993 GiB from
+    smoke 3 to smoke 4: +0.246 GiB against D3.3's 0.1 GiB line. STOP.
+  - The JVM heap peak stayed flat at 0.738 GiB from smoke 3 on. Spark's off-heap metric
+    grew only 0.005 GiB. So the step is native memory that Spark's metrics do not show.
+- **Rule set before the next runs:** 5 more smokes on the same job (no restart). If the
+  cgroup peak grows ≤ 0.1 GiB from smoke 5 to smoke 10, it is a plateau.
+- **Result:** cgroup peak 2.003 → 2.057 GiB from smoke 5 to smoke 10 (+0.054 GiB).
+  Plateau. Every absolute line held in all 10 smokes: peak ≤ 2.06 of 2.8, GC ≤ 0.3 %, 0 OOM,
+  0 swap.
+- **Fix: none.** Known limit: a native warm-up step after smoke 3. Where the native memory
+  goes (malloc arenas, thread stacks, direct buffers) is not known: measuring it needs the
+  JVM's Native Memory Tracking (a start-up flag), planned for Phase 4.
