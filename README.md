@@ -159,7 +159,7 @@ One Spark process runs two streaming queries, each with a 10 s trigger.
 | `make timing-check MANIFEST=...` | Reads a run back from Kafka: was any event sent before its `event_time`? | nothing | seconds |
 | `make faults-config-check` | Counts mentions of the fault hooks in the default Compose config (must print 0) | nothing | seconds |
 | `make delta-compat` | Delta compatibility gate, checks C1-C14 | nothing | about 4 min |
-| `make test-unit`, `make test-spark`, `make lint` | 892 unit tests; 207 Spark tests in the Spark image, one JVM per test file in a 4 GiB container (refuses while the Spark job runs: `make spark-stop` first); ruff | nothing | seconds; about 75 min; seconds |
+| `make test-unit`, `make test-spark`, `make lint` | 892 unit tests; 228 Spark tests (collect-only, slice 4) in the Spark image, one JVM per test file in a 4 GiB container (refuses while the Spark job runs: `make spark-stop` first); ruff | nothing | seconds; about 75 min; seconds |
 
 Every e2e target ends with a `SUMMARY {json}` line and exits 0 on PASS (exit codes: D1.16,
 D2.5, D2.6). Times are from single runs on the WSL2 laptop, not benchmarks. They vary between

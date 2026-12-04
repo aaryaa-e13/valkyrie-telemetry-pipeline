@@ -700,3 +700,9 @@ None of this touches the pipeline.
 - **Root cause:** appending an empty DataFrame writes no commit in Delta 4.4.1.
 - **Fix:** `ALTER TABLE ... SET TBLPROPERTIES` makes a metadata-only commit; the test
   checks the rows are unchanged. Then R13 failed exactly part b, as planned.
+
+### README's 207 Spark tests was computed, and wrong (Phase 3 slice 3-4)
+- Slice 2's collect-only count plus slice 3's per-file counts gave 207; collect-only in slice 4 found 201 before slice 4 (228 with it), so the README now uses the collected number.
+
+### A lint error was committed because `| tail` hid ruff's exit code (Phase 3 slice 4)
+- A repeat of Phase 2's pytest pipe lesson (above): `ruff check . | tail -2 && git commit` committed one E501 (fixed in fc9d133); rule added to CLAUDE.md: `set -o pipefail`, gate on `make lint` / `make test-unit` exit codes.

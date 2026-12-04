@@ -44,6 +44,8 @@ dashboard/ tests/chaos/ docs/ docker/ Makefile README.md
 - Do not claim "exactly-once" loosely: it is effectively-once via idempotent
   sinks, and tests must prove it.
 - Commit small and often.
+- Never pipe a gate command (lint, tests, verify) without `set -o pipefail`;
+  gate on the exit codes of `make lint` and `make test-unit` themselves.
 
 ## Phases
 1 Simulator + Kafka + Spark job writing Parquet
