@@ -1456,6 +1456,7 @@ def _plain(row: Any) -> dict[str, Any]:
 def gold_section(spark: SparkSession, silver_path: str, late_path: str, control_path: str,
                  replays_path: str | None, gold_path: str) -> dict[str, Any]:
     """R13 for the newest completed gold run (module docstring)."""
+    t0 = time.monotonic()                   # r13_seconds: reads + oracle recompute + checks
     gp = _gold_paths(gold_path)
     out: dict[str, Any] = {"gold_path": gold_path}
     if not _is_delta(spark, gp["runs"]):
@@ -1487,7 +1488,6 @@ def gold_section(spark: SparkSession, silver_path: str, late_path: str, control_
         except Exception as exc:  # noqa: BLE001 (a version VACUUM removed, a bad number)
             out["read_error"] = f"{type(exc).__name__}: {str(exc).splitlines()[0][:300]}"
             matches = stats = expected = None
-    t0 = time.monotonic()
     out["r13"] = ogd.r13(ogd.GoldInputs(runs, cuts, matches, stats, expected, txns, latest))
     out["r13_seconds"] = round(time.monotonic() - t0, 2)
     if cuts and out["r13"].get("checkable"):
