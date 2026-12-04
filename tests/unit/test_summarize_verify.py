@@ -16,3 +16,17 @@ def test_oracle_verdicts_and_gates_in_the_summary() -> None:
     assert summarize_verify({})["silver"]["oracle"] == {
         "verdicts": None, "w_check": None, "isolation_margin_ms": None,
         "isolation": None}
+
+
+def test_the_summary_records_r12_scope() -> None:
+    """Slice 3 part 3: every smoke SUMMARY shows which replays got R12b, g, h."""
+    r12 = {"checkable": True, "replays": 3, "heavy_checked": [], "seconds": {"total": 4.0},
+           "scope": {"mode": "default", "in_scope": [], "skipped": ["rp-1", "rp-2"],
+                     "note": "replays newer than rp-2", "error": None},
+           "R12a": {"violations": 0, "examples": []}}
+    out = summarize_verify({"silver": {"dlq": {"r12": r12}}})["silver"]["dlq"]["r12"]
+    assert out == {"checkable": True, "replays": 3, "heavy_checked": [],
+                   "seconds": {"total": 4.0},
+                   "scope": {"mode": "default", "in_scope": [], "skipped": ["rp-1", "rp-2"],
+                             "note": "replays newer than rp-2"}}
+    assert summarize_verify({})["silver"]["dlq"]["r12"]["scope"]["mode"] is None

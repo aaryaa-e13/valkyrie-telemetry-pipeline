@@ -369,8 +369,19 @@ def summarize_verify(report: dict[str, Any]) -> dict[str, Any]:
         "r11": {k: (dl.get("r11") or {}).get(k) for k in (
             "checkable", "reason", "bronze_rows", "recomputed_rejections")},
         "r14": {k: (dl.get("r14") or {}).get(k) for k in (
-            "checkable", "reason", "stranded_ids", "counter_dup_of_dlq")}}
+            "checkable", "reason", "stranded_ids", "counter_dup_of_dlq")},
+        # slice 3 part 2: which replays got R12b, g, h in this verify (the scope)
+        "r12": r12_summary(dl.get("r12") or {})}
     return out
+
+
+def r12_summary(r12: dict[str, Any]) -> dict[str, Any]:
+    """R12's scope for the SUMMARY line: mode, in_scope, skipped, note; the replays whose
+    b, g, h ran; R12's own seconds. Empty values when R12 did not run."""
+    sc = r12.get("scope") or {}
+    return {"checkable": r12.get("checkable"), "replays": r12.get("replays"),
+            "scope": {k: sc.get(k) for k in ("mode", "in_scope", "skipped", "note")},
+            "heavy_checked": r12.get("heavy_checked"), "seconds": r12.get("seconds")}
 
 
 def union_line(sv: dict[str, Any]) -> str:
