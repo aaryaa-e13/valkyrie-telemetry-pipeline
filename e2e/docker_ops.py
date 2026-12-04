@@ -140,3 +140,11 @@ def run_replay_job(replay_id: str, rules_version: int, reasons: Sequence[str]) -
            "python", "-m", "streaming.replay", "--replay-id", replay_id,
            "--rules-version", str(rules_version), "--reasons", ",".join(reasons)]
     return run(cmd, timeout=1200)
+
+
+def run_gold_job(token: str) -> Result:
+    """Run streaming.gold in the spark-gold container (./data read-only, gold read-write;
+    slice 4, D3.9)."""
+    cmd = [*COMPOSE, "--profile", "batch", "run", "--rm", "-T", "spark-gold",
+           "python", "-m", "streaming.gold", "--token", token]
+    return run(cmd, timeout=1200)

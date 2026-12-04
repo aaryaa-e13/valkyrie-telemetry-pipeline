@@ -20,11 +20,12 @@ FRESH_SEED = $(if $(filter file,$(origin SEED)),$(shell $(PY) -c "import time; p
 
 .PHONY: dirs
 dirs: ## Create bind-mount folders owned by you (Docker would create them as root)
-	mkdir -p data data/status manifests
+	mkdir -p data data/status data/lake/gold manifests
 
 .PHONY: help env up down ps logs topics describe-topic venv sim-dry sim-local sim-tiny sim \
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
 	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes e2e-images smoke-restart smoke-late smoke-bad smoke-faults faults-config-check replay replay-unlock smoke-replay \
+	gold gold-unlock smoke-gold \
 	delta-compat jars-lock
 
 help: ## List available targets
@@ -134,6 +135,16 @@ replay: dirs spark-image ## Replay DLQ rows (REPLAY_ID=... RULES_VERSION=2 REASO
 
 replay-unlock: ## Operator action: delete a stale writer lease (CONFIRM=1; prefer re-running the replay id)
 	$(PY) -m e2e.replay_run --unlock $(if $(CONFIRM),--confirm,)
+
+# Gold (Phase 3 slice 4, D3.9): a full recompute of the gold tables from silver + late at
+# the newest recorded cut, in spark-gold (./data read-only, data/lake/gold read-write).
+# The wrapper holds data/lake/_control/gold.lease and refuses while the writer lease is
+# held (a replay is running or crashed). May run while the streaming job runs.
+gold: dirs spark-image ## Recompute gold at the newest cut (no-op when up to date)
+	$(PY) -m e2e.gold_run
+
+gold-unlock: ## Operator action: delete a stale gold lease (CONFIRM=1; never without the owner's OK)
+	$(PY) -m e2e.gold_run --unlock $(if $(CONFIRM),--confirm,)
 
 # One pytest process (one JVM) per Spark test file: a single JVM keeps every Delta table
 # path it opened (DeltaLog + plans, ~5 MB each) and ran out of its 2 GB heap after ~120

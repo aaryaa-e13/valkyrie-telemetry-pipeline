@@ -13,8 +13,9 @@ read-only, `./data/lake/gold` read-write), started by the laptop wrapper
        The newest cut: every Phase 3 control row's cut and every completed replay's
        after cut, sorted; neighbours must be <= in all four components, else refused
        ("cuts not ordered: a second writer?"), before anything is written;
-    3. `started` row (insert-if-absent on run_id + phase);
-    4. S at cut.silver ∪ L at cut.late (time travel); refused if an event id is in both;
+    3. S at cut.silver ∪ L at cut.late (time travel); refused if an event id is in both
+       (before any write);
+    4. `started` row (insert-if-absent on run_id + phase);
     5. overwrite match_results, coalesce(1), txnAppId "gold", txnVersion n;
     6. overwrite champion_patch_stats, the same way (a resumed run skips a table that
        already holds txn n: D3.2 P4, pinned again as test_slice4_pins G1);
@@ -442,13 +443,12 @@ def run_gold(spark: SparkSession, cfg: GoldJobConfig, token: str | None, *,
     at = now or datetime.now(UTC)
     base = {"run_id": d.run_id, "cut_source": d.cut.source,
             **{f"{k}_version": v for k, v in d.cut.as_dict().items()}}
-    _ensure_runs_table(spark, cfg)
-    if d.action == "run":
-        _runs_row(spark, cfg, {**base, "phase": PHASE_STARTED, "recorded_at": at})
-    hook("started")
-
-    rows = read_input(spark, cfg, d.cut)
+    rows = read_input(spark, cfg, d.cut)        # the overlap guard refuses before any write
     try:
+        _ensure_runs_table(spark, cfg)
+        if d.action == "run":
+            _runs_row(spark, cfg, {**base, "phase": PHASE_STARTED, "recorded_at": at})
+        hook("started")
         c = compute(rows)
         try:
             _overwrite(c.matches, cfg.match_results_path, d.run_id)

@@ -271,6 +271,7 @@ def test_silver_and_late_overlapping_at_the_cut_is_refused(
     with pytest.raises(gd.GoldRefused, match="S and L overlap at the cut"):
         _gold(spark, corpus)
     assert dl.current_version(corpus.match_results_path) is None
+    assert dl.current_version(corpus.runs_path) is None        # refused before `started`
 
 
 # --- addendum B: a batch that crashed after its late write is invisible ----------------------

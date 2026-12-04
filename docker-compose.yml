@@ -250,5 +250,45 @@ services:
     init: true
     restart: "no"
 
+  # ---------------------------------------------------------------------------
+  # The gold batch job (profile: batch; Phase 3 slice 4, D3.9):
+  #   docker compose --profile batch run --rm -T spark-gold python -m streaming.gold ...
+  # Same image and limits as spark-batch, but ./data is READ-ONLY and only
+  # ./data/lake/gold is mounted read-write on top of it: gold reads silver, late and
+  # the control tables and can write nothing but its own tables, even through a bug
+  # (pinned in slice 4 step 1: a write under /data fails with EROFS). It may run next
+  # to the streaming job (it reads pinned versions only). `make gold`
+  # (e2e/gold_run.py) holds data/lake/_control/gold.lease while it runs.
+  # ---------------------------------------------------------------------------
+  spark-gold:
+    profiles: ["batch"]
+    image: valkyrie-spark:dev                 # built by `make spark-build`
+    pull_policy: never                        # never try Docker Hub for a local image
+    environment:
+      SPARK_MASTER: local[2]
+      SPARK_DRIVER_MEMORY: ${SPARK_GOLD_DRIVER_MEMORY:-1g}
+      SPARK_LOCAL_DIRS: /tmp/spark-local
+      SILVER_PATH: /data/lake/silver/game_events
+      SILVER_CONTROL_PATH: /data/lake/_control/silver_batches
+      SILVER_LATE_PATH: /data/lake/silver/late_events
+      GOLD_PATH: /data/lake/gold
+      DELTA_SNAPSHOT_PARTITIONS: ${DELTA_SNAPSHOT_PARTITIONS-4}
+      LOG_LEVEL: ${SPARK_JOB_LOG_LEVEL:-INFO}
+    volumes:
+      - type: bind
+        source: ./data
+        target: /data
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./data/lake/gold
+        target: /data/lake/gold
+        bind:
+          create_host_path: false
+    mem_limit: ${SPARK_GOLD_MEM_LIMIT:-2g}
+    init: true
+    restart: "no"
+
 volumes:
   kafka-data:
