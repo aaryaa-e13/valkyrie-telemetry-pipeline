@@ -149,11 +149,14 @@ One Spark process runs two streaming queries, each with a 10 s trigger.
 | `make smoke-late` | Realtime run (4 matches, 30% of events late), judged by R1-R6 | about 250 events | 7.4-9.0 min |
 | `make smoke-faults` | SIGKILL at each silver write boundary and once inside bronze, then restart and judge; `E2E_ARGS="--point after_late"` runs one point | about 50 events per silver point, 14 per bronze attempt | about 10 min per silver point, 5 min for bronze |
 | `make smoke-bad` | Bad-data run (`simulator/config.bad.yaml`, a seed that covers every bad kind): each bad event must land where its gate says (DLQ with the right reason, or silver with the right flag), checked per gate from 5 sides; R8-R11 and R14; exit 0 PASS, 1 FAIL, 2 not checkable, 6 evidence incomplete (D3.7) | 243-247 events, 73-83 of them bad | 4.9-5.5 min |
-| `make verify MANIFEST=... [LAYER=bronze\|silver\|all]` | Read-only check of one run against its manifest | nothing | not measured separately |
+| `make smoke-replay` | Bad-data run, then a replay of its SEA match under rules v2 (`make replay`), with a lease probe (the job must refuse to start while the replay holds the writer lease), verify with R12 before and after, and the same replay id again (nothing may change); leaves Spark stopped (D3.8) | 240-247 events | 15-19 min (one run 29 min: its verify timed out, D3.8) |
+| `make replay REPLAY_ID=rp-1 RULES_VERSION=2 REASONS=bad_enum` | Replays the open DLQ rows with those reasons under a newer rules version: rows that now pass move to silver or late with `origin = 'replay'`, each with a resolution row. The job must be stopped; the wrapper settles a batch in flight, takes the writer lease and removes it after the replay completes. The same id again is a no-op (D3.8) | nothing | about 1-2 min (the replay job alone: 62-98 s) |
+| `make replay-unlock CONFIRM=1` | Operator action: deletes a stale writer lease (prefer re-running the same replay id) | nothing | seconds |
+| `make verify MANIFEST=... [LAYER=bronze\|silver\|all]` | Read-only check of one run against its manifest. R12's replay audit checks only replays newer than the last verified one (`data/status/r12_verified.json`); `VERIFY_ARGS=--all-replays` re-checks every replay, `VERIFY_ARGS="--replay-id X"` one | nothing | about 5-6.5 min (the full `--all-replays` audit over 3 replays: 388 s) |
 | `make timing-check MANIFEST=...` | Reads a run back from Kafka: was any event sent before its `event_time`? | nothing | seconds |
 | `make faults-config-check` | Counts mentions of the fault hooks in the default Compose config (must print 0) | nothing | seconds |
 | `make delta-compat` | Delta compatibility gate, checks C1-C14 | nothing | about 4 min |
-| `make test-unit`, `make test-spark`, `make lint` | 763 unit tests; 168 Spark tests in the Spark image, one JVM per test file in a 4 GiB container (refuses while the Spark job runs: `make spark-stop` first); ruff | nothing | seconds; about 75 min; seconds |
+| `make test-unit`, `make test-spark`, `make lint` | 852 unit tests; 207 Spark tests in the Spark image, one JVM per test file in a 4 GiB container (refuses while the Spark job runs: `make spark-stop` first); ruff | nothing | seconds; about 75 min; seconds |
 
 Every e2e target ends with a `SUMMARY {json}` line and exits 0 on PASS (exit codes: D1.16,
 D2.5, D2.6). Times are from single runs on the WSL2 laptop, not benchmarks. They vary between
@@ -162,7 +165,8 @@ final Phase 2 gate, run after `make down && make up` (so smoke also waited for S
 about 4 of its 5.7 smoke minutes were the final verify (`docs/evidence/phase2/gate/`).
 The `make test-spark` time is from one Phase 3 slice 1 run (4,494 s, D3.5).
 Phase 3 slice 2 added Spark tests and did not re-time the whole suite: the 9 files it touched
-took 99 min on their own (D3.7).
+took 99 min on their own (D3.7). Phase 3 slice 3 did not either: its 11 files took 117 min
+(D3.8).
 
 ### What is tested, and how
 
@@ -178,6 +182,8 @@ took 99 min on their own (D3.7).
 | Start-up refuses a checkpoint that does not match its table | Spark tests create each mismatch for real: a deleted, replaced or restored table, a reset checkpoint (D2.2, D2.3) | PASS |
 | The fault hooks are off in normal runs | Unit tests (inert: no env read, no marker folder), Compose isolation tests, `make faults-config-check` prints 0, and the full Spark suite ran with the hooks in place (D2.6) | PASS |
 | Delta 4.4.1 works on this stack | `make delta-compat`, 14 checks (D2.1) | PASS |
+| A replay moves exactly the DLQ rows a newer rules version accepts, into the right table, once | `make smoke-replay`, 3 runs, and R12a-i in every verify: verify's own gates re-decide every selected row, time travel to the replay's before and after cuts, `replay:<id>` on every commit, cuts totally ordered. Spark tests tamper with a replayed lake (T1-T8) and assert exactly which rules fail; crash-and-re-run tests at each replay step (D3.8) | PASS in runs 1-2; run 3 not checkable (verify timeout), its last check PASSed in a measured re-run |
+| No second writer while a replay runs | The writer lease: the job refuses to start while it exists (`make smoke-replay`'s lease probe, 3 runs: exit 2, no query start) (D3.8) | PASS in all 3 |
 
 **Effectively-once, not exactly-once.** Spark's checkpoint records which Kafka offsets each
 micro-batch covers, so after a crash it runs the same batch again over the same offsets: that
