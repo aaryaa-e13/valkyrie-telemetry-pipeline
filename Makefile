@@ -118,7 +118,7 @@ spark-image: ## Rebuild the Spark image quietly if code changed (cached: a few s
 
 # verify depends on spark-image: the manifest reader is baked into the image, so a
 # stale image would verify with old code (it once rejected v3 manifests; WHAT_BROKE).
-verify: dirs spark-image ## Compare bronze+silver with a manifest (MANIFEST=... [LAYER=bronze|silver|all])
+verify: dirs spark-image ## Compare bronze+silver with a manifest (MANIFEST=... [LAYER=bronze|silver|all|gold] [VERIFY_ARGS=--gold])
 	@test -n "$(MANIFEST)" || (echo "usage: make verify MANIFEST=manifests/run_X.json" && exit 2)
 	$(COMPOSE) --profile tools run --rm -T spark-tools \
 		python -m streaming.verify_manifest --manifest /app/$(MANIFEST) --layer $(or $(LAYER),all) \
@@ -234,6 +234,9 @@ smoke-bad: dirs up e2e-images ## Backfill run with ~20 % bad data: every gate H1
 
 smoke-replay: dirs up e2e-images spark-image ## Bad-data run, then replay its SEA match under rules v2 + lease probe; leaves Spark stopped (~10 min)
 	$(PY) -m e2e.smoke_replay $(E2E_ARGS)
+
+smoke-gold: dirs up e2e-images spark-image ## Bad-data run; gold before and after the replay of its SEA match + R13, both lease probes; leaves Spark stopped (~20 min)
+	$(PY) -m e2e.smoke_gold $(E2E_ARGS)
 
 smoke-faults: dirs up e2e-images ## SIGKILL silver at each write boundary + bronze, restart, judge (~45 min; one point ~10)
 	$(PY) -m e2e.smoke_faults $(E2E_ARGS)

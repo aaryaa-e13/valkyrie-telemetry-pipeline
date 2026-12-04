@@ -196,9 +196,9 @@ def memory_lines(doc: Mapping[str, Any], heap_bytes: int | None = None,
                  ) -> tuple[list[str], dict[str, Any]]:
     """D3.8 on one bench.smoke_measure document: (STOP lines crossed, reported numbers).
 
-    The job: STOP lines (peak <= 2.8 GiB, GC <= 10 %, 0 OOM, 0 swap). spark-tools and
-    spark-batch: STOP only on an OOM kill. Everything else (their peaks, anon, swap, the
-    spark-batch heap, the laptop sum) is reported. `job_jvm`: the job's JVM metrics read
+    The job: STOP lines (peak <= 2.8 GiB, GC <= 10 %, 0 OOM, 0 swap). spark-tools,
+    spark-batch and spark-gold (slice 4): STOP only on an OOM kill. Everything else
+    (their peaks, anon, swap, the spark-batch heap, the laptop sum) is reported. `job_jvm`: the job's JVM metrics read
     before smoke-replay stopped it (the sampler's end-of-run read finds no job then)."""
     stops: list[str] = []
     mem = dict(doc.get("memory") or {})
@@ -221,7 +221,8 @@ def memory_lines(doc: Mapping[str, Any], heap_bytes: int | None = None,
         stops.append(f"job swap {max(job.get('swap_peak_max', 0), 0)} bytes")
     for name, c in cs.items():
         if name != "valkyrie-spark" and name.startswith(("valkyrie-spark-tools",
-                                                         "valkyrie-spark-batch")) \
+                                                         "valkyrie-spark-batch",
+                                                         "valkyrie-spark-gold")) \
                 and c.get("oom_kills"):
             stops.append(f"{name}: OOM kill")
     reported = {
