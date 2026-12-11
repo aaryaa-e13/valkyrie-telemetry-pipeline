@@ -89,6 +89,7 @@ from e2e.orchestrator import (
     Run,
     add_common_args,
     ensure_services,
+    rule_verdicts,
     say,
     send_and_wait,
     snapshot,
@@ -488,12 +489,14 @@ def run_silver_point(point: str, args: argparse.Namespace, out: dict[str, Any]) 
         if row_n and row_n[0].get("dlq_version") != versions_down["dlq"]:
             problems.append(f"control row {n} dlq_version {row_n[0].get('dlq_version')} != "
                             f"the killed attempt's DLQ version {versions_down['dlq']}")
-    verdicts = {}
+    verdicts: dict[str, Any] = {}
+    rules: dict[str, Any] = {}               # slice 6: every rule's verdict, per run
     for name, m, expect, dup_ok in (("A", a, "silver", True), ("B", b, "late", False),
                                     ("C", c, "silver", False)):
         _, rep = verify_report(m, fail_on_duplicates=not dup_ok)
         problems += fc.run_problems(name, rep, expect, len(ids(m)))
         verdicts[name] = ((rep.get("silver") or {}).get("oracle") or {}).get("verdicts")
+        rules[name] = rule_verdicts(rep)
         if name == "A" and (rep.get("max_copies_of_one_id"), rep.get("missing_ids")) != (2, 0):
             problems.append(f"A: bronze should hold every A id twice: {rep.get('missing_ids')} "
                             f"missing, max copies {rep.get('max_copies_of_one_id')}")
@@ -516,6 +519,7 @@ def run_silver_point(point: str, args: argparse.Namespace, out: dict[str, Any]) 
         problems += [f"E: {x}" for x in sg.judge_r13(
             rep_e, want_run=(g2.get("gold") or {}).get("run_id"))]
     out["verdicts"] = verdicts
+    out["rules"] = rules
     after = fc.lake_state(PATHS)
     out["lake_after"] = after
     out["delta"] = fc.deltas(before, after)
@@ -564,7 +568,7 @@ def summarize_verify_e(report: dict[str, Any]) -> dict[str, Any]:
     dl = sv.get("dlq") or {}
     return {"result": report.get("result"), "verdicts": dl.get("verdicts"),
             "dlq_rows_for_run": dl.get("dlq_rows_for_run"),
-            "r13": sg.r13_of(report)[0]}
+            "r13": sg.r13_of(report)[0], "rules": rule_verdicts(report)}
 
 
 # --- slice 5: replay and gold points (a child holds the lease; a named container) ---------

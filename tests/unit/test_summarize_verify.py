@@ -30,3 +30,36 @@ def test_the_summary_records_r12_scope() -> None:
                    "scope": {"mode": "default", "in_scope": [], "skipped": ["rp-1", "rp-2"],
                              "note": "replays newer than rp-2"}}
     assert summarize_verify({})["silver"]["dlq"]["r12"]["scope"]["mode"] is None
+
+
+def test_rule_verdicts_copies_every_rule_and_the_r12_r13_parts() -> None:
+    from e2e.orchestrator import R12_PARTS, R13_PARTS, rule_verdicts
+
+    r12 = {"checkable": True, "unreadable_cuts": [{"replay_id": "rp-3", "error": "x"}],
+           **{p: {"violations": 0, "examples": []} for p in R12_PARTS}}
+    r12["R12f"] = {"violations": 2, "examples": ["k"]}
+    r13 = {"checkable": True, **{p: {"violations": 0, "examples": []} for p in R13_PARTS}}
+    rep = {"result": "FAIL", "duplicate_kafka_offsets": 0, "null_kafka_offset_rows": 0,
+           "silver": {"result": "FAIL",
+                      "oracle": {"verdicts": {"R4": "PASS", "R6a": "PASS"}},
+                      "dlq": {"verdicts": {"R8": "PASS", "R12": "FAIL", "R14": "PASS"},
+                              "r12": r12}},
+           "gold": {"verdicts": {"R13": "PASS"}, "r13": r13}}
+    out = rule_verdicts(rep)
+    assert {k: out[k] for k in ("result", "R0", "silver", "R4", "R6a", "R8", "R12", "R13",
+                                "R14")} == {
+        "result": "FAIL", "R0": "PASS", "silver": "FAIL", "R4": "PASS", "R6a": "PASS",
+        "R8": "PASS", "R12": "FAIL", "R13": "PASS", "R14": "PASS"}
+    assert out["R12_parts"]["R12f"] == 2 and sum(out["R12_parts"].values()) == 2
+    assert out["R12_unreadable_cuts"] == ["rp-3"]
+    assert out["R13_parts"] == {p: 0 for p in R13_PARTS}
+    assert summarize_verify(rep)["rules"] == out
+
+
+def test_rule_verdicts_of_an_empty_report_is_all_unknown() -> None:
+    from e2e.orchestrator import rule_verdicts
+
+    out = rule_verdicts({})
+    assert (out["R0"], out["R12_parts"], out["R13_parts"], out["R12_unreadable_cuts"]) == (
+        None, None, None, [])
+    assert {k for k, v in out.items() if v not in (None, [])} == set()

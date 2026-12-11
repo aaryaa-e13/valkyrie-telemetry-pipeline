@@ -372,6 +372,41 @@ def summarize_verify(report: dict[str, Any]) -> dict[str, Any]:
             "checkable", "reason", "stranded_ids", "counter_dup_of_dlq")},
         # slice 3 part 2: which replays got R12b, g, h in this verify (the scope)
         "r12": r12_summary(dl.get("r12") or {})}
+    out["rules"] = rule_verdicts(report)     # slice 6: every rule, by name
+    return out
+
+
+R12_PARTS = ("R12a", "R12b", "R12c", "R12d", "R12e", "R12f", "R12g", "R12h", "R12i")
+R13_PARTS = ("R13a", "R13b", "R13c", "R13d", "R13e", "R13f", "R13g")
+
+
+def _parts(section: dict[str, Any], names: tuple[str, ...]) -> dict[str, int] | None:
+    if not section.get("checkable"):
+        return None
+    return {p: int((section.get(p) or {}).get("violations", 0)) for p in names}
+
+
+def rule_verdicts(report: dict[str, Any]) -> dict[str, Any]:
+    """Every rule's verdict as verify reported it (slice 6, D3.11), for SUMMARY lines:
+    R0 (bronze offsets), the silver section's result (R1-R3, R7), R4-R6 (oracle),
+    R8-R12 and R14 (DLQ), R13 (gold, when --gold ran), plus the problem count of each
+    R12 and R13 part and the replays whose cuts did not read. None: not in this report."""
+    sv = report.get("silver") or {}
+    dl = sv.get("dlq") or {}
+    g = report.get("gold") or {}
+    r0 = None
+    if "duplicate_kafka_offsets" in report:
+        r0 = ("FAIL" if report.get("duplicate_kafka_offsets")
+              or report.get("null_kafka_offset_rows") else "PASS")
+    out: dict[str, Any] = {"result": report.get("result"), "R0": r0,
+                           "silver": sv.get("result")}
+    out.update((sv.get("oracle") or {}).get("verdicts") or {})
+    out.update(dl.get("verdicts") or {})
+    out.update(g.get("verdicts") or {})
+    r12, r13 = dl.get("r12") or {}, g.get("r13") or {}
+    out["R12_parts"] = _parts(r12, R12_PARTS)
+    out["R12_unreadable_cuts"] = [u.get("replay_id") for u in r12.get("unreadable_cuts") or []]
+    out["R13_parts"] = _parts(r13, R13_PARTS)
     return out
 
 
