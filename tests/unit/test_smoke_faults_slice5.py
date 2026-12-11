@@ -73,3 +73,30 @@ def test_the_faults_file_is_used_only_through_named_runs_in_launch() -> None:
     src = inspect.getsource(smf.launch_and_kill)
     assert '"run", "--name", name, "-T"' in src and '"--rm"' not in src
     assert "FAULTS_FILE" in src
+
+
+def _line(msg: str, **f: Any) -> str:
+    import json
+
+    return json.dumps({"msg": msg, **f})
+
+
+def test_a_start_is_done_only_when_both_queries_started() -> None:
+    """Slice 5 run 1: a stop right after the silver guard line exited 143 (the SIGTERM
+    handler is installed after both queries start)."""
+    guard = _line("start-up state", logger="streaming.silver", mode="resume")
+    logs = [guard]
+    st = smf.startup_state(logs)
+    assert st["mode"] == "resume" and not st["done"]
+    logs.append(_line("tables ready"))
+    assert not smf.startup_state(logs)["done"]
+    logs.append(_line("query started", name="bronze"))
+    assert not smf.startup_state(logs)["done"]
+    logs.append(_line("query started", name="silver"))
+    st = smf.startup_state(logs)
+    assert st["done"] and st["queries_started"] == ["bronze", "silver"] and not st["refused"]
+
+
+def test_a_refused_start_is_reported() -> None:
+    st = smf.startup_state([_line("start-up refused", error="writer lease held")])
+    assert st["refused"] and not st["done"] and st["mode"] is None

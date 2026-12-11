@@ -653,23 +653,46 @@ def remove_fault_container(name: str, out: dict[str, Any]) -> None:
         say(f"      WARNING: docker rm {name} failed: {res.stderr.strip()}")
 
 
-def start_job_and_check_guard(timeout: float = 180.0) -> dict[str, Any]:
-    """The job starts normally after a replay: silver guard `resume`, no lease refusal."""
+STARTED_MARGIN_S = 2.0
+
+
+def startup_state(logs: list[str]) -> dict[str, Any]:
+    """Where a job start is, from its own log lines (pure; slice 5 run 1, WHAT_BROKE).
+
+    The job installs its SIGTERM handler only after both queries have started
+    (`streaming/pipeline.py`): a `docker stop` before that exits 143, not 0. So a start
+    counts as done only at `tables ready` plus a `query started` line for bronze and for
+    silver, not at the silver guard's `start-up state` line (logged earlier)."""
+    guard = [r for r in fc.log_records(logs, "start-up state")
+             if r.get("logger") == "streaming.silver"]
+    started = {r.get("name") for r in fc.log_records(logs, "query started")}
+    refused = [x for x in logs if "start-up refused" in x or "failed to start" in x]
+    return {"mode": guard[0].get("mode") if guard else None,
+            "tables_ready": bool(fc.log_records(logs, "tables ready")),
+            "queries_started": sorted(x for x in started if x),
+            "refused": refused[:2],
+            "done": bool(fc.log_records(logs, "tables ready"))
+                    and {"bronze", "silver"} <= started}
+
+
+def start_job_and_check_guard(timeout: float = 240.0) -> dict[str, Any]:
+    """The job starts normally after a replay: silver guard `resume`, no lease refusal,
+    and it is fully started (so a graceful stop right after gives exit 0)."""
     t = time.time()
     env_left = up_normal()
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        logs = container_logs(SPARK_CONTAINER, since=t)
-        g = [r for r in fc.log_records(logs, "start-up state")
-             if r.get("logger") == "streaming.silver"]
-        refused = [x for x in logs if "start-up refused" in x]
-        if g or refused or not container_state(SPARK_CONTAINER).running:
-            st = container_state(SPARK_CONTAINER)
-            return {"mode": g[0].get("mode") if g else None, "refused": refused[:2],
-                    "running": st.running, "fault_env": env_left}
+        st = startup_state(container_logs(SPARK_CONTAINER, since=t))
+        running = container_state(SPARK_CONTAINER).running
+        if st["done"] or st["refused"] or not running:
+            if st["done"]:
+                time.sleep(STARTED_MARGIN_S)   # the handler follows the 2nd start() at once
+            return {**st, "running": container_state(SPARK_CONTAINER).running,
+                    "fault_env": env_left}
         time.sleep(1.0)
-    return {"mode": None, "refused": [], "running": container_state(SPARK_CONTAINER).running,
-            "fault_env": env_left, "timeout": True}
+    return {**startup_state(container_logs(SPARK_CONTAINER, since=t)),
+            "running": container_state(SPARK_CONTAINER).running, "fault_env": env_left,
+            "timeout": True}
 
 
 def dlq_open_sea() -> tuple[set[str], int]:
@@ -819,7 +842,8 @@ def run_replay_point(point: str, args: argparse.Namespace, out: dict[str, Any],
     say("[7] the job starts normally (guard resume, no lease refusal)")
     guard = start_job_and_check_guard()
     out["job_after"] = guard
-    if guard.get("mode") != "resume" or not guard.get("running") or guard.get("fault_env"):
+    if guard.get("mode") != "resume" or not guard.get("done") or not guard.get("running") \
+            or guard.get("fault_env"):
         problems.append(f"the job did not start normally: {guard}")
     out["delta"] = fc.deltas(before, fc.lake_state(PATHS))
     problems += orphan_problems(out["delta"])

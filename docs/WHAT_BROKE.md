@@ -722,3 +722,26 @@ None of this touches the pipeline.
   evidence), then the new lease is created with O_EXCL; WARNING. `make gold` got the
   same rule for `gold.lease` (owner's change at approval). The unlock commands stay as
   the operator's fallback. Proven live by the slice 5 kill points (report).
+
+### A graceful stop right after a start exited 143 (Phase 3 slice 5, live batch run 1)
+- **Symptom:** the slice 5 fault batch stopped at point 3 (`gold_after_first_table`)
+  with a setup error: "graceful stop failed: exited (exit code 143)". Points 1-2 had
+  passed. The replay point before it had restarted the job; the gold point stopped it
+  about 1 s later.
+- **Cause:** `streaming/pipeline.py` installs its SIGTERM handler only after both
+  queries have started (about 40-60 s after the process starts, after the start-up
+  guards). Before that, SIGTERM has Python's default action, so `docker stop` ends the
+  process with 143 instead of a clean 0. The new smoke-faults helper treated the silver
+  guard's `start-up state` line as "started", and that line is logged inside this window.
+- **Damage: none.** The killed start never reached `tables ready`, so no query ran and
+  nothing was written. The automatic restart found the same checkpoint (silver planned
+  241, committed 241) and resumed. No lease and no fault container was left.
+- **Fix (harness only, owner's choice):** `smoke_faults.startup_state` counts a start as
+  done only at `tables ready` plus a `query started` line for bronze and for silver,
+  then waits 2 s more (the handler follows the second `start()` at once). Unit tests.
+  The remaining 8 points re-ran in a new order (each gold point still after a replay).
+- **Known limit, not fixed:** a `docker stop` (`make spark-down`) in the job's start-up
+  window is not graceful: exit 143. On a lake that resumes it is safe for the data (no
+  query has started, so nothing is written; seen here). On a fresh lake, where start-up
+  creates the tables, a stop in this window was not tested (UNVERIFIED). Installing the
+  handler before start-up would close it; left for later.
