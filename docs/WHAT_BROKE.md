@@ -706,3 +706,19 @@ None of this touches the pipeline.
 
 ### A lint error was committed because `| tail` hid ruff's exit code (Phase 3 slice 4)
 - A repeat of Phase 2's pytest pipe lesson (above): `ruff check . | tail -2 && git commit` committed one E501 (fixed in fc9d133); rule added to CLAUDE.md: `set -o pipefail`, gate on `make lint` / `make test-unit` exit codes.
+
+### "Re-run the same replay id" did not work through `make replay` (Phase 3 slice 3, found in slice 5 planning)
+- **Symptom (read in code, never hit live):** after a crashed replay, `e2e/replay_run.py`
+  said "lease kept (replay failed: re-run the same replay id)". But its step 4,
+  `lease.acquire`, refuses when any lease exists, also one held by that same replay id
+  (unit test `test_a_held_lease_refuses`). The only live recovery was `make
+  replay-unlock CONFIRM=1`, which D3.8 Q6 treats as an exception.
+- **Why the tests missed it:** the Spark crash-and-re-run tests call `run_replay`
+  directly, with the lease taken by the test, so the wrapper's acquire was never in
+  the path.
+- **Fix (D3.10):** `lease.take_over_stale`. A re-run of the same replay id takes the
+  lease over only when it is provably stale: the lease was written on this host, its pid
+  is dead, and no `spark-batch` container runs. The stale file is renamed aside (kept as
+  evidence), then the new lease is created with O_EXCL; WARNING. `make gold` got the
+  same rule for `gold.lease` (owner's change at approval). The unlock commands stay as
+  the operator's fallback. Proven live by the slice 5 kill points (report).

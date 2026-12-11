@@ -1,15 +1,19 @@
 """`make gold`: the laptop wrapper around streaming.gold (slice 4 plan 4.2, D3.9).
 
 Order (each refusal is exit 2 with a message; a refusal writes nothing):
-    1. take data/lake/_control/gold.lease (O_EXCL) with a fresh token; if it exists,
-       refuse and print who holds it (two gold runs could both pick run n + 1);
+    1. take data/lake/_control/gold.lease (O_EXCL) with a fresh token. If it exists,
+       take it over only when it is provably stale: its pid is dead on this host and no
+       spark-gold container runs (D3.10, lease.take_over_stale: the stale file is renamed
+       aside and kept, WARNING). Otherwise refuse and print who holds it (two gold runs
+       could both pick run n + 1);
     2. refuse if the writer lease exists (a replay is running or crashed; Q1 A); the gold
        lease taken in step 1 is removed again;
     3. run streaming.gold in the spark-gold container (./data read-only);
     4. exit 0 (ran, resumed or up to date) or exit 2 (the job refused before any write):
-       remove the gold lease. Any other exit keeps it: the next `make gold` refuses
-       until the operator runs `make gold-unlock CONFIRM=1` (never without the owner's
-       OK); a crashed run is then resumed at its own cut.
+       remove the gold lease. Any other exit keeps it: the next `make gold` takes it
+       over by step 1's rule and resumes the crashed run at its own cut. `make
+       gold-unlock CONFIRM=1` is only the operator's fallback (never without the
+       owner's OK).
 
 The job itself refuses while a replay is incomplete, on unordered cuts, and on S/L
 overlap. Prints one `GOLD {json}` line (the token, the job's exit code and its `gold ...`
@@ -53,6 +57,7 @@ class Paths:
 class Report:
     token: str
     lease: str = "not taken"
+    takeover: dict[str, Any] | None = None
     gold_exit: int | None = None
     gold: dict[str, Any] | None = None
     refused: str | None = None
@@ -79,20 +84,32 @@ def gold_log_fields(output: str) -> dict[str, Any] | None:
 
 
 def run(run_gold: Callable[[str], tuple[int, str]], paths: Paths,
-        token: str | None = None) -> Report:
-    """Steps 1-4 (module docstring)."""
+        token: str | None = None,
+        gold_running: Callable[[], bool] | None = None) -> Report:
+    """Steps 1-4 (module docstring). `gold_running`: is a spark-gold container
+    running? None = unknown: a held lease is never taken over."""
     rep = Report(token or new_token())
     try:
         lease.acquire(paths.gold_lease, rep.token)
+        rep.lease = "held"
     except lease.LeaseHeldError:
         held = lease.read(paths.gold_lease)
-        rep.refused = (f"gold lease {paths.gold_lease} held by "
-                       f"{held.describe() if held else '<vanished>'}: another gold run is "
-                       "running, or one crashed (make gold-unlock CONFIRM=1, with the "
-                       "owner's OK)")
-        rep.exit_code = EXIT_REFUSED
-        return rep
-    rep.lease = "held"
+        try:
+            if gold_running is None:
+                raise lease.LeaseHeldError("whether spark-gold runs is unknown here")
+            t = lease.take_over_stale(paths.gold_lease, rep.token,
+                                      service_running=gold_running)
+        except lease.LeaseError as exc:
+            rep.refused = (f"gold lease {paths.gold_lease} held by "
+                           f"{held.describe() if held else '<vanished>'}: another gold run "
+                           f"is running ({exc}); make gold-unlock CONFIRM=1 is the "
+                           "operator's fallback, only with the owner's OK")
+            rep.exit_code = EXIT_REFUSED
+            return rep
+        rep.takeover = {"stale": asdict(t.stale), "kept_as": t.kept_as, "new": asdict(t.new)}
+        rep.lease = "held (taken over)"
+        print(f"WARNING: stale gold lease of {t.stale.holder} taken over (pid {t.stale.pid} "
+              f"dead, no spark-gold container); kept as {t.kept_as}", file=sys.stderr)
     writer = lease.read(paths.writer_lease)
     if writer is not None:
         lease.release(paths.gold_lease, rep.token)
@@ -122,8 +139,15 @@ def docker_run_gold(token: str) -> tuple[int, str]:
     return r.returncode, out
 
 
+def docker_gold_running() -> bool:
+    from e2e import docker_ops as d
+
+    return d.service_running("spark-gold")
+
+
 def unlock(paths: Paths, confirm: bool) -> int:
-    """`make gold-unlock CONFIRM=1`: delete a stale gold lease (WARNING; owner's OK)."""
+    """`make gold-unlock CONFIRM=1`: delete a stale gold lease (WARNING; owner's OK).
+    Only a fallback: `make gold` takes a provably stale lease over by itself (D3.10)."""
     held = lease.read(paths.gold_lease)
     if held is None:
         print(f"no gold lease at {paths.gold_lease}")
@@ -146,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
     paths = Paths()
     if a.unlock:
         return unlock(paths, a.confirm)
-    rep = run(docker_run_gold, paths)
+    rep = run(docker_run_gold, paths, gold_running=docker_gold_running)
     print("GOLD " + json.dumps(asdict(rep), sort_keys=True, default=str))
     return rep.exit_code
 

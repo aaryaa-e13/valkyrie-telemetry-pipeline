@@ -11,8 +11,12 @@ use it without Spark.
 * While it exists, the streaming job refuses to start (`refuse_if_held`, exit 2).
 * The replay job checks that it is held by its own replay id (`check_held_by`).
 * The wrapper removes it only after a completed replay (`release`). After a crash it
-  stays; the fix is to re-run the same replay id. `force_release` is the operator's
-  `make replay-unlock CONFIRM=1` (WARNING-logged; never run without the owner's OK).
+  stays; the fix is to re-run the same replay id: the wrapper then takes the stale lease
+  over (`take_over_stale`, D3.10) if its pid is dead on this host and no container of
+  the job's service runs. `force_release` is the operator's `make replay-unlock
+  CONFIRM=1` (WARNING-logged; never run without the owner's OK), now only a fallback.
+
+The same file format and the same takeover rule serve `gold.lease` (e2e/gold_run.py).
 
 The file holds one JSON object: {"holder", "started_at", "host", "pid"}. A file that is
 not valid JSON still counts as held: its presence is what matters.
@@ -20,12 +24,17 @@ not valid JSON still counts as held: its presence is what matters.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
 import os
 import socket
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+
+log = logging.getLogger("streaming.lease")
 
 LEASE_NAME = "writer.lease"
 
@@ -121,3 +130,71 @@ def force_release(path: str | Path) -> Lease | None:
     if held is not None:
         Path(path).unlink()
     return held
+
+
+def pid_alive(pid: int) -> bool:
+    """True if a process with this pid exists on this host (or the pid is unknown)."""
+    if pid <= 0:
+        return True                     # unknown: never treated as dead
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True                     # exists, owned by someone else
+    return True
+
+
+@dataclass(frozen=True)
+class Takeover:
+    """What take_over_stale did: the stale lease, where it was kept, the new lease."""
+
+    stale: Lease
+    kept_as: str
+    new: Lease
+
+
+def take_over_stale(path: str | Path, holder: str, *, service_running: Callable[[], bool],
+                    expect_holder: str | None = None,
+                    now: datetime | None = None) -> Takeover:
+    """Replace a STALE lease with one for `holder` (D3.10). Raises LeaseError (the lease
+    is not provably stale, or another taker won) and changes nothing in that case.
+
+    Stale means all of: the lease is readable; it was written on this host; its pid is
+    not alive; `service_running()` is False (no container of the job's service runs);
+    and, when given, its holder is `expect_holder` (replay: the same replay id).
+
+    Atomic: the stale file is renamed aside (`<name>.stale-<UTC>-<pid>`, kept as
+    evidence, never deleted), then the new lease is created with O_EXCL. If the file
+    renamed aside is not the lease that was judged (it was replaced in between), it is
+    put back with a hard link (only if no new lease exists) and the call refuses.
+    """
+    p = Path(path)
+    held = read(p)
+    if held is None:
+        raise LeaseError(f"no lease at {p} to take over")
+    why = None
+    if expect_holder is not None and held.holder != expect_holder:
+        why = f"it is held by {held.holder}, not {expect_holder}"
+    elif held.host != socket.gethostname():
+        why = f"it was written on host {held.host!r}, not here ({socket.gethostname()!r})"
+    elif pid_alive(held.pid):
+        why = f"its pid {held.pid} is alive (or unknown)"
+    elif service_running():
+        why = "a container of the job's service is running"
+    if why is not None:
+        raise LeaseHeldError(f"lease {p} ({held.describe()}) is not stale: {why}")
+    stamp = (now or datetime.now(UTC)).strftime("%Y%m%dT%H%M%S%fZ")
+    aside = p.with_name(f"{p.name}.stale-{stamp}-{held.pid}")
+    try:
+        os.rename(p, aside)
+    except FileNotFoundError:
+        raise LeaseHeldError(f"lease {p} vanished during the takeover") from None
+    if read(aside) != held:                         # replaced between our read and rename
+        with contextlib.suppress(FileExistsError):       # a new lease exists: keep it
+            os.link(aside, p)
+        raise LeaseHeldError(f"lease {p} changed during the takeover; not taken over")
+    new = acquire(p, holder, now)                   # O_EXCL: another taker would win here
+    log.warning("stale lease taken over", extra={"fields": {
+        "lease": str(p), "stale": asdict(held), "kept_as": str(aside), "new": asdict(new)}})
+    return Takeover(held, str(aside), new)

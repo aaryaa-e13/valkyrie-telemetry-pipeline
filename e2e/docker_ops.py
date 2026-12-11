@@ -148,3 +148,15 @@ def run_gold_job(token: str) -> Result:
     cmd = [*COMPOSE, "--profile", "batch", "run", "--rm", "-T", "spark-gold",
            "python", "-m", "streaming.gold", "--token", token]
     return run(cmd, timeout=1200)
+
+
+def service_running(service: str, project: str = "valkyrie") -> bool:
+    """True if any running container belongs to this compose service (any name: `compose
+    run` gives `<project>-<service>-run-<id>`, smoke-faults `valkyrie-fault-*`; both carry
+    the service label, pinned in slice 5 step 1)."""
+    res = run(["docker", "ps", "--filter", f"label=com.docker.compose.project={project}",
+               "--filter", f"label=com.docker.compose.service={service}",
+               "--filter", "status=running", "--format", "{{.Names}}"], timeout=30)
+    if res.returncode != 0:
+        raise CommandError(f"docker ps failed: {res.stderr.strip()}")
+    return bool(res.stdout.split())

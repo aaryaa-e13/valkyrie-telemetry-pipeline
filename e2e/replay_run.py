@@ -7,13 +7,18 @@ Order (each refusal is exit 2 with a message; nothing is written by a refusal):
     3. P == C + 1 (a stop during a batch, D3.2 P3): SETTLE: start the job, wait until
        commits/P exists and P == C stays unchanged for 20 s, stop it gracefully, read
        again. At most 2 settles. Any other state with P != C or T != C: refuse;
-    4. take the writer lease (O_EXCL; it names the replay id);
+    4. take the writer lease (O_EXCL; it names the replay id). If a lease of the SAME
+       replay id exists (a crashed replay), take it over when it is provably stale: its
+       pid is dead on this host and no spark-batch container runs (D3.10,
+       lease.take_over_stale: the stale file is renamed aside and kept, WARNING). Any
+       other lease: refuse;
     5. docker inspect again: a job started before step 4 is caught here; one started
        after it refuses at start-up because of the lease;
     6. read P, C, T again: P == C == T;
     7. run streaming.replay in the spark-batch container;
     8. remove the lease only if the replay exited 0 (completed or already completed).
-       After a failure the lease stays: re-run the same replay id.
+       After a failure the lease stays: re-run the same replay id (step 4 takes it over;
+       `make replay-unlock` is only the operator's fallback).
 
 Prints one `REPLAY {json}` line (the states it saw, settles, the replay's exit code and
 its `replay completed` log fields). Exit code: the replay's, or 2 for a wrapper refusal.
@@ -91,6 +96,7 @@ class Ops:
     run_replay: Callable[[str, int, Sequence[str]], tuple[int, str]]
     sleep: Callable[[float], None] = time.sleep
     monotonic: Callable[[], float] = time.monotonic
+    batch_running: Callable[[], bool] = lambda: True     # unknown: never take a lease over
 
 
 @dataclass
@@ -99,6 +105,7 @@ class Report:
     states: list[dict[str, Any]] = field(default_factory=list)
     settles: int = 0
     lease: str = "not taken"
+    takeover: dict[str, Any] | None = None
     replay_exit: int | None = None
     replay: dict[str, Any] | None = None
     refused: str | None = None
@@ -164,9 +171,22 @@ def run(replay_id: str, rules_version: int, reasons: Sequence[str], ops: Ops,
                           + (f" (after {rep.settles} settles)" if rep.settles else ""))
         try:
             lease.acquire(paths.lease, replay_id)
+            rep.lease = "held"
         except lease.LeaseHeldError as exc:
-            raise Refused(str(exc)) from None
-        rep.lease = "held"
+            held = lease.read(paths.lease)
+            if held is None or held.holder != replay_id:
+                raise Refused(str(exc)) from None
+            try:
+                t = lease.take_over_stale(paths.lease, replay_id, expect_holder=replay_id,
+                                          service_running=ops.batch_running)
+            except lease.LeaseError as exc2:
+                raise Refused(f"{exc}; not taken over: {exc2}") from None
+            rep.takeover = {"stale": asdict(t.stale), "kept_as": t.kept_as,
+                            "new": asdict(t.new)}
+            rep.lease = "held (taken over)"
+            print(f"WARNING: stale writer lease of {replay_id} taken over (pid "
+                  f"{t.stale.pid} dead, no spark-batch container); kept as {t.kept_as}",
+                  file=sys.stderr)
         if ops.job_running():
             raise Refused(f"the streaming job ({JOB}) started while taking the lease: "
                           "lease kept; stop the job, then re-run the same replay id")
@@ -229,13 +249,15 @@ def docker_ops(paths: Paths) -> Ops:
         sys.stderr.write(out)
         return r.returncode, out
 
-    return Ops(running, start, stop, lambda: read_state(paths), replay)
+    return Ops(running, start, stop, lambda: read_state(paths), replay,
+               batch_running=lambda: d.service_running("spark-batch"))
 
 
 def unlock(paths: Paths, confirm: bool) -> int:
     """`make replay-unlock CONFIRM=1`: delete a stale lease (WARNING; owner's OK first).
 
-    Only for a lease whose replay cannot be finished by re-running the same id."""
+    Only for a lease whose replay cannot be finished by re-running the same id (the
+    re-run takes a provably stale lease over by itself, D3.10)."""
     held = lease.read(paths.lease)
     if held is None:
         print(f"no writer lease at {paths.lease}")

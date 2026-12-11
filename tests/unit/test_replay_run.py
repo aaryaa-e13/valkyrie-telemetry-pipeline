@@ -157,3 +157,48 @@ def test_read_state_from_files(tmp_path: Path) -> None:
     s = rr.read_state(paths)
     assert (s.query_id, s.planned, s.committed, s.txn) == ("q-1", 1, 0, 1)
     assert s.in_flight and not s.quiescent
+
+
+# --- slice 5 (D3.10): the same replay id after a crash takes its stale lease over ----------
+
+def _stale(paths: rr.Paths, holder: str, pid: int | None = None) -> None:
+    import socket
+    import subprocess
+    import sys
+
+    if pid is None:
+        proc = subprocess.Popen([sys.executable, "-c", "pass"])
+        proc.wait()
+        pid = proc.pid
+    paths.lease.write_text(json.dumps({"holder": holder, "started_at": "x",
+                                       "host": socket.gethostname(), "pid": pid}))
+
+
+def test_a_stale_lease_of_the_same_id_is_taken_over_and_released(tmp_path: Path) -> None:
+    w, paths = World([Q]), _paths(tmp_path)
+    _stale(paths, "rp-1")
+    ops = w.ops()
+    ops.batch_running = lambda: False
+    rep = rr.run("rp-1", 2, ["bad_enum"], ops, paths)
+    assert rep.exit_code == 0 and rep.lease == "released"
+    assert rep.takeover is not None and rep.takeover["stale"]["holder"] == "rp-1"
+    assert w.calls == ["replay rp-1 v2 bad_enum"] and not paths.lease.exists()
+    assert Path(rep.takeover["kept_as"]).exists()             # the stale lease is kept
+
+
+@pytest.mark.parametrize("case", ["other id", "pid alive", "batch running", "default ops"])
+def test_a_lease_that_is_not_ours_or_not_stale_refuses(tmp_path: Path, case: str) -> None:
+    import os
+
+    w, paths = World([Q]), _paths(tmp_path)
+    _stale(paths, "rp-0" if case == "other id" else "rp-1",
+           os.getpid() if case == "pid alive" else None)
+    before = paths.lease.read_text()
+    ops = w.ops()
+    if case != "default ops":                         # the default never takes over
+        ops.batch_running = lambda: case == "batch running"
+    rep = rr.run("rp-1", 2, ["bad_enum"], ops, paths)
+    assert rep.exit_code == 2 and w.calls == [] and rep.takeover is None
+    assert paths.lease.read_text() == before
+    assert sorted(f.name for f in paths.lease.parent.iterdir()
+                  if f.name.startswith("writer.lease")) == ["writer.lease"]
