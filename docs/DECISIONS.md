@@ -2222,3 +2222,54 @@ state while down, and the recovery's attempt fields. `sr.memory_lines` treats
   swap. Fault containers 1.04-1.40 GiB, spark-batch ≤ 1.63 GiB, spark-gold ≤ 1.36 GiB,
   laptop sum ≤ 4.38 GiB. Reported only: one spark-tools (verify) container reached its
   2 GiB limit and swapped 15 MiB, 0 OOM (slice 4 saw 45 MiB once).
+
+### D3.11 Slice 6a: OPTIMIZE, VACUUM, the control-row file, time travel that VACUUM can break (2026-12-11)
+Plan `docs/plans/phase3-slice6-plan.md` (6a maintenance, then a STOP, then 6b the final
+gate), approved for 6a with these decisions:
+- **Q1 A:** OPTIMIZE only silver and the control table, the two the addenda named (silver's
+  MERGE reads 250 small files; the watermark read reads the control table). Every
+  OPTIMIZEd table loses time travel to its older versions at the first VACUUM 7 days
+  later, so late and the DLQ stay out.
+- **Q2 A:** "revert" means "not adopted": OPTIMIZE changes only the layout (the content is
+  proven identical), so the layout stays and the docs say "no measured gain". `RESTORE`
+  is refused by the start-up guard by design (D2.3), and restoring a copy would throw away
+  later writes.
+- **Q3 A:** VACUUM only the tables whose dry-run list holds only orphans (files no commit
+  ever listed). The two gold tables are excluded: VACUUM's commits carry no gold txn, so
+  R13g would FAIL on them (`oracle_gold.py`), and their old versions are history worth
+  nothing to delete (0.9 MB).
+- **Q4 A, with a deadline:** Delta's log cleanup (30 days by default, UNVERIFIED on 4.4.1)
+  may delete our oldest commit files from 2026-12-19, during Phase 4. A pin on temporary
+  tables only; the 6a report lists every reader that breaks and proposes a dated fix.
+- **Q5:** the live batch approved as one batch (about 715 events, 17 runs, two dated
+  copies), with one planned pause: the VACUUM dry-run list goes to the owner as
+  `phase3-slice6a-vacuum-list.md`, and the real VACUUM runs only after the owner's OK.
+- **Q6 A, Q7 A (for 6b):** the final gate's kill point is `after_dlq`; the gate keeps the
+  4 smokes (smoke, smoke-bad, smoke-replay, smoke-late).
+- **Added to 6b:** a fresh-clone check at the gate commit (lint and unit tests in a clone);
+  a scan of `docs/evidence/phase3` for home paths, e-mail addresses, keys and raw payloads
+  before it is committed; a wording audit of "exactly-once", "proves" and "guarantees" in
+  README and DECISIONS; after the merge, `main^2` == the phase-3 tip.
+
+**Rules fixed before any run:**
+- **`coalesce(1)` in `write_control_row`:** kept if a control append adds exactly 1 file
+  and 1 `add`, every control test passes, and in the live sequences every new control
+  commit adds 1 file and no new control orphan appears. Otherwise reverted.
+- **OPTIMIZE keep rule** (addenda 2 and 3, D3.3): the same sequence before and after
+  (Spark stopped, 7 × `make smoke`, 1 × `make smoke-late`). `before` and `after` = the
+  median silver addBatch over smokes 4-7; `spread` = max − min of the before values.
+  Kept iff `after < before − spread`, and both sequences pass correctness and the job's
+  memory lines. The other timings are reported with no verdict.
+- **OPTIMIZE and VACUUM preconditions** (exit 2 otherwise): the job container stopped;
+  both leases (`writer.lease`, `gold.lease`) taken with `O_EXCL` and held to the end;
+  P == C == T; caught up (bronze's newest version is the one silver's batch C consumed;
+  the newest recorded cut equals the current versions of silver, late, DLQ and
+  resolutions, ignoring commits with no data change); no incomplete replay or gold run.
+  VACUUM also needs the newest gold run at the newest cut, and every pinned cut at or
+  after each table's newest OPTIMIZE.
+- **VACUUM:** `RETAIN 168 HOURS`, never less (refused by the wrapper and by Delta); a dry
+  run first; an independent list from the Delta log and the directory; going on needs
+  dry run == independent list file by file, every orphan 0 rows, no listed file in the
+  newest version, no removed file listed. A dated copy of `data/lake`,
+  `data/checkpoints` and `data/status` (`cp -a`, sha256-checked) before OPTIMIZE and
+  before VACUUM.
