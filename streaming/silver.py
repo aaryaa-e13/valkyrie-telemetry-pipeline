@@ -1105,13 +1105,23 @@ def process_batch(df: DataFrame, batch_id: int, cfg: SilverJobConfig,
         df.unpersist()
 
 
+def control_row_df(spark: SparkSession, row: dict[str, Any]) -> DataFrame:
+    """The one-row DataFrame of a control row (split over local[N]'s partitions)."""
+    return spark.createDataFrame([row], CONTROL_SCHEMA)
+
+
 def write_control_row(spark: SparkSession, control_path: str, row: dict[str, Any]) -> None:
     """Append the control row with txn(appId = query id, version = batch id).
 
     Delta skips the write if this txn version is already in the table, so a
     replayed batch never adds a second control row.
+
+    coalesce(1): a one-row DataFrame is split over local[N]'s partitions, and every
+    empty partition wrote an empty file that the commit does not list (D3.2 P7; 252
+    such orphans in the live control table by slice 6). One partition, one file.
     """
-    (spark.createDataFrame([row], CONTROL_SCHEMA).write.format("delta").mode("append")
+    (control_row_df(spark, row).coalesce(1)
+     .write.format("delta").mode("append")
      .option("txnAppId", row["silver_query_id"]).option("txnVersion", row["batch_id"])
      .save(control_path))
 
