@@ -10,6 +10,12 @@ Wraps ONE make target (the target itself does the Kafka writes; this script does
        "batch progress" line with input rows (silver and bronze);
     4. prints one JSON document and appends it to --out.
 
+Slice 6 (D3.11, report-only): also the job's per-batch step timers from its "silver batch"
+records in the window (`wm_read_ms`, `d_open_read_ms`, `merge_ms`, `cut_ms`, `dlq_ms`;
+lists plus medians over the same steady batches as addBatch), and `files_read`: the files
+the newest MERGE's scan read (Spark UI metrics), copied from the SUMMARY line's
+silver_evidence.merge_scan (null when the target does not measure it).
+
 Method, fixed before the Phase 3 baseline (docs/plans/phase3-slice1-report.md):
     median silver addBatch over the batches with rows, excluding the first silver batch
     after a Spark start (reported separately as `first_after_start_ms`); spread = max - min
@@ -42,11 +48,47 @@ def spark_started_at() -> str | None:
     return r.stdout.strip() if r.returncode == 0 else None
 
 
-def progress_lines(since: str, until: str) -> list[dict[str, Any]]:
+STEP_FIELDS = ("wm_read_ms", "d_open_read_ms", "merge_ms", "cut_ms", "dlq_ms")
+
+
+def job_log(since: str, until: str) -> list[str]:
     r = subprocess.run(["docker", "logs", "--since", since, "--until", until, CONTAINER],
                        capture_output=True, text=True, check=False)
+    return (r.stdout + r.stderr).splitlines()
+
+
+def step_timers(lines: list[str], skip_first: bool) -> dict[str, Any]:
+    """The job's step timers of the window's silver batches with rows: {field: {"ms":
+    [...], "median": m}}; the first batch is left out when this run started Spark (as
+    for addBatch)."""
+    from e2e.silver_checks import silver_batch_records
+
+    recs = [r for r in silver_batch_records(lines) if (r.get("rows_in") or 0) > 0]
+    if skip_first:
+        recs = recs[1:]
+    out: dict[str, Any] = {"batches": len(recs)}
+    for f in STEP_FIELDS:
+        ms = [int(r[f]) for r in recs if r.get(f) is not None]
+        out[f] = {"ms": ms, "median": statistics.median(ms) if ms else None}
+    return out
+
+
+def files_read(summary_line: str | None) -> int | None:
+    """silver_evidence.merge_scan.files_read of the SUMMARY line, or None."""
+    if not summary_line:
+        return None
+    try:
+        doc = json.loads(summary_line.split(" ", 1)[1])
+    except (IndexError, ValueError):
+        return None
+    scan = ((doc.get("silver_evidence") or {}).get("merge_scan") or {})
+    return scan.get("files_read") if scan.get("measured") else None
+
+
+def progress_lines(since: str, until: str, lines: list[str] | None = None
+                   ) -> list[dict[str, Any]]:
     out = []
-    for line in (r.stdout + r.stderr).splitlines():
+    for line in (job_log(since, until) if lines is None else lines):
         if '"batch progress"' not in line:
             continue
         try:
@@ -94,7 +136,8 @@ def main(argv: list[str] | None = None) -> int:
     containers = json.loads(c_line[len("CGROUPS "):]) if c_line else None
     t1 = datetime.now(UTC)
     started_after = spark_started_at()
-    batches = progress_lines(t0.isoformat(), t1.isoformat())
+    log_lines = job_log(t0.isoformat(), t1.isoformat())
+    batches = progress_lines(t0.isoformat(), t1.isoformat(), log_lines)
     silver = [b for b in batches if b["query"] == "silver"]
     first_after_start = None
     if started_before != started_after and silver:       # this run started Spark
@@ -115,6 +158,8 @@ def main(argv: list[str] | None = None) -> int:
         "silver_max_ms": max(ms) if ms else None,
         "silver_over_10s": sum(1 for x in ms if x > 10_000),
         "bronze_add_batch_ms": [b["add_batch_ms"] for b in batches if b["query"] == "bronze"],
+        "steps": step_timers(log_lines, started_before != started_after and bool(silver)),
+        "files_read": files_read(summary),
         "memory": memory, "containers": containers, "summary_line": summary,
         "output_tail": text.splitlines()[-25:],
     }
