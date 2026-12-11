@@ -2095,3 +2095,130 @@ one, so the job's recorded ID can differ from the tag's without any change of co
   reached its 2 GiB limit (peak 2.00 GiB) and swapped 45 MiB, 0 OOM. Which of the run's
   3 verifies it was is UNVERIFIED (the sampler records no time per container). It is the
   first spark-tools swap seen (slice 3 highest: 1.96 GiB, no swap).
+
+### D3.10 Slice 5: SIGKILL points in the DLQ write, replay and gold; stale-lease takeover (2026-12-11)
+Plan `docs/plans/phase3-slice5-plan.md`, approved with these decisions:
+- **Q1 A, extended to gold:** a crashed replay or gold run recovers by **re-running the
+  same command** (`make replay` with the same id, `make gold`). The wrapper takes the
+  stale lease over only if all hold:
+  - the lease is readable and (replay) names the same replay id;
+  - its `host` is this host and its `pid` is not alive here;
+  - no container of the service (`spark-batch` / `spark-gold`) is running (Compose
+    service label, so named fault containers count too).
+  Takeover is atomic: `rename` the stale lease aside to
+  `<name>.stale-<UTC time>-<pid>` (kept as evidence), then the usual `O_EXCL` create; a
+  WARNING is logged. If the renamed file is not the lease that was judged (a race), it
+  is linked back and the call refuses. Anything else refuses as before.
+  `make replay-unlock` / `make gold-unlock` stay operator exceptions: the fallback only
+  if the takeover fails, under the plan's section 6 conditions. **The batch needs 0
+  lease deletions.** Leases already recorded `host` and `pid`; nothing was added.
+- **Pinned first:** replay's `after_step("late")` runs even when no row goes to late
+  (tiny-sea has no late rows); otherwise `replay_after_data` could never fire
+  (`test_every_step_hook_runs_when_no_row_goes_to_late`).
+- **Q2 A:** the 4 Phase 2 points re-run here once on Phase 3 code, with the Phase 3
+  control fields (0 DLQ terms for them) and the Phase 3 verify rules. The slice 6 final
+  gate then runs 1 point.
+- **Q3 yes:** `make gold` while the job is down at `after_late` too (B's late rows are
+  already in L beyond the cut: the strong live proof of addendum B), as well as at
+  `after_dlq`.
+- **Q4 A:** replay points use `simulator/config.tiny-sea.yaml` (tiny, every bad event
+  `new_region`; exactly one SEA match per run). `after_dlq`'s run E uses
+  `simulator/config.tiny-dlq.yaml` (tiny, `bad_fraction 1.0`, `malformed_json` +
+  `unknown_type`; a dry-run seed search gives both keyless and keyed rows).
+- **Q5:** the live batch approved as one run (about 290 events in 24 tiny sends), with
+  `docker rm` of the 5 stopped `valkyrie-fault-*` containers after their inspect output
+  and logs are saved, and the plan's section 9 STOP rules (the job's lines STOP; batch
+  and fault containers STOP only on an OOM kill).
+
+**The points.**
+- Each process accepts only its own points (`streaming/faults.py` `PROCESS_POINTS`;
+  another process's point is a setup refusal, exit 2): silver `after_read`,
+  `after_dlq`, `after_late`, `after_silver`, `after_control`; replay
+  `replay_after_start`, `replay_after_data`, `replay_after_resolutions` (after its
+  `started`, `late` and `resolutions` steps); gold `gold_after_first_table`,
+  `gold_after_tables` (after `match_results` and after `champion_patch_stats`).
+- `after_dlq` fires only on a batch that wrote DLQ rows (amends D2.6, which needs late
+  and on-time rows; `after_dlq` needs both plus DLQ rows).
+- Replay and gold markers carry the process and the id (replay id or gold run id); the
+  `FAULT REACHED` line carries the same id, and F4 checks both.
+- `docker-compose.faults.yml` now sets the fault env for `spark`, `spark-batch` and
+  `spark-gold`, and gives `spark-gold` a read-write `./data/faults` mount (its `/data` is
+  read-only). `make faults-config-check` includes `--profile batch` and still prints 0.
+
+**How the harness kills a batch job.** smoke-faults starts a child process
+(`python -m e2e.smoke_faults --child replay|gold`) that runs the real wrapper
+(`e2e.replay_run` / `e2e.gold_run`), so the child takes the lease under its own pid. The
+wrapper's launcher runs the job as `docker compose ... -f docker-compose.faults.yml
+--profile batch run --name valkyrie-fault-<point>-<ts> -T <service> ...` (no `--rm`, so
+the killed container can be inspected; client output to a file, not a pipe), waits for
+the marker, and sends `docker kill --signal KILL`. The child then exits, so the lease it
+leaves names a dead pid: exactly what a crashed `make replay` / `make gold` leaves.
+F4 then reads the marker, the log line, `docker inspect` (137, OOMKilled false), the
+state while down, and the recovery's attempt fields. `sr.memory_lines` treats
+`valkyrie-fault-*` like `spark-batch`: STOP only on an OOM kill.
+
+**Tradeoffs.**
+- The takeover trusts the pid check only on the same host. A lease from another host,
+  or with an unreadable pid, is never taken over: that needs an operator.
+- The service check is "any running container of the service", not "the one that held
+  the lease". It can refuse when an unrelated run of the same service is up; it can never
+  take over from a live run.
+- Gold points need a cut newer than the last completed gold run, so the batch order puts
+  each gold point after a replay point (`BATCH_ORDER`).
+
+**Deviations from the plan, found while building or running.**
+- The batch ran in two invocations. Run 1 passed `after_dlq` and `replay_after_start`,
+  then stopped (setup, exit 2) at `gold_after_first_table`: the harness stopped the job
+  about 1 s after starting it, inside its start-up window, and the stop exited 143
+  (WHAT_BROKE). Nothing was written. Fix (owner's choice, harness only): a start counts
+  as done only at `tables ready` plus `query started` for bronze and silver.
+- Run 2 ran the remaining 8 points in a new order (owner's choice): `replay_after_data`,
+  `gold_after_first_table`, `replay_after_resolutions`, `gold_after_tables`, then the 4
+  Phase 2 points. Each gold point still follows a replay; no point ran twice.
+- The gold lease probe while down calls the wrapper without the service check, so it
+  refuses (exit 2). Real `make gold` passes the check and would take the lease over: the
+  probe shows the lease blocks a run that cannot prove the holder is dead.
+- E is judged by verify's result and every Phase 3 rule PASS, not by smoke-bad's
+  evidence table (batch N also holds B, C and A', so that table is "not checkable").
+  E's exact DLQ rows are checked from the Delta log while down.
+
+**Results (2026-12-11).**
+- Pins (step 1): the `/data/faults` mount is read-write in `spark-gold`, silver stays
+  EROFS there, and the default config is read-only; a named `compose run` container
+  killed with SIGKILL shows exit 137, OOMKilled false and the service label; the cgroup
+  sampler sees it; replay's `late` hook runs with an empty late class.
+- Spark tests, one container each (D3.5 gate), 5 files: 76 tests, each exit 0, 0 OOM, 0
+  swap (host `pswpin`/`pswpout` 0 before and after). Peaks 2.16-3.78 GiB;
+  `test_late_routing` 3.78 GiB is the closest yet to the 3.8 GiB flag (slice 4: 3.70;
+  the file is unchanged). Unit tests 952. Spark tests by collect-only: **229** in 19 files.
+- **All 10 points PASS** (FIRED by all F4 pieces, the exact end state, verify).
+  313 events in 24 sends; run 1 36 min, run 2 103 min. **Lease deletions: 0.** 5
+  takeovers (3 writer, 2 gold), each stale lease kept as `*.stale-<time>-<pid>`.
+  - `after_dlq`: batch 240 (late 13, on time 26, 10 keyless + 3 keyed E rows). While
+    down: the DLQ held exactly E's 13 rows of batch 240 (DLQ v9). Gold while down: run 6
+    at control 239's cut (DLQ v8), none of B, C, E's matches, R13 PASS. After the
+    restart: the DLQ still v9, control row 240 `dlq_*_already_present` 10 and 3,
+    inserted 0; G2 (run 7, control 240) holds B and C, not E; verify E PASS (R8-R12,
+    R14) with R13 PASS.
+  - Replay points (s = 7, 6, 8 SEA events; 10 older `bad_enum` rows stay rejected):
+    each killed with 137, OOMKilled false; gold refused while down (writer lease);
+    `replay_after_data` also refused the job's start (exit 2). Re-run of the same id:
+    takeover, `resumed`, exit 0, counts (inserted, already_present, resolutions
+    inserted, already) = (7, 0, 7, 0), (0, 6, 6, 0), (0, 8, 0, 8) as planned.
+    `replay_after_resolutions`' after cut = the four versions read while down. R12 PASS;
+    the job then started with guard `resume`.
+  - Gold points: run 8 killed after `match_results` (v7, txn 8; stats still v6): the
+    resume wrote stats v7 with txn 8 and no new `match_results` version. Run 9 killed
+    after both tables (v8, txn 9): the resume wrote 0 versions and only `completed`.
+    Then "up to date", 0 versions; R13 PASS (all 7 parts 0).
+  - Phase 2 points on Phase 3 code (batches 245, 247, 249, 251): the D2.6 end states
+    hold (guard (resume, N - 1, N - 1, N), one control row per batch, the attempt
+    fields), all Phase 3 control fields 0, 0 DLQ rows. Gold while down at `after_late`:
+    run 10 at control 246's cut while L was already at v58 (beyond the cut, holding B's
+    rows): no B or C match in gold, R13 PASS. R4/R5 "not checkable" in fault runs, by
+    design (D2.6).
+  - Orphan files with rows: 0 at every point.
+- Memory: no STOP line crossed. Job peak ≤ 2.17 GiB, GC ≤ 1.9 % per point, 0 OOM, 0
+  swap. Fault containers 1.04-1.40 GiB, spark-batch ≤ 1.63 GiB, spark-gold ≤ 1.36 GiB,
+  laptop sum ≤ 4.38 GiB. Reported only: one spark-tools (verify) container reached its
+  2 GiB limit and swapped 15 MiB, 0 OOM (slice 4 saw 45 MiB once).
