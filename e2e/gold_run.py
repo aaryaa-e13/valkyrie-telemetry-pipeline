@@ -126,7 +126,7 @@ def run(run_gold: Callable[[str], tuple[int, str]], paths: Paths,
         lease.release(paths.gold_lease, rep.token)
         rep.lease = "released"
     else:
-        rep.lease = "kept (gold failed: make gold-unlock CONFIRM=1 with the owner's OK)"
+        rep.lease = "kept (gold failed: run make gold again; it takes a stale lease over)"
     return rep
 
 
