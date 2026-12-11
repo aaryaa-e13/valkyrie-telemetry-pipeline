@@ -242,5 +242,5 @@ smoke-faults: dirs up e2e-images ## SIGKILL silver at each write boundary + bron
 	$(PY) -m e2e.smoke_faults $(E2E_ARGS)
 
 faults-config-check: ## Default compose config must not mention the fault hooks: prints 0
-	@n=$$($(COMPOSE) --profile spark --profile tools --profile sim config | grep -c VALKYRIE_FAULT || true); \
+	@n=$$($(COMPOSE) --profile spark --profile tools --profile sim --profile batch config | grep -c VALKYRIE_FAULT || true); \
 		echo $$n; test "$$n" = "0"

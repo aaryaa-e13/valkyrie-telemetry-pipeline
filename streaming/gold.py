@@ -50,7 +50,7 @@ from typing import TYPE_CHECKING, Any
 
 from common import delta_log
 from common.logging_setup import setup_logging
-from streaming import lease
+from streaming import faults, lease
 from streaming.config import GoldJobConfig, delta_snapshot_partitions_from_env
 
 if TYPE_CHECKING:
@@ -440,6 +440,8 @@ def run_gold(spark: SparkSession, cfg: GoldJobConfig, token: str | None, *,
         raise GoldRefused(f"run {d.run_id} started at cut {d.cut.as_dict()}, which no "
                           "recorded cut has")
 
+    if isinstance(after_step, faults.StepHook):
+        after_step.ident = d.run_id              # recorded in a fault marker (slice 5)
     at = now or datetime.now(UTC)
     base = {"run_id": d.run_id, "cut_source": d.cut.source,
             **{f"{k}_version": v for k, v in d.cut.as_dict().items()}}
@@ -483,6 +485,11 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     p.add_argument("--token", required=True, help="the gold lease holder (the wrapper's)")
     a = p.parse_args(argv)
+    try:
+        faults.configure(process="gold")     # test-only hooks: inert unless set (slice 5)
+    except faults.FaultSetupError as exc:
+        log.error("gold refused", extra={"fields": {"error": str(exc)}})
+        return EXIT_REFUSED
     cfg = GoldJobConfig.from_env()
     from streaming.spark_session import build_spark
 
@@ -493,7 +500,7 @@ def main(argv: list[str] | None = None) -> int:
     t0 = time.monotonic()
     code, summary = EXIT_OK, {}
     try:
-        summary = run_gold(spark, cfg, a.token)
+        summary = run_gold(spark, cfg, a.token, after_step=faults.step_hook("gold"))
     except GoldRefused as exc:
         log.error("gold refused", extra={"fields": {"error": str(exc)}})
         code = EXIT_REFUSED

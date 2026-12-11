@@ -47,7 +47,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from common.logging_setup import setup_logging
-from streaming import dlq, gates, lease
+from streaming import dlq, faults, gates, lease
 from streaming.config import SilverJobConfig, delta_snapshot_partitions_from_env
 from streaming.start_guard import read_checkpoint_state
 
@@ -512,6 +512,11 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         log.error("replay refused", extra={"fields": {"error": str(exc)}})
         return EXIT_REFUSED
+    try:
+        faults.configure(process="replay")   # test-only hooks: inert unless set (slice 5)
+    except faults.FaultSetupError as exc:
+        log.error("replay refused", extra={"fields": {"error": str(exc)}})
+        return EXIT_REFUSED
     cfg = SilverJobConfig.from_env()
     from streaming.spark_session import build_spark
 
@@ -523,7 +528,8 @@ def main(argv: list[str] | None = None) -> int:
     code = EXIT_OK
     summary: dict[str, Any] = {}
     try:
-        summary = run_replay(spark, cfg, req)
+        summary = run_replay(spark, cfg, req,
+                             after_step=faults.step_hook("replay", req.replay_id))
     except ReplayRefused as exc:
         log.error("replay refused", extra={"fields": {"replay_id": req.replay_id,
                                                       "error": str(exc)}})
