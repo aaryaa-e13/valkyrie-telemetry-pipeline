@@ -2273,3 +2273,35 @@ gate), approved for 6a with these decisions:
   newest version, no removed file listed. A dated copy of `data/lake`,
   `data/checkpoints` and `data/status` (`cp -a`, sha256-checked) before OPTIMIZE and
   before VACUUM.
+
+**Pins V1-V7 (2026-12-11, `tests/spark/test_slice6_pins.py`, temporary tables only).**
+"7 days later" is simulated by deleting removed files by hand, and old commits by setting
+log-file times back; no retention is shortened and no safety check is turned off.
+
+| Pin | Answer (VERIFIED) |
+|---|---|
+| V1 | At a version whose data files are gone, `count()` answers from the log's statistics; a row read fails (`FileNotFound`) |
+| V2 | Then R12 (`replay_section`) raises; R13 catches the read and says "not checkable" |
+| V3 | OPTIMIZE of silver and control, then one more batch: guard `resume`, the same verify result (no failing rule) and the same ids as a lake without OPTIMIZE |
+| V4 | VACUUM writes `VACUUM START` and `VACUUM END` even when it deletes nothing; on control, late, DLQ and resolutions the job and verify are unchanged; on a gold table R13g FAILs, and only R13g |
+| V5 | No commit file was deleted by Delta's log cleanup in any case tried: commits and checkpoints 0-20 forty days old (the boundary on checkpoint 20); 0-24 forty days old; `logRetentionDuration` 7 days with 0-20 ten days old; each time a checkpoint at 30 and a second listing 20 s later. Why: UNVERIFIED. A `logRetentionDuration` below 7 days is refused (it must be ≥ `deletedFileRetentionDuration`) |
+| V6 | `spark.databricks.delta.vacuum.enforceTimeTravelWithinDeletedFileRetentionDuration` is `true` by default: Delta refuses time travel to a version whose commit (file time; no in-commit timestamps here) is older than 168 h, unless it is the newest version, **with or without VACUUM**. With the setting `false` the version reads |
+| V7 | The silver stream, with Delta's default, resumes when its next bronze version is 8 days old and bronze has moved past it (the whole lake aged 8 days, then a fresh bronze commit): guard `resume`, every rule PASS |
+
+**V6 contradicted the plan (STOP, `docs/plans/phase3-slice6a-stop-v6.md`).** The plan said
+old replay cuts stay readable until a VACUUM after an OPTIMIZE. On the live lake 5 of the 8
+replays already had refused cut versions (slice 3: every version 12.8 days old; slice 4:
+late v55 and resolutions v3), with no VACUUM ever run. Decisions (project owner):
+- **D1 A:** verify, which is read-only, sets the V6 setting to `false` in its own session,
+  and asserts there that `spark.sql.files.ignoreMissingFiles` is `false`, so a missing
+  file can never be skipped silently. The refusal guards against reading a version whose
+  files VACUUM deleted. Our tables are append-only and VACUUM deletes only files no
+  version lists (Q3 A), and if a file is missing anyway, a row read fails loudly (V1) and
+  R12/R13 say "not checkable". Test: verify reads an 8-day-old version.
+- **D2 B, extended to replay:** every process that reads a recorded cut sets it the same
+  way: verify, gold and replay (a resumed run after more than 7 days). The streaming job
+  does not (V7: it needs no time travel). Tests: a gold run and a replay resumed at an
+  8-day-old cut.
+- **D3:** V5 redone as above; the 6a report lists the readers that would break if Delta
+  ever cleaned the log, with a dated fix proposal.
+- **New pin V7** (the live job's risk): PASS, so no STOP.
