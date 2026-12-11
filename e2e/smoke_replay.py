@@ -55,6 +55,7 @@ from e2e.orchestrator import (
     Run,
     add_common_args,
     ensure_services,
+    rule_verdicts,
     say,
     send_and_wait,
     summarize_verify,
@@ -350,6 +351,7 @@ def run_replay_smoke(run: Run, args: argparse.Namespace) -> int:
                                    "versions_before": before, "versions_after": after}
     problems = judge_replay(rep2, rid, again=True)
     code, report = verify_report(manifest, fail_on_duplicates=True)
+    run.summary["rules_again"] = rule_verdicts(report)  # slice 6a S2: PASS or FAIL
     problems += judge_again(before, after, report)
     if problems:
         raise Abort(EXIT_VERIFY, "same id again: " + "; ".join(problems))

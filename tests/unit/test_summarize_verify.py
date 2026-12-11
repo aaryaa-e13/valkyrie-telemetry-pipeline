@@ -63,3 +63,44 @@ def test_rule_verdicts_of_an_empty_report_is_all_unknown() -> None:
     assert (out["R0"], out["R12_parts"], out["R13_parts"], out["R12_unreadable_cuts"]) == (
         None, None, None, [])
     assert {k for k, v in out.items() if v not in (None, [])} == set()
+
+
+def _failing_report() -> dict:
+    """The shape of after smoke 4's report (slice 6a): R4/R5 FAIL, everything else PASS."""
+    return {"result": "FAIL", "notes": ["silver: R4: 3 late ids ...", "silver: R5: ..."],
+            "duplicate_kafka_offsets": 0, "null_kafka_offset_rows": 0,
+            "silver": {"result": "FAIL",
+                       "oracle": {"verdicts": {"R4": "FAIL", "R5": "FAIL", "R6a": "PASS"}},
+                       "dlq": {"verdicts": {"R8": "PASS", "R14": "PASS"}}}}
+
+
+def test_a_failing_verify_still_saves_every_rule_in_the_summary(monkeypatch) -> None:
+    """Slice 6a S2: verify() fills the SUMMARY before it raises, so a FAIL keeps the
+    per-rule verdicts (after smoke 4's SUMMARY had none)."""
+    import pytest
+
+    import e2e.orchestrator as orch
+
+    monkeypatch.setattr(orch, "verify_report", lambda *a, **k: (1, _failing_report()))
+    monkeypatch.setattr(orch, "say", lambda *a, **k: None)
+    summary: dict = {}
+    with pytest.raises(orch.Abort) as exc:
+        orch.verify(object(), verbose=False, summary=summary)  # type: ignore[arg-type]
+    assert exc.value.code == orch.EXIT_VERIFY
+    rules = summary["verify"]["rules"]
+    assert (rules["result"], rules["R0"], rules["silver"]) == ("FAIL", "PASS", "FAIL")
+    assert (rules["R4"], rules["R5"], rules["R6a"], rules["R8"], rules["R14"]) == (
+        "FAIL", "FAIL", "PASS", "PASS", "PASS")
+
+
+def test_a_passing_verify_saves_the_same_summary(monkeypatch) -> None:
+    import e2e.orchestrator as orch
+
+    rep = _failing_report()
+    rep["result"] = rep["silver"]["result"] = "PASS"
+    monkeypatch.setattr(orch, "verify_report", lambda *a, **k: (0, rep))
+    monkeypatch.setattr(orch, "say", lambda *a, **k: None)
+    summary: dict = {}
+    assert orch.verify(object(), verbose=False, summary=summary) is rep  # type: ignore[arg-type]
+    assert summary["verify"] == orch.summarize_verify(rep)
+    assert orch.verify(object(), verbose=False) is rep  # type: ignore[arg-type] (no summary)

@@ -432,10 +432,16 @@ def union_line(sv: dict[str, Any]) -> str:
             f"S ∩ L {sv.get('in_both_ids')}; {tables}")
 
 
-def verify(manifest: Manifest, verbose: bool, fail_on_duplicates: bool = True
-           ) -> dict[str, Any]:
-    """Run verify_manifest in spark-tools; returns its JSON report, Abort on FAIL."""
+def verify(manifest: Manifest, verbose: bool, fail_on_duplicates: bool = True,
+           summary: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Run verify_manifest in spark-tools; returns its JSON report, Abort on FAIL.
+
+    `summary`: the run's SUMMARY dict. Its "verify" key gets `summarize_verify(report)`
+    BEFORE a FAIL raises, so a failing SUMMARY keeps every rule's verdict (slice 6a S2:
+    before, a FAIL left the SUMMARY with no verdicts at all)."""
     res_code, report = verify_report(manifest, fail_on_duplicates=fail_on_duplicates)
+    if summary is not None:
+        summary["verify"] = summarize_verify(report)
     if verbose or res_code != 0:
         say(json.dumps(report, indent=2))
     if res_code != 0:
@@ -502,8 +508,7 @@ def orchestrate(run: Run, args: argparse.Namespace) -> None:
     manifest = send_and_wait(run, args, timeout, demo)
 
     say("[7/7] verifying bronze + silver against the manifest (spark-tools, read-only data)")
-    report = verify(manifest, verbose=demo)
-    run.summary["verify"] = summarize_verify(report)
+    report = verify(manifest, verbose=demo, summary=run.summary)
     run.summary["silver_evidence"] = silver_evidence(args, t0_wall)
     run.summary["total_s"] = round(time.monotonic() - t0, 1)
     sv = report.get("silver") or {}

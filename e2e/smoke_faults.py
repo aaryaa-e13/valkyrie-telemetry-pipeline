@@ -1036,6 +1036,7 @@ def run_bronze_point(args: argparse.Namespace, out: dict[str, Any]) -> None:
             problems.append(f"bronze guard {got} mode {(bg or {}).get('mode')}, expected "
                             f"resume with (T, C) = {want}")
         _, rep = verify_report(d, fail_on_duplicates=True)
+        att["rules"] = rule_verdicts(rep)      # slice 6a S2: every rule, PASS or FAIL
         if rep.get("result") != "PASS" or rep.get("missing_ids") or rep.get("duplicate_rows"):
             problems.append(f"D{k}: verify {rep.get('result')}: {rep.get('notes')}")
         v_after = current_version(PATHS["bronze"])
