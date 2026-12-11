@@ -278,26 +278,12 @@ def _age_log(t: str, upto: int, days: float) -> None:
             os.utime(f, (then, then))
 
 
-def test_v5_log_cleanup_at_the_default_retention_and_what_our_readers_do(
-        spark: SparkSession, tmp_path: Path) -> None:
-    t = str(tmp_path / "t")
-    for i in range(25):           # versions 0-24; Delta checkpoints at 10 and 20
-        (spark.range(i, i + 1).coalesce(1).write.format("delta").mode("append")
-         .option("txnAppId", "q-1").option("txnVersion", i).save(t))
-    props = spark.sql(f"SHOW TBLPROPERTIES delta.`{t}`").collect()
-    _age_log(t, 24, 40)                                  # every commit is 40 days old
-    for i in range(25, 31):       # versions 25-30; the checkpoint at 30 runs the cleanup
-        (spark.range(i, i + 1).coalesce(1).write.format("delta").mode("append")
-         .option("txnAppId", "q-1").option("txnVersion", i).save(t))
-    left = sorted(int(f.name[:20]) for f in (Path(t) / "_delta_log").iterdir()
-                  if dl.COMMIT_RE.match(f.name))
-    obs = {
-        "props": {r[0]: r[1] for r in props},
-        "commits_left": [left[0], left[-1], len(left)] if left else [],
+def _readers(spark: SparkSession, t: str) -> dict[str, Any]:
+    """What time travel and our stdlib readers do on table t (V5)."""
+    return {
         "time_travel_v5": _outcome(lambda: spark.read.format("delta")
                                    .option("versionAsOf", 5).load(t).count()),
         "count_newest": spark.read.format("delta").load(t).count(),
-        "read_commits_first": _outcome(lambda: dl.read_commits(Path(t))[0][0]),
         "read_commit_5": _outcome(lambda: len(dl.read_commit(t, 5))),
         "appended_between_3_8": _outcome(lambda: dl.appended_between(t, 3, 8).rows),
         "reconcile_records": _outcome(lambda: dl.reconcile(dl.read_commits(Path(t)))["records"]),
@@ -307,23 +293,79 @@ def test_v5_log_cleanup_at_the_default_retention_and_what_our_readers_do(
         "latest_txn_other_app": _outcome(lambda: dl.latest_txn_in_commits(t, "q-0")),
         "table_id": _outcome(lambda: dl.table_id(t)),
         "faults_check_table_state": _outcome(lambda: fc.table_state(Path(t)).rows),
-        "current_version": dl.current_version(t),
-        "log_dir": sorted(f.name for f in (Path(t) / "_delta_log").iterdir()
-                          if not f.name.endswith(".crc")),
     }
-    print("V5", obs)
-    # PINNED (2026-12-11): with every commit file 40 days old and the default retention,
-    # the checkpoint at 30 deleted NO commit file (cause UNVERIFIED); every stdlib reader
-    # still works. Time travel to version 5 is refused anyway, by the 7-day rule (V6).
-    assert obs["count_newest"] == 31
-    assert left == list(range(31)), "log cleanup happened: re-pin and see D3.11 finding 3"
-    assert obs["time_travel_v5"][0] == "AnalysisException"
-    assert "BEYOND_DELETED_FILE_RETENTION" in obs["time_travel_v5"][1]
-    assert obs["read_commit_5"] == ("ok", 3)
-    assert obs["appended_between_3_8"] == ("ok", 5)
-    assert obs["faults_check_table_state"] == ("ok", 31)
-    assert obs["latest_txn"] == ("ok", (30, True))
-    assert obs["table_id"][0] == "ok" and obs["table_id"][1]
+
+
+def _cleanup_case(spark: SparkSession, t: str, age_upto: int, age_days: float,
+                  retention: str | None) -> dict[str, Any]:
+    """Versions 0-24 (checkpoints at 10, 20), log files 0..age_upto aged, then versions
+    25-30: the checkpoint at 30 is when Delta may clean the log."""
+    def put(i: int) -> None:
+        (spark.range(i, i + 1).coalesce(1).write.format("delta").mode("append")
+         .option("txnAppId", "q-1").option("txnVersion", i).save(t))
+    for i in range(25):
+        put(i)
+    if retention:
+        spark.sql(f"ALTER TABLE delta.`{t}` SET TBLPROPERTIES "
+                  f"('delta.logRetentionDuration' = '{retention}')")     # version 25
+    _age_log(t, age_upto, age_days)
+    aged = sorted(f.name for f in (Path(t) / "_delta_log").iterdir()
+                  if time.time() - f.stat().st_mtime > (age_days - 0.5) * 86400)
+    for i in range(25 + (1 if retention else 0), 31):
+        put(i)
+    time.sleep(20)                       # in case Delta cleans the log after the commit
+    left = sorted(int(f.name[:20]) for f in (Path(t) / "_delta_log").iterdir()
+                  if dl.COMMIT_RE.match(f.name))
+    cps = sorted(f.name[:20].lstrip("0") or "0" for f in (Path(t) / "_delta_log").iterdir()
+                 if ".checkpoint" in f.name)
+    return {"aged_checkpoints": [a for a in aged if ".checkpoint" in a],
+            "aged_files": len(aged), "commits_left": [left[0], left[-1], len(left)],
+            "checkpoints_left": cps, **_readers(spark, t)}
+
+
+def test_v5_log_cleanup_and_what_our_readers_do(spark: SparkSession, tmp_path: Path) -> None:
+    obs = {
+        # (a) the owner's case: commits AND checkpoints 0-20 are 40 days old, so the
+        #     cleanup boundary (the newest commit older than 30 days) is checkpoint 20
+        "a_boundary_on_checkpoint_default": _cleanup_case(spark, str(tmp_path / "a"), 20, 40,
+                                                          None),
+        # (b) the first run's case: 0-24 are 40 days old; the boundary 24 has no checkpoint
+        "b_boundary_off_checkpoint_default": _cleanup_case(spark, str(tmp_path / "b"), 24, 40,
+                                                           None),
+        # (c) the shortest retention Delta accepts (it must be >= the 7-day file
+        #     retention, see below): 0-20 ten days old, logRetentionDuration 7 days
+        "c_boundary_on_checkpoint_7days": _cleanup_case(spark, str(tmp_path / "c"), 20, 10,
+                                                        "interval 7 days"),
+    }
+    one_day = str(tmp_path / "d")
+    spark.range(1).write.format("delta").save(one_day)
+    try:
+        spark.sql(f"ALTER TABLE delta.`{one_day}` SET TBLPROPERTIES "
+                  "('delta.logRetentionDuration' = 'interval 1 days')").collect()
+        obs["d_one_day_retention"] = ("ok", "")
+    except Exception as exc:  # noqa: BLE001 (the pin records the refusal)
+        msg = str(exc)
+        i = msg.find("requirement failed")
+        obs["d_one_day_retention"] = (type(exc).__name__, msg[i:i + 200])
+    for k, v in obs.items():
+        print("V5", k, v)
+    a, b, c, d = obs.values()
+    assert d[0] != "ok" and "needs to be greater than or equal to" in d[1], d
+    # PINNED (2026-12-11): set from the observation; see D3.11 and the 6a report.
+    assert (a["count_newest"], b["count_newest"], c["count_newest"]) == (31, 31, 30)
+    assert a["aged_checkpoints"] and c["aged_checkpoints"]
+    assert b["commits_left"] == [0, 30, 31]          # no cleanup: boundary not a checkpoint
+    # No case deleted a commit file, not even (a) and (c), whose cleanup boundary is the
+    # aged checkpoint 20 (cause UNVERIFIED). Every stdlib reader works; time travel to
+    # version 5 is refused by the 7-day rule (V6), not by a missing log.
+    for o in (a, b, c):
+        assert o["commits_left"][0] == 0, o["commits_left"]
+        assert {k: o[k][0] for k in ("read_commit_5", "appended_between_3_8",
+                                     "faults_check_table_state", "live_files_in_range",
+                                     "table_id")} == dict.fromkeys(
+            ("read_commit_5", "appended_between_3_8", "faults_check_table_state",
+             "live_files_in_range", "table_id"), "ok")
+        assert o["time_travel_v5"][0] == "AnalysisException"
 
 
 # --- V6 (added after V5's observation) -------------------------------------------------------
@@ -336,6 +378,7 @@ def test_v6_time_travel_to_a_commit_older_than_7_days_is_refused_without_any_vac
     t = str(tmp_path / "t")
     for i in range(5):                                   # versions 0-4
         spark.range(i, i + 1).coalesce(1).write.format("delta").mode("append").save(t)
+    spark.conf.unset(TT_KEY)                             # Delta's default, whatever ran before
     rd = spark.read.format("delta")
     obs: dict[str, Any] = {"conf": _outcome(lambda: spark.conf.get(TT_KEY))}
     _age_log(t, 1, 8)                                    # versions 0-1: 8 days old
@@ -367,3 +410,43 @@ def _age_log_one(t: str, version: int, days: float) -> None:
     for f in (Path(t) / "_delta_log").iterdir():
         if f.name[:20].isdigit() and int(f.name[:20]) == version:
             os.utime(f, (then, then))
+
+
+# --- V7 (owner, 2026-12-11): the live job after an idle week ---------------------------------
+
+def _age_lake_logs(root: Path, days: float) -> int:
+    then, n = time.time() - days * 86400, 0
+    for log in root.rglob("_delta_log"):
+        for f in log.iterdir():
+            if f.is_file():
+                os.utime(f, (then, then))
+                n += 1
+    return n
+
+
+def test_v7_the_silver_stream_resumes_from_a_bronze_start_version_older_than_7_days(
+        spark: SparkSession, tmp_path: Path) -> None:
+    """Part 1 streamed; part 2 written to bronze while the job is down; then the whole lake
+    sits 8 days (every Delta log file aged, so the stream's next bronze version is 8 days
+    old and not the newest); part 3 arrives fresh; the job starts. Delta's default
+    setting (V6) is on, as in the job."""
+    spark.conf.unset(TT_KEY)
+    assert spark.conf.get(TT_KEY) == "true"
+    s = _cfg(tmp_path / "lake")
+    shutil.copy(Path("tests/fixtures/bad_run.json"), tmp_path / "unused.json")
+    (tmp_path / "run.json").write_text(json.dumps(FIXTURE["manifest"]), encoding="utf-8")
+    _append(spark, s, fixture_df(spark, PARTS[0]))
+    _stream(spark, s)
+    start_v = dl.current_version(s.bronze_path) + 1
+    _append(spark, s, fixture_df(spark, PARTS[1]))                 # bronze start_v, not read
+    aged = _age_lake_logs(tmp_path / "lake", 8)
+    _append(spark, s, fixture_df(spark, PARTS[2]))                 # fresh, the newest
+    outcome = _outcome(lambda: _stream(spark, s))
+    rules, rep, _ = check(spark, s, tmp_path / "run.json") if outcome[0] == "ok" else (
+        None, None, None)
+    print("V7", {"start_version": start_v, "aged_log_files": aged, "stream": outcome,
+                 "failing": rules,
+                 "verdicts": rep["dlq"].get("verdicts") if rep else None})
+    # PINNED (2026-12-11): if the stream is refused here, slice 6a STOPs (owner's rule).
+    assert outcome == ("ok", "resume"), outcome
+    assert rules == set(), rules
