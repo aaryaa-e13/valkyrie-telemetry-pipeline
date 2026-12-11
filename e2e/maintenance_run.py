@@ -39,6 +39,10 @@ Live lake (data/lake). Order; each refusal is exit 2 and writes nothing:
 A copy of the lake (`--lake data/backup/.../lake`): steps 1-4 and 7 are skipped (nothing
 live is touched); the job and the checks run against the copy.
 
+`--op backup --backup LABEL` (`make lake-backup`): steps 1-4 and 7 only, no Spark job: the
+dated copy taken under both leases with the same preconditions (copy #1 before the OPTIMIZE
+trial on a copy, plan 4.4).
+
 Prints one `MAINTENANCE {json}` line. Exit code: 0, 1 (a check or the job failed) or 2.
 
     .venv/bin/python -m e2e.maintenance_run --op vacuum-dry --backup pre-vacuum
@@ -69,7 +73,7 @@ from streaming.start_guard import committed_source_offset
 
 EXIT_OK, EXIT_FAILED, EXIT_REFUSED = 0, 1, 2
 JOB = "valkyrie-spark"
-OPS = ("optimize", "vacuum-dry", "vacuum")
+OPS = ("optimize", "vacuum-dry", "vacuum", "backup")
 RETAIN_HOURS = 168
 TABLES: dict[str, str] = {               # the same names as streaming.maintenance.TABLES
     "bronze": "bronze/game_events",
@@ -85,7 +89,7 @@ TABLES: dict[str, str] = {               # the same names as streaming.maintenan
 }
 CUT_TABLES = ("silver", "late", "dlq", "resolutions")     # the order of a cut tuple
 DEFAULT_TABLES = {"optimize": ("silver", "control"), "vacuum-dry": tuple(TABLES),
-                  "vacuum": ()}
+                  "vacuum": (), "backup": ()}
 
 
 @dataclass(frozen=True)
@@ -319,7 +323,14 @@ def check_optimize(paths: Paths, lake: Path, tables: Sequence[str],
         ops = fc.operations_after(p, v0)
         rows = delta_log.appended_between(p, v0, delta_log.current_version(p)).rows
         missing = fc.missing_referenced(p)
-        out[t] = {"commits": ops, "rows_appended": rows, "missing_files": len(missing)}
+        try:                                  # (d) the stdlib cut readers still work
+            st = fc.table_state(p)
+            readers = {"version": st.version, "rows": st.rows}
+        except (ValueError, OSError, delta_log.DeltaLogError) as exc:
+            readers = {"error": str(exc)}
+            problems.append(f"{t}: the stdlib readers fail after OPTIMIZE: {exc}")
+        out[t] = {"commits": ops, "rows_appended": rows, "missing_files": len(missing),
+                  "readers": readers}
         if data or rows or any(o != "OPTIMIZE" for _, o in ops):
             problems.append(f"{t}: OPTIMIZE commits changed data or other commits appeared: "
                             f"{ops}, data commits {data}, rows {rows}")
@@ -425,10 +436,20 @@ def run(op: str, tables: Sequence[str], ops: Ops, paths: Paths, *, lake: Path | 
                 release_leases(paths, rep.token, rep)
                 raise
             if backup_label:
-                rep.backup = backup(paths, backup_label)
+                try:
+                    rep.backup = backup(paths, backup_label)
+                except Refused:
+                    release_leases(paths, rep.token, rep)
+                    raise
     except Refused as exc:
         rep.refused = str(exc)
         rep.exit_code = EXIT_REFUSED
+        return rep
+    if op == "backup":
+        if rep.backup is None:
+            rep.refused, rep.exit_code = "--op backup needs --backup LABEL", EXIT_REFUSED
+        if live:
+            release_leases(paths, rep.token, rep)
         return rep
     before = {t: delta_log.current_version(paths.table(t, target)) for t in tables}
     listing = {t: set(fc._data_files(paths.table(t, target))) for t in tables}
@@ -500,7 +521,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--confirm", action="store_true", help="required for --op vacuum")
     a = p.parse_args(argv)
     tables = [t.strip() for t in a.tables.split(",") if t.strip()] or list(DEFAULT_TABLES[a.op])
-    if not tables or any(t not in TABLES for t in tables):
+    if a.op == "backup" and (a.lake is not None or not a.backup):
+        p.error("--op backup copies the live lake: it needs --backup LABEL and no --lake")
+    if (not tables and a.op != "backup") or any(t not in TABLES for t in tables):
         p.error(f"--tables: one or more of {', '.join(TABLES)}")
     if a.op == "vacuum" and not a.confirm:
         print("make vacuum deletes files: it needs CONFIRM=1 and APPROVED=<dry-run file>",

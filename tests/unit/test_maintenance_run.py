@@ -397,3 +397,28 @@ def test_job_lines() -> None:
     out = 'x\n{"msg": "maintenance table", "table": "a"}\n{"msg": "other"}\n[1]\n'
     assert mr.job_lines(out) == [{"msg": "maintenance table", "table": "a"}]
 
+
+
+def test_backup_op_copies_under_both_leases_and_runs_no_job(tmp_path: Path) -> None:
+    paths, w = lake(tmp_path), World()
+    rep = mr.run("backup", [], w.ops(), paths, backup_label="pre-optimize", token="mt-t")
+    assert rep.exit_code == 0 and w.calls == [] and rep.leases == "released"
+    assert rep.backup is not None and Path(rep.backup["path"]).name.endswith("-pre-optimize")
+    assert (Path(rep.backup["path"]) / "checkpoints" / "silver" / "offsets" / "5").exists()
+    rep = mr.run("backup", [], w.ops(), paths, token="mt-t")
+    assert rep.exit_code == 2 and not paths.writer_lease.exists()
+    rep = mr.run("backup", [], World(running=True).ops(), paths, backup_label="x",
+                 token="mt-t")
+    assert rep.exit_code == 2 and rep.backup is None
+
+
+def test_an_existing_backup_folder_refuses_and_releases_the_leases(tmp_path: Path) -> None:
+    paths = lake(tmp_path)
+    rep = mr.run("backup", [], World().ops(), paths, backup_label="b", token="mt-t")
+    (paths.data / "backup" / "again-b").mkdir()
+    import unittest.mock as um
+
+    with um.patch.object(mr, "backup", side_effect=mr.Refused("backup folder exists")):
+        rep = mr.run("backup", [], World().ops(), paths, backup_label="b", token="mt-t")
+    assert rep.exit_code == 2 and not paths.writer_lease.exists()
+    assert not paths.gold_lease.exists()

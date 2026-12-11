@@ -25,7 +25,7 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 .PHONY: help env up down ps logs topics describe-topic venv sim-dry sim-local sim-tiny sim \
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
 	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes e2e-images smoke-restart smoke-late smoke-bad smoke-faults faults-config-check replay replay-unlock smoke-replay \
-	gold gold-unlock smoke-gold optimize vacuum-dry vacuum \
+	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup \
 	delta-compat jars-lock
 
 help: ## List available targets
@@ -156,6 +156,10 @@ MAINT = $(PY) -m e2e.maintenance_run $(if $(TABLES),--tables $(TABLES),) \
 
 optimize: dirs spark-image ## OPTIMIZE silver + control (job stopped; [TABLES=..] [LAKE=copy] [BACKUP=label])
 	$(MAINT) --op optimize
+
+lake-backup: dirs ## Dated, sha256-checked copy of lake + checkpoints + status (job stopped; BACKUP=label)
+	@test -n "$(BACKUP)" || (echo "usage: make lake-backup BACKUP=label" && exit 2)
+	$(PY) -m e2e.maintenance_run --op backup --backup $(BACKUP)
 
 vacuum-dry: dirs spark-image ## VACUUM DRY RUN of every table vs an independent list; deletes nothing
 	$(MAINT) --op vacuum-dry
