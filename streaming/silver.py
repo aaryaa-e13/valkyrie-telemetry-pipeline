@@ -1076,7 +1076,8 @@ def process_batch(df: DataFrame, batch_id: int, cfg: SilverJobConfig,
         try:
             faults.hit("after_read", batch_id, n_late, n_ontime)   # test-only hooks (D2.6)
             dlq_res = write_dlq(spark, cfg, plan)
-            faults.hit("after_dlq", batch_id, n_late, n_ontime)
+            faults.hit("after_dlq", batch_id, n_late, n_ontime,
+                       dlq_rows=plan.counts.excluded_total + plan.split.rejected)
             d_open, d_open_ms = read_d_open(spark, cfg, plan)
             late = write_late(spark, cfg, plan, d_open)
             faults.hit("after_late", batch_id, n_late, n_ontime)
