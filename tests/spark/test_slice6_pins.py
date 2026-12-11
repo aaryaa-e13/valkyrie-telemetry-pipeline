@@ -194,9 +194,12 @@ def test_v2_r12_and_r13_when_old_cuts_are_gone(spark: SparkSession, lake: GoldJo
                  "r12_detail": r12[1] if r12[0] != "ok" else orp.r12_verdict(r12[1]),
                  "r13": r13[0] if r13[0] != "ok" else r13[1][0],
                  "r13_read_error": r13[1][1].get("read_error") if r13[0] == "ok" else r13[1]})
-    # PINNED (2026-12-11): R12 raises (finding 2); R13 catches the read (read_error) and
-    # says "not checkable".
-    assert r12[0] != "ok", r12
+    # PINNED (2026-12-11): R12 raised (finding 2); R13 catches the read (read_error) and
+    # says "not checkable". Since slice 6a step 6 (D3.11) R12 catches it too: rp-1's cut
+    # is listed as unreadable, R12 is "not checkable", and no part fails.
+    assert r12[0] == "ok", r12
+    assert [u["replay_id"] for u in r12[1]["unreadable_cuts"]] == ["rp-1"], r12[1]
+    assert orp.r12_verdict(r12[1])[0].startswith("not checkable"), orp.r12_verdict(r12[1])
     assert r13[0] == "ok" and r13[1][0].startswith("not checkable"), r13
     assert r13[1][1].get("read_error"), r13[1][1]
 
@@ -324,6 +327,10 @@ def _cleanup_case(spark: SparkSession, t: str, age_upto: int, age_days: float,
 
 
 def test_v5_log_cleanup_and_what_our_readers_do(spark: SparkSession, tmp_path: Path) -> None:
+    # Delta's default for the 7-day check (V6): V2 runs verify in this same session, and
+    # verify turns the check off (allow_recorded_cut_reads, D1 A).
+    spark.conf.unset(TT_KEY)
+    assert spark.conf.get(TT_KEY) == "true"
     obs = {
         # (a) the owner's case: commits AND checkpoints 0-20 are 40 days old, so the
         #     cleanup boundary (the newest commit older than 30 days) is checkpoint 20

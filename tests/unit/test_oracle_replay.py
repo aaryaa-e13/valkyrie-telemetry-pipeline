@@ -268,3 +268,33 @@ def test_the_state_candidate_is_the_newest_completed_replay() -> None:
     assert out["state_candidate"] is None                    # --replay-id proposes nothing
     w["audit"] = w["audit"][:1]                               # started only
     assert _r12(w)["state_candidate"] is None
+
+
+# --- slice 6 (D3.11): a replay whose cut does not read -------------------------------------
+
+def _dlq_rows(w: dict[str, Any]) -> dict[str, Any]:
+    """As verify passes them (lake-wide), since the unreadable replay has no inputs."""
+    return {e.dlq_key: orp.DlqRow(e.dlq_key, e.silver_query_id, e.silver_batch_id,
+                                  e.event_time_us, e.watermark_used_us)
+            for e in w["x"].selected}
+
+
+def test_an_unreadable_cut_is_not_checkable_and_never_the_state_candidate() -> None:
+    w = _world()
+    bad = [{"replay_id": "rp-1", "error": "FileNotFoundException: part-1.parquet"}]
+    out = orp.r12(w["audit"], w["res"], w["acc"], w["wm"], [], w["cuts"], _dlq_rows(w), None, bad)
+    v, notes = orp.r12_verdict(out)
+    assert v == "not checkable: cuts of replays ['rp-1'] do not read", (v, notes)
+    assert notes == ["R12b, g, h not checkable for replays ['rp-1']: their cuts do not read "
+                     "(FileNotFoundException: part-1.parquet)"]
+    assert out["state_candidate"] is None and out["unreadable_cuts"] == bad
+
+
+def test_a_failing_part_still_fails_next_to_an_unreadable_cut() -> None:
+    w = _world()
+    w["res"] = [*w["res"], {**w["res"][0]}]                    # R12f: two resolutions
+    bad = [{"replay_id": "rp-1", "error": "x"}]
+    out = orp.r12(w["audit"], w["res"], w["acc"], w["wm"], [], w["cuts"], _dlq_rows(w), None, bad)
+    v, notes = orp.r12_verdict(out)
+    assert v == "FAIL" and any(n.startswith("R12f") for n in notes)
+    assert any(n.startswith("R12b, g, h not checkable") for n in notes)

@@ -320,6 +320,9 @@ def run_replay(spark: SparkSession, cfg: SilverJobConfig, req: ReplayRequest, *,
     from pyspark.sql import functions as F
 
     from streaming.silver import read_cut
+    from streaming.spark_session import allow_recorded_cut_reads
+
+    allow_recorded_cut_reads(spark)          # a resumed replay reads its recorded cut (D2 B)
 
     hook = after_step or (lambda _step: None)
     try:

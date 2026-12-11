@@ -415,6 +415,9 @@ def run_gold(spark: SparkSession, cfg: GoldJobConfig, token: str | None, *,
     `token`: the gold lease must hold it (None skips the lease check: library calls in
     tests). `force`: a new run even when up to date (tests only: same cut twice gives
     identical rows). `after_step(name)`: tests raise from it to crash after a step."""
+    from streaming.spark_session import allow_recorded_cut_reads
+
+    allow_recorded_cut_reads(spark)          # resumes read the run's recorded cut (D2 B)
     hook = after_step or (lambda _step: None)
     if token is not None:
         held = lease.read(cfg.gold_lease_path)

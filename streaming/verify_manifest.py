@@ -149,6 +149,7 @@ from streaming import oracle_dlq as odl
 from streaming import oracle_gates as ogt
 from streaming import oracle_gold as ogd
 from streaming import oracle_replay as orp
+from streaming.spark_session import allow_recorded_cut_reads
 
 log = logging.getLogger("streaming.verify_manifest")
 
@@ -213,6 +214,7 @@ def count_at(spark: SparkSession, table_path: str, version: int) -> int:
 def verify(spark: SparkSession, manifest_path: Path, table_path: str,
            versions: list[int] | None = None) -> dict[str, Any]:
     """Compute the comparison report for one manifest (v1, v2 or v3)."""
+    allow_recorded_cut_reads(spark)          # reads recorded cuts (D3.11 D1 A / D2 B)
     manifest = load_manifest(manifest_path)
     # v4: a bad message whose id is not readable is found by offset (slice 2).
     by_offset = [b for b in (manifest.bad_data.bad_events or {}).values()
@@ -320,6 +322,7 @@ def verify_silver(spark: SparkSession, manifest_path: Path, silver_path: str, la
 
     from streaming.start_guard import committed_source_offset, read_checkpoint_state
 
+    allow_recorded_cut_reads(spark)          # reads recorded cuts (D3.11 D1 A / D2 B)
     dlq_path = dlq_path or str(Path(late_path).parent / "dead_letter")
     resolutions_path = resolutions_path or str(Path(control_path).parent / "dlq_resolutions")
     replays_path = replays_path or str(Path(control_path).parent / "replays")
@@ -999,12 +1002,19 @@ def _accepted(df: DataFrame, table: str, ids: set[str]) -> list[orp.Accepted]:
                          None if r.f is None else tuple(r.f)) for r in rows]
 
 
+def _first_line(exc: BaseException) -> str:
+    text = str(exc).strip()
+    return f"{type(exc).__name__}: {text.splitlines()[0][:300]}" if text else type(exc).__name__
+
+
 def replay_section(spark: SparkSession, silver: DataFrame, late: DataFrame,
                    control_path: str, dlq_path: str, resolutions_path: str,
                    replays_path: str, silver_path: str, late_path: str,
                    r12_scope: dict[str, Any] | None = None) -> dict[str, Any]:
     """R12's inputs (oracle_replay.r12). Read-only. R12a, c, d, e, f, i are lake-wide;
-    R12b, g, h read each replay's cuts by time travel, for the replays in scope only."""
+    R12b, g, h read each replay's cuts by time travel, for the replays in scope only.
+    A replay whose cut does not read (files or log gone) is listed in `unreadable_cuts`:
+    its R12b, g, h are not checkable, and verify's result is NOT CHECKABLE (D3.11)."""
     t0 = time.monotonic()
     has_res = _is_delta(spark, resolutions_path)
     res = ([r.asDict() for r in _at(spark, resolutions_path).select(*_RES_COLS).collect()]
@@ -1057,45 +1067,51 @@ def replay_section(spark: SparkSession, silver: DataFrame, late: DataFrame,
                 None if e.silver_batch_id is None else int(e.silver_batch_id), e.et, e.wm)
     t_heavy = time.monotonic()
     inputs: list[orp.ReplayInputs] = []
+    unreadable: list[dict[str, str]] = []      # R12b, g, h not checkable for these
     for rid in scope["in_scope"]:
-        st, co = complete[rid]["started"], complete[rid]["completed"]
-        sel = json.loads(st["selection"] or "{}")
-        target = int(st["target_rules_version"])
-        before = _d_open(spark, dlq_path, resolutions_path, int(st["dlq_version"]),
-                         int(st["resolutions_version"]))
-        after = _d_open(spark, dlq_path, resolutions_path, int(co["dlq_version"]),
-                        int(co["resolutions_version"]))
-        chosen = before.where(F.col("reason_code").isin(*sel.get("reasons", []))
-                              & (F.col("rules_version")
-                                 < F.lit(int(sel.get("rules_version_below", target)))))
-        entries, reason_of = [], {}
-        for e in chosen.select("dlq_key", "event_id", "reason_code", "raw_value",
-                               "kafka_topic", "kafka_partition", "kafka_offset",
-                               "silver_query_id", "silver_batch_id",
-                               F.unix_micros("event_time").alias("et"),
-                               F.unix_micros("watermark_used").alias("wm"),
-                               F.unix_micros("bronze_ingest_time").alias("ing")).collect():
-            vd = ogt.classify(e.raw_value, topic=e.kafka_topic,
-                              partition=int(e.kafka_partition), offset=int(e.kafka_offset),
-                              ingest_time=_utc(e.ing), rules_version=target)
-            entries.append(orp.Entry(
-                e.dlq_key, e.event_id, e.silver_query_id,
-                None if e.silver_batch_id is None else int(e.silver_batch_id), e.et, e.wm,
-                vd.keyed and not vd.rejected, tuple(vd.flags)))
-            reason_of[e.dlq_key] = e.reason_code
-        meta = {name: _commit_meta(path, int(st[f"{key}_version"]), int(co[f"{key}_version"]))
-                for name, path, key in (("silver", silver_path, "silver"),
-                                        ("late", late_path, "late"),
-                                        ("resolutions", resolutions_path, "resolutions"))}
-        inputs.append(orp.ReplayInputs(
-            rid, st, co, entries,
-            _at(spark, silver_path, int(st["silver_version"])).count(),
-            _at(spark, silver_path, int(co["silver_version"])).count(),
-            _at(spark, late_path, int(st["late_version"])).count(),
-            _at(spark, late_path, int(co["late_version"])).count(),
-            _by_reason(before), _by_reason(after), meta, reason_of))
+        try:
+            st, co = complete[rid]["started"], complete[rid]["completed"]
+            sel = json.loads(st["selection"] or "{}")
+            target = int(st["target_rules_version"])
+            before = _d_open(spark, dlq_path, resolutions_path, int(st["dlq_version"]),
+                             int(st["resolutions_version"]))
+            after = _d_open(spark, dlq_path, resolutions_path, int(co["dlq_version"]),
+                            int(co["resolutions_version"]))
+            chosen = before.where(F.col("reason_code").isin(*sel.get("reasons", []))
+                                  & (F.col("rules_version")
+                                     < F.lit(int(sel.get("rules_version_below", target)))))
+            entries, reason_of = [], {}
+            for e in chosen.select("dlq_key", "event_id", "reason_code", "raw_value",
+                                   "kafka_topic", "kafka_partition", "kafka_offset",
+                                   "silver_query_id", "silver_batch_id",
+                                   F.unix_micros("event_time").alias("et"),
+                                   F.unix_micros("watermark_used").alias("wm"),
+                                   F.unix_micros("bronze_ingest_time").alias("ing")).collect():
+                vd = ogt.classify(e.raw_value, topic=e.kafka_topic,
+                                  partition=int(e.kafka_partition), offset=int(e.kafka_offset),
+                                  ingest_time=_utc(e.ing), rules_version=target)
+                entries.append(orp.Entry(
+                    e.dlq_key, e.event_id, e.silver_query_id,
+                    None if e.silver_batch_id is None else int(e.silver_batch_id), e.et, e.wm,
+                    vd.keyed and not vd.rejected, tuple(vd.flags)))
+                reason_of[e.dlq_key] = e.reason_code
+            meta = {name: _commit_meta(path, int(st[f"{key}_version"]), int(co[f"{key}_version"]))
+                    for name, path, key in (("silver", silver_path, "silver"),
+                                            ("late", late_path, "late"),
+                                            ("resolutions", resolutions_path, "resolutions"))}
+            inputs.append(orp.ReplayInputs(
+                rid, st, co, entries,
+                _at(spark, silver_path, int(st["silver_version"])).count(),
+                _at(spark, silver_path, int(co["silver_version"])).count(),
+                _at(spark, late_path, int(st["late_version"])).count(),
+                _at(spark, late_path, int(co["late_version"])).count(),
+                _by_reason(before), _by_reason(after), meta, reason_of))
+        except Exception as exc:  # noqa: BLE001 (a cut that does not read: reported)
+            unreadable.append({"replay_id": rid, "error": _first_line(exc)})
+
     t_end = time.monotonic()
-    out = orp.r12(audit, res, accepted, control_wm, inputs, control_cuts, dlq_rows, scope)
+    out = orp.r12(audit, res, accepted, control_wm, inputs, control_cuts, dlq_rows, scope,
+                  unreadable)
     out["seconds"] = {"total": round(time.monotonic() - t0, 1),
                       "heavy_b_g_h": round(t_end - t_heavy, 1)}
     return out
@@ -1456,6 +1472,7 @@ def _plain(row: Any) -> dict[str, Any]:
 def gold_section(spark: SparkSession, silver_path: str, late_path: str, control_path: str,
                  replays_path: str | None, gold_path: str) -> dict[str, Any]:
     """R13 for the newest completed gold run (module docstring)."""
+    allow_recorded_cut_reads(spark)          # reads recorded cuts (D3.11 D1 A / D2 B)
     t0 = time.monotonic()                   # r13_seconds: reads + oracle recompute + checks
     gp = _gold_paths(gold_path)
     out: dict[str, Any] = {"gold_path": gold_path}
@@ -1595,13 +1612,14 @@ def main(argv: list[str] | None = None) -> int:
         report["silver"] = silver
         failed = failed or s_failed
         notes += [f"silver: {n}" for n in s_notes]
-    not_checkable = False
+    not_checkable = bool(silver and ((silver.get("dlq") or {}).get("r12") or {})
+                         .get("unreadable_cuts"))
     if gold is not None:
         g_verdict, g_notes = evaluate_gold(gold)
         gold["result"] = g_verdict
         report["gold"] = gold
         failed = failed or g_verdict == "FAIL"
-        not_checkable = g_verdict.startswith("not checkable")
+        not_checkable = not_checkable or g_verdict.startswith("not checkable")
         notes += [f"gold: {n}" for n in g_notes]
     result = "FAIL" if failed else ("NOT CHECKABLE" if not_checkable else "PASS")
     report["layer"] = args.layer

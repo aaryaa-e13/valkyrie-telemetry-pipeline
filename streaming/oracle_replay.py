@@ -200,14 +200,16 @@ class ReplayInputs:
 def r12(audit: Iterable[Mapping[str, Any]], resolutions: Sequence[Mapping[str, Any]],
         accepted: Sequence[Accepted], control_wm: Mapping[tuple[str, int], int | None],
         replays: Sequence[ReplayInputs], control_cuts: Sequence[tuple[str, tuple[int, ...]]],
-        dlq_rows: Mapping[str, DlqRow] | None = None, scope: Mapping[str, Any] | None = None
-        ) -> dict[str, Any]:
+        dlq_rows: Mapping[str, DlqRow] | None = None, scope: Mapping[str, Any] | None = None,
+        unreadable: Sequence[Mapping[str, str]] = ()) -> dict[str, Any]:
     """The R12 findings: {"checkable": True, "replays": n, part: {violations, examples}}.
 
     `replays`: the heavy inputs of the replays in scope (R12b, g, h run for these only).
     `dlq_rows`: dlq_key -> its DLQ row now, for every replay resolution (R12d, lake-wide);
     None builds it from the replays' selections (every replay in scope).
-    `scope`: scope_replays' result, reported; None means every replay ("all")."""
+    `scope`: scope_replays' result, reported; None means every replay ("all").
+    `unreadable`: replays in scope whose cuts did not read ({replay_id, error}); their
+    R12b, g, h are not checkable (slice 6, D3.11). They never become the state candidate."""
     parts = _parts()
     ids = audit_rows(audit, parts)
     if dlq_rows is None:
@@ -370,11 +372,12 @@ def r12(audit: Iterable[Mapping[str, Any]], resolutions: Sequence[Mapping[str, A
                         for rid, ph in ids.items() if "completed" in ph
                         and None not in cut_of(ph["completed"])))
     candidate = None
-    if scope.get("mode") in ("default", "all") and completed:
+    if scope.get("mode") in ("default", "all") and completed and not unreadable:
         cut, rid = completed[-1]
         candidate = {"replay_id": rid, "cut": dict(zip(CUT_KEYS, cut, strict=True))}
     return {"checkable": True, "replays": len(completed), "replay_ids": sorted(ids),
             "heavy_checked": sorted(x.replay_id for x in replays), "scope": scope,
+            "unreadable_cuts": [dict(u) for u in unreadable],
             "state_candidate": candidate,
             "resolutions_by_replay": len(replay_res),
             "resolved_ids_by_replay": {rid: sorted(r["event_id"] for r in replay_res
@@ -385,8 +388,20 @@ def r12(audit: Iterable[Mapping[str, Any]], resolutions: Sequence[Mapping[str, A
 
 
 def r12_verdict(r: Mapping[str, Any]) -> tuple[str, list[str]]:
+    """FAIL if any part has problems; else "not checkable" if a replay's cut did not
+    read; else PASS."""
     if not r.get("checkable"):
         return f"not checkable: {r.get('reason')}", [f"R12 not checkable: {r.get('reason')}"]
     notes = [f"{p}: {r[p]['violations']} problems: {r[p]['examples']}" for p in PARTS
              if int(r[p]["violations"]) > 0]
-    return ("FAIL" if notes else "PASS"), notes
+    bad = r.get("unreadable_cuts") or []
+    if bad:
+        ids = [b["replay_id"] for b in bad]
+        notes.append(f"R12b, g, h not checkable for replays {ids}: their cuts do not read "
+                     f"({bad[0]['error']})")
+    if any(not n.startswith("R12b, g, h not checkable") for n in notes):
+        return "FAIL", notes
+    if bad:
+        return f"not checkable: cuts of replays {[b['replay_id'] for b in bad]} do not read", \
+            notes
+    return "PASS", notes
