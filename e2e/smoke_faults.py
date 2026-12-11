@@ -342,7 +342,10 @@ def run_silver_point(point: str, args: argparse.Namespace, out: dict[str, Any]) 
 
     say("[1] run A (backfill, ends now), wait for bronze + silver")
     run_a = Run(mode="smoke", seed=seeds["A"], summary={})
-    a = send_and_wait(run_a, args, 90.0, False, key="A_")
+    # A and A' stay on the tiny config (the smoke mode moved to config.smoke.yaml in slice
+    # 6a): A' must repeat A's event ids, and the points were pinned with this timeline.
+    a_args = argparse.Namespace(**{**vars(args), "config": args.config or TINY})
+    a = send_and_wait(run_a, a_args, 90.0, False, key="A_")
     t_a_end = time.time()
     say("[2] graceful stop; send B (30 min ago), C (on time), A' (A again) while down")
     stop_gracefully()
@@ -355,7 +358,7 @@ def run_silver_point(point: str, args: argparse.Namespace, out: dict[str, Any]) 
         say(f"      waiting {wait_s:.0f} s so that C is on time by >= {C_MARGIN_S} s")
         time.sleep(wait_s)
     c = send(seeds["C"], [], "C", args.manifest_dir)
-    a2 = send(seeds["A"], [], "A'", args.manifest_dir)
+    a2 = send(seeds["A"], [], "A'", args.manifest_dir, a_args.config)
     sends = [("A", a), ("B", b), ("C", c), ("A2", a2)]
     e: Manifest | None = None
     want_dlq: dict[fc.DlqKey, str] = {}

@@ -56,7 +56,8 @@ KAFKA_CONTAINER = "valkyrie-kafka"
 LOG_TAIL = 40
 
 MODES: dict[str, dict[str, Any]] = {
-    "smoke": {"config": "simulator/config.tiny.yaml", "timeout": 90.0, "matches": None},
+    # The plain smoke (and smoke-dupes): a timeline shorter than W by construction (D3.11).
+    "smoke": {"config": "simulator/config.smoke.yaml", "timeout": 90.0, "matches": None},
     "demo": {"config": "simulator/config.yaml", "timeout": 180.0, "matches": 20},
     # Used by e2e.smoke_restart; the timeout includes JVM start-up after the restart.
     "restart": {"config": "simulator/config.tiny.yaml", "timeout": 120.0, "matches": None},

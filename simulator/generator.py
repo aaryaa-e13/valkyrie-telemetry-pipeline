@@ -159,3 +159,20 @@ def generate_events(cfg: SimulatorConfig, start_time: datetime) -> list[GameEven
     events = [e for match in generate_matches(cfg, start_time) for e in match]
     events.sort(key=lambda e: (e.event_time, e.match_id, e.match_seq))
     return events
+
+
+def max_timeline_span_ms(cfg: SimulatorConfig) -> int:
+    """Upper bound on one run's span (newest minus oldest event_time, ms) at time_scale 1.
+
+    Every match starts at or after `start_time` (its jitter is >= 0), so the oldest event is
+    at or after it. Match i starts at most `i * match_interval_s` plus the largest jitter
+    after it, and its last event (the match end) is at most 2 * players_per_team picks of
+    the largest pick gap plus `match_duration_s_max` after its start.
+
+    The plain smoke keeps this below the watermark W (config.smoke.yaml, D3.11): then the
+    run's own rows can never route one of its own events as late, however the run is split
+    into silver batches.
+    """
+    n_players = 2 * cfg.players_per_team
+    return ((cfg.num_matches - 1) * cfg.match_interval_s * 1000 + FIRST_MATCH_JITTER_MS[1]
+            + n_players * PICK_GAP_MS[1] + cfg.match_duration_s_max * 1000)
