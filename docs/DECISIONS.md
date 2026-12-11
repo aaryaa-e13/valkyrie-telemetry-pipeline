@@ -2348,3 +2348,69 @@ late v55 and resolutions v3), with no VACUUM ever run. Decisions (project owner)
   4.4.1 writes no "files scanned" metric for an insert-only MERGE (VERIFIED on a live
   commit), so `files_read` is the Spark UI scan metric the smoke already measures
   (`silver_evidence.merge_scan`).
+
+**The after-sequence STOP and its decisions (2026-12-11; `docs/plans/phase3-slice6a-stop-r4.md`).**
+After smoke 4 of the after sequence failed R4 and R5: 3 events labelled on time were in
+`silver_late`. Every other rule passed, and nothing was lost or doubled (WHAT_BROKE).
+Decisions (project owner):
+- **The rule: in backfill, the band labels hold only if the run's span is below W.** A
+  backfill timeline ends at "now", and every event is labelled on time. When Kafka splits
+  the run into two silver batches, the first batch lifts the watermark to its newest event
+  minus W. An event of the run older than that is then routed late, as R6a says it must,
+  although its label says on time. That cannot happen if the run's span (newest minus
+  oldest event_time) is below W.
+- **S1 A:** the plain smoke's span is below W by construction. `simulator/config.smoke.yaml`
+  has 2 matches of 20-30 s, 5 s apart, so a run spans at most 5 + 5 + 2 × 4 + 30 = 48 s
+  against W = 60 s (`simulator.generator.max_timeline_span_ms`).
+  - `tests/unit/test_smoke_span.py` pins the bound, checks it on 300 generated runs per
+    config, and pins why the tiny config could not stay: its bound is 138 s, and every
+    tiny run spans at least 62 s.
+  - smoke-dupes follows, because it sends the smoke mode twice.
+  - smoke-faults keeps its runs A and A' on the tiny config explicitly: A' must repeat A's
+    event ids, and the points were pinned with that timeline.
+- **Where R4/R5 are judged** (code reading, plus every R4 verdict saved in a SUMMARY under
+  `docs/plans` and `data/e2e`, counted once per run):
+
+  | Mode | Config, pace | R4/R5 | Why an on-time label holds |
+  |---|---|---|---|
+  | `make smoke` | `config.smoke.yaml`, backfill | judged when isolated (42 saved runs PASS; 1 FAIL before S1) | span ≤ 48 s < W |
+  | `make smoke-dupes` | `config.smoke.yaml` (both sends), backfill | judged (1 PASS) | span ≤ 48 s < W |
+  | `make smoke-late` | `config.late.yaml`, realtime × 10 | judged (7 saved runs, all PASS) | realtime-paced (below) |
+  | `make smoke-restart` | tiny (62-138 s), backfill | judged when isolated (not saved before S2) | **neither:** one silver batch (below) |
+  | smoke-faults `inside_bronze` (runs D) | tiny, backfill | judged when isolated | **neither:** one silver batch (below) |
+  | smoke-faults silver points, runs A, B, C, A' | tiny | never judged: not isolated by construction (9 saved point results: A, B and C all "not checkable") | - |
+  | smoke-faults E (`after_dlq`), replay points R | `tiny-dlq`, `tiny-sea` (bad data 100 %) | never judged: bad-data run | - |
+  | `make smoke-bad`, `smoke-replay`, `smoke-gold` | `config.bad.yaml` (bad data 20 %) | never judged: bad-data run (8 saved runs: 3 + 3 + 2) | - |
+  | smoke-faults gold points | no sends | - | - |
+  | `make demo` | `config.yaml`, 20 matches, backfill, sent with the job running | judged when isolated (for example on a fresh lake) | **neither: span up to about 50 min. Open.** |
+
+  - **Realtime-paced:** an on-time event is sent at its event_time (a slight one at most
+    0.5 W later). Every row of an earlier batch reached Kafka before it, and the job counts
+    a row at most at its Kafka time. So the watermark stays at least W behind an on-time
+    event and at least 0.5 W behind a slight one, less a few milliseconds of producer
+    delay.
+  - **One silver batch:** smoke-restart and smoke-faults' `inside_bronze` send the whole run
+    while the job is down. It then reaches bronze in one batch (at most 50,000 offsets per
+    trigger) and silver in one batch (at most 1,000 files per trigger). A batch's watermark
+    comes only from earlier batches, so the run's own rows cannot route its own events.
+    This is a third reason, not one of the two above.
+  - Why A, B and C are never isolated: B's timeline is 30 min old and C and A' come after
+    it. C is sent at least 80 s after A ends. A' is sent after C, and every tiny run spans
+    more than W.
+  - **Open (6a report):** `make demo` can fail R4/R5 the same way smoke 4 did, and the two
+    "one silver batch" modes rest on that third reason. Nothing changes for them in 6a
+    without a decision.
+- **S2:** a failing verify keeps every rule's verdict in the SUMMARY. `orchestrator.verify()`
+  fills the SUMMARY before it raises. smoke-restart's evidence, smoke-replay's "same id
+  again" verify and smoke-faults' `inside_bronze` attempts now save `rule_verdicts` too.
+- **S3: OPTIMIZE is "not adopted"**, by the keep rule fixed before measuring (Q2 A).
+  - A keep needs `after` < 5,564 ms (before 14,714 ms minus spread 9,150 ms) and a complete
+    after sequence that passes. The after sequence did not pass, and no after smoke was
+    under 15,468 ms.
+  - It is not re-run: the changed smoke config would also break before/after
+    comparability.
+  - The evidence it leaves (after smokes 1-3, report only): `files_read` (the MERGE scan)
+    32-38 → 3-5; merge 2,972-2,996 ms against 3,358-3,784 ms for smokes 2-3; addBatch
+    19,087 and 16,290 ms against 16,706 and 16,040 ms.
+  - The OPTIMIZE stays in place: its content is proven identical. README does not
+    recommend OPTIMIZE, and no routine OPTIMIZE is scheduled.

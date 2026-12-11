@@ -791,3 +791,36 @@ None of this touches the pipeline.
 - On a copy of the lake, the container path was computed before the "must be under
   data/" check, so a wrong `LAKE=` crashed instead of being refused. The check now
   comes first.
+
+### A plain smoke failed R4/R5 with nothing lost: its own rows made its own events late (Phase 3 slice 6a, after smoke 4)
+- **Symptom:** verify FAIL on R4 and R5. 3 events labelled on time were in `silver_late`,
+  not in silver. Every other rule passed, and nothing was lost or doubled (on time:
+  expected 12, silver 9, late 3). It was 1 of 41 measured plain smokes.
+- **Cause:** the run's 2 matches went to 2 Kafka partitions, and bronze took them in 2
+  batches about 6 s apart, so silver did too. Silver batch 285, match B alone, lifted the
+  watermark to its newest event minus 60 s. Match A's first 3 events were older than
+  that. A backfill timeline ends at "now", and the tiny config's matches last 60-120 s, so
+  one run spans up to 138 s: more than W. The job routed exactly as R6a says. What was
+  wrong was the manifest's labels for that split: **in backfill, the band labels hold only
+  if the run's span is below W.**
+- **Fix (S1 A, D3.11):** the plain smoke sends `config.smoke.yaml` (matches of 20-30 s, a
+  span of at most 48 s). Tests pin the bound and check it on 300 generated runs per config.
+- **Still open:** `make demo` (a backfill timeline of up to about 50 min) has the same
+  exposure whenever it is isolated (D3.11's list).
+
+### The smoke SUMMARY lost every rule's verdict exactly when verify failed (Phase 3 slice 6a, my code)
+- **Symptom:** after smoke 4's SUMMARY had no `rules`. Its verdicts had to come from a
+  re-run of verify.
+- **Cause:** `orchestrate()` called `verify()`, which raises on a FAIL, before
+  `summarize_verify`. Three other verifies (smoke-restart, smoke-replay's "same id again",
+  smoke-faults' `inside_bronze`) saved no per-rule verdicts at all.
+- **Fix (S2):** `verify()` fills the SUMMARY before it raises, and the three others save
+  `rule_verdicts`. A test: a failing report still yields every rule.
+
+### A pin test passed or failed depending on the test before it (Phase 3 slice 6a, my test)
+- **Symptom:** pin V5 (log cleanup) failed after step 6: its time travel to version 5 was
+  no longer refused.
+- **Cause:** all tests of one file share one Spark session. V2 now runs verify, and verify
+  turns Delta's 7-day check off in its session (D1 A). V5 ran after V2.
+- **Fix:** V5 first resets the check to Delta's default and asserts it is on, as V6 and V7
+  already did.
