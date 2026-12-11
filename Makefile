@@ -25,7 +25,7 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 .PHONY: help env up down ps logs topics describe-topic venv sim-dry sim-local sim-tiny sim \
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
 	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes e2e-images smoke-restart smoke-late smoke-bad smoke-faults faults-config-check replay replay-unlock smoke-replay \
-	gold gold-unlock smoke-gold \
+	gold gold-unlock smoke-gold optimize vacuum-dry vacuum \
 	delta-compat jars-lock
 
 help: ## List available targets
@@ -145,6 +145,25 @@ gold: dirs spark-image ## Recompute gold at the newest cut (no-op when up to dat
 
 gold-unlock: ## Operator action: delete a stale gold lease (CONFIRM=1; never without the owner's OK)
 	$(PY) -m e2e.gold_run --unlock $(if $(CONFIRM),--confirm,)
+
+# Maintenance (Phase 3 slice 6a, D3.11): OPTIMIZE and VACUUM in spark-batch. On the live lake
+# the wrapper needs the job stopped and caught up, holds BOTH leases (writer + gold) and checks
+# the result; LAKE=data/backup/.../lake runs on a copy instead. VACUUM never goes below 168
+# hours, starts with a dry run compared with an independent list, and the real run needs
+# CONFIRM=1 and the approved dry-run file. BACKUP=label takes a dated copy first.
+MAINT = $(PY) -m e2e.maintenance_run $(if $(TABLES),--tables $(TABLES),) \
+	$(if $(LAKE),--lake $(LAKE),) $(if $(BACKUP),--backup $(BACKUP),)
+
+optimize: dirs spark-image ## OPTIMIZE silver + control (job stopped; [TABLES=..] [LAKE=copy] [BACKUP=label])
+	$(MAINT) --op optimize
+
+vacuum-dry: dirs spark-image ## VACUUM DRY RUN of every table vs an independent list; deletes nothing
+	$(MAINT) --op vacuum-dry
+
+vacuum: dirs spark-image ## VACUUM RETAIN 168 HOURS (CONFIRM=1 APPROVED=data/status/vacuum-dry-*.json TABLES=..)
+	@test -n "$(CONFIRM)" -a -n "$(APPROVED)" -a -n "$(TABLES)" || \
+		(echo "usage: make vacuum CONFIRM=1 APPROVED=data/status/vacuum-dry-X.json TABLES=a,b" && exit 2)
+	$(MAINT) --op vacuum --confirm --approved $(APPROVED)
 
 # One pytest process (one JVM) per Spark test file: a single JVM keeps every Delta table
 # path it opened (DeltaLog + plans, ~5 MB each) and ran out of its 2 GB heap after ~120

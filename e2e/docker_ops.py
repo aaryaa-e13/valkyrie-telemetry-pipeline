@@ -160,3 +160,14 @@ def service_running(service: str, project: str = "valkyrie") -> bool:
     if res.returncode != 0:
         raise CommandError(f"docker ps failed: {res.stderr.strip()}")
     return bool(res.stdout.split())
+
+
+def run_maintenance_job(op: str, tables: Sequence[str], lake: str, token: str,
+                        retain_hours: int) -> Result:
+    """Run streaming.maintenance in the read-write spark-batch container (slice 6a)."""
+    cmd = [*COMPOSE, "--profile", "batch", "run", "--rm", "-T", "spark-batch",
+           "python", "-m", "streaming.maintenance", "--op", op, "--lake", lake,
+           "--token", token, "--retain-hours", str(retain_hours)]
+    if tables:
+        cmd += ["--tables", ",".join(tables)]
+    return run(cmd, timeout=3600)

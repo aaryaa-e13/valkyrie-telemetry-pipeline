@@ -72,3 +72,94 @@ def test_without_coalesce_the_same_append_leaves_one_orphan(spark: SparkSession,
     _two_partitions(silver.control_row_df)(spark, row).write.format("delta").save(t)
     orphans = _data_files(t) - _referenced(t)
     assert len(orphans) == 1
+
+
+# --- the job's table operations (plan sections 4-5) ------------------------------------------
+
+def _small_table(spark: SparkSession, t: str, appends: int = 4) -> None:
+    for i in range(appends):
+        (spark.createDataFrame([(f"e{i}-{j}", i, {"k": j}) for j in range(3)],
+                               "event_id string, n int, m map<string,int>")
+         .repartition(1).write.format("delta").mode("append").save(t))
+
+
+def test_optimize_keeps_every_row_and_every_old_version_reads(spark: SparkSession,
+                                                               tmp_path: Path) -> None:
+    from streaming import maintenance as m
+
+    t = str(tmp_path / "t")
+    _small_table(spark, t)
+    rec = m.run_table(spark, "optimize", "silver", t, 168)
+    assert m.table_failed("optimize", rec) is None, rec
+    assert (rec["files_removed"], rec["files_added"], rec["rows"]) == (4, 1, 12)
+    assert (rec["missing_after"], rec["extra_after"]) == (0, 0)
+    chk = m.run_table(spark, "check-versions", "silver", t, 168)
+    assert (chk["versions_checked"], chk["mismatch_count"]) == (5, 0), chk["mismatches"][:2]
+
+
+def test_vacuum_dry_run_equals_the_independent_list(
+        spark: SparkSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+    import shutil
+    import time
+
+    from e2e import faults_check as fc
+    from streaming import maintenance as m
+
+    t = str(tmp_path / "t")
+    _small_table(spark, t, 2)
+    old = Path(t) / "part-orphan-old.snappy.parquet"
+    young = Path(t) / "part-orphan-young.snappy.parquet"
+    scratch = tmp_path / "empty"              # an empty file, as Spark's empty partitions
+    spark.createDataFrame([], "x int").coalesce(1).write.parquet(str(scratch))
+    empty = next(scratch.glob("part-*.parquet"))
+    for f in (old, young):
+        shutil.copy(empty, f)
+    week = time.time() - 8 * 86400
+    os.utime(old, (week, week))
+    monkeypatch.setattr(fc, "_parquet_rows", lambda f: spark.read.parquet(str(f)).count())
+    rec = m.run_table(spark, "vacuum-dry", "control", t, 168)
+    assert rec["files"] == [old.name], rec
+    assert rec["version_after"] == rec["version_before"]                  # wrote nothing
+    ind = fc.vacuum_candidates(Path(t), time.time(), 168)
+    assert (ind["young_orphans"], [e["rows"] for e in ind["files"]]) == (1, [0])
+    assert fc.compare_vacuum_lists(rec["files"], ind) == []
+    assert old.exists() and young.exists()
+
+
+def test_check_versions_reads_files_and_reports_a_deleted_one(spark: SparkSession,
+                                                              tmp_path: Path) -> None:
+    from streaming import maintenance as m
+
+    t = str(tmp_path / "t")
+    _small_table(spark, t, 3)
+    first = sorted(_referenced(t))[0]
+    (Path(t) / first).unlink()            # a file every version lists: none may read
+    chk = m.run_table(spark, "check-versions", "control", t, 168)
+    assert chk["mismatch_count"] == 3, chk
+    assert all(isinstance(b["spark"], str) for b in chk["mismatches"]), chk
+    assert m.table_failed("check-versions", chk)
+
+
+def test_recorded_cut_reads_refuse_a_session_that_skips_missing_files(
+        spark: SparkSession) -> None:
+    from streaming.spark_session import (
+        IGNORE_MISSING_FILES,
+        TIME_TRAVEL_RETENTION_CHECK,
+        UnsafeSessionError,
+        allow_recorded_cut_reads,
+    )
+
+    before = spark.conf.get(TIME_TRAVEL_RETENTION_CHECK, None)
+    spark.conf.set(IGNORE_MISSING_FILES, "true")
+    try:
+        with pytest.raises(UnsafeSessionError, match="must be false"):
+            allow_recorded_cut_reads(spark)
+    finally:
+        spark.conf.unset(IGNORE_MISSING_FILES)
+    allow_recorded_cut_reads(spark)
+    assert spark.conf.get(TIME_TRAVEL_RETENTION_CHECK) == "false"
+    if before is None:
+        spark.conf.unset(TIME_TRAVEL_RETENTION_CHECK)
+    else:
+        spark.conf.set(TIME_TRAVEL_RETENTION_CHECK, before)

@@ -547,3 +547,147 @@ def gold_while_down_problems(fields: Mapping[str, Any] | None, exit_code: int | 
     if absent & match_ids:
         p.append(f"gold holds matches of the killed batch: {sorted(absent & match_ids)[:5]}")
     return p
+
+
+# --- slice 6a: the independent VACUUM list, maintenance checks (D3.11) -----------------------
+
+CUT_COLUMNS = ("silver_version", "late_version", "dlq_version", "resolutions_version")
+
+
+def _data_files(path: Path) -> dict[str, Path]:
+    """Non-hidden data files of a table (relative path -> file); not the log."""
+    out = {}
+    for f in path.rglob("*.parquet"):
+        rel = f.relative_to(path)
+        if "_delta_log" in rel.parts or any(p.startswith((".", "_")) for p in rel.parts):
+            continue
+        out[str(rel)] = f
+    return out
+
+
+def vacuum_candidates(path: Path, now: float, retain_hours: int) -> dict[str, Any]:
+    """What VACUUM RETAIN `retain_hours` HOURS should delete at time `now`, from the
+    Delta log and the directory (independent of Spark):
+
+    * orphans: data files no commit ever listed (`add`), last modified before the cutoff;
+    * removed: files a `remove` action removed before the cutoff (its deletionTimestamp)
+      that the newest version does not list and that are still on disk.
+
+    Each entry: {path, kind, bytes, mtime, rows (orphans: parquet footer)}. Also counts the
+    younger orphans and removed files (not yet eligible). Raises ValueError if commit 0 is
+    gone (every add must be known)."""
+    commits = read_commits(path)
+    if not commits or commits[0][0] != 0:
+        raise ValueError(f"{path}: JSON commit 0 is missing; cannot list every add")
+    added = {unquote(a["add"]["path"]) for _, acts in commits for a in acts if "add" in a}
+    live = {unquote(a["path"]) for a in live_adds(commits)}
+    removed_at: dict[str, int] = {}
+    for _, acts in commits:
+        for a in acts:
+            if "remove" in a:
+                removed_at[unquote(a["remove"]["path"])] = int(
+                    a["remove"].get("deletionTimestamp") or 0)
+    cutoff = now - retain_hours * 3600
+    files = _data_files(path)
+    out: list[dict[str, Any]] = []
+    young_orphans = young_removed = 0
+    for rel, f in sorted(files.items()):
+        st = f.stat()
+        if rel not in added:
+            if st.st_mtime < cutoff:
+                out.append({"path": rel, "kind": "orphan", "bytes": st.st_size,
+                            "mtime": st.st_mtime, "rows": _parquet_rows(f)})
+            else:
+                young_orphans += 1
+        elif rel in removed_at and rel not in live:
+            if removed_at[rel] / 1000 < cutoff:
+                out.append({"path": rel, "kind": "removed", "bytes": st.st_size,
+                            "mtime": st.st_mtime, "rows": None,
+                            "removed_at": removed_at[rel] / 1000})
+            else:
+                young_removed += 1
+    return {"files": out, "young_orphans": young_orphans, "young_removed": young_removed,
+            "live_files": len(live)}
+
+
+def compare_vacuum_lists(dry: Iterable[str], independent: Mapping[str, Any],
+                         live_paths: Iterable[str] = ()) -> list[str]:
+    """Problems between Delta's dry-run list and the independent one (empty = they agree):
+    any difference, an orphan with rows, a listed file in the newest version."""
+    d = set(dry)
+    ind = {e["path"]: e for e in independent["files"]}
+    problems = [f"dry run only: {p}" for p in sorted(d - set(ind))]
+    problems += [f"independent list only: {p}" for p in sorted(set(ind) - d)]
+    problems += [f"orphan with {e['rows']} rows: {p}" for p, e in sorted(ind.items())
+                 if e["kind"] == "orphan" and e["rows"]]
+    problems += [f"listed file is in the newest version: {p}"
+                 for p in sorted(d & set(live_paths))]
+    return problems
+
+
+def missing_referenced(path: Path) -> list[str]:
+    """Files some `add` of some version lists that are not on disk. On an append-only
+    table that VACUUM touched only for orphans this must be empty: every version reads."""
+    commits = read_commits(path)
+    added = {unquote(a["add"]["path"]) for _, acts in commits for a in acts if "add" in a}
+    return sorted(p for p in added if not (path / p).exists())
+
+
+def data_change_commits(path: Path, after: int) -> list[int]:
+    """Versions > `after` that change data (an add or remove with dataChange true)."""
+    out = []
+    for v, acts in read_commits(path):
+        if v <= after:
+            continue
+        for a in acts:
+            act = a.get("add") or a.get("remove")
+            if act is not None and act.get("dataChange", True):
+                out.append(v)
+                break
+    return out
+
+
+def operations_after(path: Path, after: int) -> list[tuple[int, str | None]]:
+    """(version, commitInfo.operation) of every commit after `after`."""
+    return [(v, next((a["commitInfo"].get("operation") for a in acts if "commitInfo" in a),
+                     None)) for v, acts in read_commits(path) if v > after]
+
+
+def last_operation(path: Path, operation: str) -> int | None:
+    """The newest version whose commitInfo.operation is `operation`, or None."""
+    found = None
+    for v, acts in read_commits(path):
+        if any(a.get("commitInfo", {}).get("operation") == operation for a in acts):
+            found = v
+    return found
+
+
+def cut_rows(path: Path, key_cols: Iterable[str]) -> list[dict[str, Any]]:
+    """Rows of an audit table (control, replays, gold runs) with their four cut columns."""
+    if not (path / "_delta_log").is_dir():
+        return []
+    return live_rows(path, [*key_cols, *CUT_COLUMNS])
+
+
+def cut_tuple(row: Mapping[str, Any]) -> tuple[int, int, int, int] | None:
+    if any(row.get(c) is None for c in CUT_COLUMNS):
+        return None
+    return tuple(int(row[c]) for c in CUT_COLUMNS)  # type: ignore[return-value]
+
+
+def incomplete(rows: Iterable[Mapping[str, Any]], id_col: str) -> list[Any]:
+    """Ids with a `started` row and no `completed` row."""
+    phases: dict[Any, set[str]] = {}
+    for r in rows:
+        phases.setdefault(r[id_col], set()).add(str(r["phase"]))
+    return sorted(i for i, ph in phases.items() if "started" in ph and "completed" not in ph)
+
+
+def newest_completed_cut(rows: Iterable[Mapping[str, Any]], id_col: str
+                         ) -> tuple[Any, tuple[int, int, int, int]] | None:
+    done = [(cut_tuple(r), r[id_col]) for r in rows if r["phase"] == "completed"]
+    done = [(c, i) for c, i in done if c is not None]
+    if not done:
+        return None
+    c, i = max(done, key=lambda x: x[0])
+    return i, c
