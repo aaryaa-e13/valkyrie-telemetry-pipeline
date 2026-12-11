@@ -330,6 +330,29 @@ def test_a_crash_after_each_step_then_a_rerun_equals_a_crash_free_run(
     assert _state(spark, crash) == _state(spark, clean)
 
 
+def test_every_step_hook_runs_when_no_row_goes_to_late(spark: SparkSession,
+                                                       tmp_path: Path) -> None:
+    """Slice 5 pin: after_step('late') runs even when the late class is empty (no MERGE,
+    no commit), so the replay_after_data kill point fires on data like tiny-sea's, where
+    every SEA row is on time and goes to silver."""
+    cfg = _cfg(tmp_path / "lake")
+    _append(spark, cfg, kafka_df(spark, [
+        _msg(0, ev("g-1", when=T1 + timedelta(minutes=10)), T1 + timedelta(minutes=10))]))
+    _run_stream(spark, cfg)                    # batch 0: the snapshot, wm NULL
+    new = T1 + timedelta(minutes=30)
+    _append(spark, cfg, kafka_df(spark, [
+        _msg(1, ev("s-new", when=new, region="SEA"), new),       # > wm -> silver on replay
+        _msg(2, ev("g-2", when=new), new)]))
+    _run_stream(spark, cfg)                    # batch 1: wm = m_0 - 60 s
+    late_v = dl.current_version(cfg.late_path)
+    steps: list[str] = []
+    out = _replay(spark, cfg, _req(), after_step=steps.append)
+    assert steps == list(rp.STEPS)
+    c = out["counts"]
+    assert (c["passed"], c["to_silver"], c["to_late"], c["late_inserted"]) == (1, 1, 0, 0)
+    assert dl.current_version(cfg.late_path) == late_v      # the empty class wrote nothing
+
+
 # --- the real bad-data run (slice 2 fixture) -----------------------------------------------
 
 def test_the_fixture_run_replay_resolves_exactly_its_new_region_match(
