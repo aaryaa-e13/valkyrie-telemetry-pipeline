@@ -78,13 +78,20 @@ def test_guard_exact_t_c_p() -> None:
     assert fc.guard_problems("after_late", 7, ok, {"mode": "refuse"}) != []
 
 
+P3_ZERO = {"keyless_rows": 0, "rejected_rows": 0, "rejected_dup_of_accepted": 0,
+           "dup_of_dlq": 0, "late_dup_of_dlq": 0, "reject_counts": {},
+           "dlq_keyless_inserted_this_attempt": 0, "dlq_keyless_already_present": 0,
+           "dlq_keyed_inserted_this_attempt": 0, "dlq_keyed_already_present": 0}
+
+
 @pytest.mark.parametrize(("point", "late_ins", "ins"), [
     ("after_read", 2, 1), ("after_late", 0, 1), ("after_silver", 0, 0), ("after_control", 2, 1)])
 def test_control_row_tells_which_attempt_wrote_it(point: str, late_ins: int, ins: int) -> None:
     row = {"late_rows": 2, "ontime_rows": 4, "in_initial_snapshot": False,
            "late_dup_of_silver": 0, "dup_of_late": 0, "late_inserted_this_attempt": late_ins,
-           "inserted_this_attempt": ins, "watermark_used": 5}
+           "inserted_this_attempt": ins, "watermark_used": 5, **P3_ZERO}
     assert fc.control_row_problems(point, row, 2, 1, 3, 5) == []
+    assert fc.control_row_problems(point, {**row, "rejected_rows": 1}, 2, 1, 3, 5) != []
     assert fc.control_row_problems(point, {**row, "inserted_this_attempt": 9}, 2, 1, 3, 5) != []
     assert fc.control_row_problems(point, row, 2, 1, 3, 6) != []           # wm formula
     assert fc.control_row_problems(point, None, 2, 1, 3, 5) != []
@@ -163,3 +170,183 @@ def test_live_rows_fills_columns_an_older_file_lacks(tmp_path: Path) -> None:
     got = sorted(fc.live_rows(t, ["event_id", "extra"]), key=lambda r: r["event_id"])
     assert got == [{"event_id": "a", "extra": None}, {"event_id": "b", "extra": None},
                    {"event_id": "c", "extra": None}, {"event_id": "d", "extra": 7}]
+
+
+
+# --- slice 5 ------------------------------------------------------------------------------
+
+STEP_MARKER = {"point": "replay_after_data", "process": "replay", "step": "late",
+               "id": "rf-1"}
+STEP_REACHED = _log("FAULT REACHED point=replay_after_data id=rf-1",
+                    point="replay_after_data", id="rf-1")
+
+
+def test_fired_for_a_step_point() -> None:
+    logs = [ACTIVE, STEP_REACHED]
+    assert fc.fired_problems("replay_after_data", STEP_MARKER, logs, 137, False) == []
+    assert fc.fired_problems("replay_after_data", {**STEP_MARKER, "id": None}, logs, 137,
+                             False) != []
+    assert fc.fired_problems("replay_after_data", {**STEP_MARKER, "process": "gold"}, logs,
+                             137, False) != []
+    other = _log("FAULT REACHED point=replay_after_data id=rf-2",
+                 point="replay_after_data", id="rf-2")
+    assert any("0 'FAULT REACHED" in x for x in
+               fc.fired_problems("replay_after_data", STEP_MARKER, [ACTIVE, other], 137,
+                                 False))
+    assert fc.fired_problems("replay_after_data", STEP_MARKER, logs, 137, True) != []
+
+
+def test_after_dlq_marker_needs_dlq_rows() -> None:
+    m = {"point": "after_dlq", "batch_id": 7, "late_rows": 2, "ontime_rows": 3}
+    r = _log("FAULT REACHED point=after_dlq batch=7", point="after_dlq", batch_id=7)
+    assert any("no DLQ rows" in x for x in fc.fired_problems("after_dlq", m, [ACTIVE, r], 137,
+                                                              False))
+    assert fc.fired_problems("after_dlq", {**m, "dlq_rows": 4}, [ACTIVE, r], 137, False) == []
+
+
+def _dlq(eid: str | None, kind: str, reason: str, batch: int = 7, off: int = 0
+         ) -> dict[str, object]:
+    return {"silver_query_id": "q", "silver_batch_id": batch, "event_id": eid,
+            "key_kind": kind, "kafka_partition": 1, "kafka_offset": off,
+            "reason_code": reason}
+
+
+def test_dlq_batch_problems() -> None:
+    rows = [_dlq("e1", "event_id", "unknown_event_type"),
+            _dlq(None, "offset", "not_json", off=40), _dlq("x", "event_id", "bad_enum", 6)]
+    want = {("id", "e1"): "unknown_event_type", ("off", (1, 40)): "not_json"}
+    assert fc.dlq_batch_problems(7, "q", rows, want) == []
+    assert fc.dlq_batch_problems(7, "q", rows, {**want, ("id", "e2"): "bad_enum"}) != []
+    assert fc.dlq_batch_problems(7, "q", rows, {**want, ("id", "e1"): "bad_enum"}) != []
+    assert fc.dlq_batch_problems(7, "q", rows[:1], want) != []
+    assert fc.dlq_batch_problems(8, "q", rows, {}) == []                  # other points
+
+
+@pytest.mark.parametrize(("point", "late_ins", "ins", "d_ins", "d_present"), [
+    ("after_read", 2, 1, (1, 2), (0, 0)), ("after_dlq", 2, 1, (0, 0), (1, 2)),
+    ("after_late", 0, 1, (0, 0), (1, 2)), ("after_silver", 0, 0, (0, 0), (1, 2)),
+    ("after_control", 2, 1, (1, 2), (0, 0))])
+def test_control_row_dlq_fields_tell_which_attempt_wrote_the_dlq(
+        point: str, late_ins: int, ins: int, d_ins: tuple[int, int],
+        d_present: tuple[int, int]) -> None:
+    rc = {"not_json": 1, "unknown_event_type": 2}
+    row = {"late_rows": 2, "ontime_rows": 4, "in_initial_snapshot": False,
+           "late_dup_of_silver": 0, "dup_of_late": 0, "late_inserted_this_attempt": late_ins,
+           "inserted_this_attempt": ins, "watermark_used": 5, **P3_ZERO,
+           "keyless_rows": 1, "rejected_rows": 2, "reject_counts": rc,
+           "dlq_keyless_inserted_this_attempt": d_ins[0],
+           "dlq_keyed_inserted_this_attempt": d_ins[1],
+           "dlq_keyless_already_present": d_present[0],
+           "dlq_keyed_already_present": d_present[1]}
+    assert fc.control_row_problems(point, row, 2, 1, 3, 5, (1, 2), rc) == []
+    assert fc.control_row_problems(point, row, 2, 1, 3, 5, (1, 2), {"not_json": 1}) != []
+    swapped = {**row, "dlq_keyed_inserted_this_attempt": d_present[1],
+               "dlq_keyed_already_present": d_ins[1]}
+    assert fc.control_row_problems(point, swapped, 2, 1, 3, 5, (1, 2), rc) != []
+
+
+V = {"silver": 10, "late": 4, "dlq": 7, "resolutions": 2}
+STARTED = [{"phase": "started", "silver_version": 10, "late_version": 4, "dlq_version": 7,
+            "resolutions_version": 2}]
+SEA = {"s1", "s2"}
+
+
+def test_replay_down_state() -> None:
+    f = fc.replay_down_problems
+    assert f("replay_after_start", "r", STARTED, "r", V, set(), set(), SEA) == []
+    assert f("replay_after_start", "r", STARTED, "r", {**V, "silver": 11}, set(), set(),
+             SEA) != []
+    assert f("replay_after_start", "r", STARTED, "other", V, set(), set(), SEA) != []
+    assert f("replay_after_start", "r", [*STARTED, {"phase": "completed"}], "r", V, set(),
+             set(), SEA) != []
+    data = {**V, "silver": 11}
+    assert f("replay_after_data", "r", STARTED, "r", data, SEA, set(), SEA) == []
+    assert f("replay_after_data", "r", STARTED, "r", data, {"s1"}, set(), SEA) != []
+    assert f("replay_after_data", "r", STARTED, "r", data, SEA, SEA, SEA) != []
+    res = {**data, "resolutions": 3}
+    assert f("replay_after_resolutions", "r", STARTED, "r", res, SEA, SEA, SEA) == []
+    assert f("replay_after_resolutions", "r", STARTED, "r", res, SEA, set(), SEA) != []
+
+
+def _fields(ins: tuple[int, int], present: int, r_ins: int, r_present: int,
+            before: dict[str, int], after: dict[str, int]) -> dict[str, object]:
+    return {"msg": "replay completed", "resumed": True, "before": before, "after": after,
+            "counts": {"silver_inserted": ins[0], "late_inserted": ins[1],
+                       "already_present": present, "resolutions_inserted": r_ins,
+                       "resolutions_already_present": r_present, "passed": 2,
+                       "to_silver": 2, "to_late": 0}}
+
+
+BOTH = [*STARTED, {"phase": "completed"}]
+
+
+def test_replay_recovery() -> None:
+    f = fc.replay_recovery_problems
+    after_start = {**V, "silver": 11, "resolutions": 3}
+    ok = _fields((2, 0), 0, 2, 0, V, after_start)
+    assert f("replay_after_start", "r", ok, BOTH, 2, V) == []
+    assert f("replay_after_start", "r", {**ok, "resumed": False}, BOTH, 2, V) != []
+    assert f("replay_after_start", "r", ok, STARTED, 2, V) != []
+    down = {**V, "silver": 11}
+    ok = _fields((0, 0), 2, 2, 0, V, {**down, "resolutions": 3})
+    assert f("replay_after_data", "r", ok, BOTH, 2, down) == []
+    assert f("replay_after_data", "r", _fields((1, 0), 1, 2, 0, V, {**down, "resolutions": 3}),
+             BOTH, 2, down) != []
+    down = {**V, "silver": 11, "resolutions": 3}
+    ok = _fields((0, 0), 2, 0, 2, V, down)
+    assert f("replay_after_resolutions", "r", ok, BOTH, 2, down) == []
+    assert f("replay_after_resolutions", "r", _fields((0, 0), 2, 0, 2, V, {**down,
+             "resolutions": 4}), BOTH, 2, down) != []
+    assert f("replay_after_resolutions", "r", {"msg": "replay failed"}, BOTH, 2, down) != []
+
+
+def test_gold_down_state() -> None:
+    runs = [{"run_id": 5, "phase": "started"}, {"run_id": 4, "phase": "started"},
+            {"run_id": 4, "phase": "completed"}]
+    t1 = {"match_results": {4: 8, 5: 9}, "champion_patch_stats": {4: 8}}
+    t2 = {"match_results": {4: 8, 5: 9}, "champion_patch_stats": {4: 8, 5: 9}}
+    f = fc.gold_down_problems
+    assert f("gold_after_first_table", 5, runs, t1, "tok", "tok") == []
+    assert f("gold_after_first_table", 5, runs, t2, "tok", "tok") != []
+    assert f("gold_after_tables", 5, runs, t2, "tok", "tok") == []
+    assert f("gold_after_tables", 5, runs, t1, "tok", "tok") != []
+    assert f("gold_after_tables", 5, runs, t2, None, "tok") != []
+    assert f("gold_after_tables", 5, [*runs, {"run_id": 5, "phase": "completed"}], t2,
+             "tok", "tok") != []
+
+
+def test_gold_recovery() -> None:
+    runs = [{"run_id": 5, "phase": "started"}, {"run_id": 5, "phase": "completed"}]
+    cut = {"silver": 1, "late": 2, "dlq": 3, "resolutions": 4}
+    down1 = {"match_results": {5: 9}, "champion_patch_stats": {4: 8}}
+    after1 = {"match_results": {5: 9}, "champion_patch_stats": {4: 8, 5: 9}}
+    vd = {"match_results": 9, "champion_patch_stats": 8}
+    va = {"match_results": 9, "champion_patch_stats": 9}
+    ok = {"status": "resumed", "run_id": 5, "cut": cut, "match_results_version": 9,
+          "champion_patch_stats_version": 9}
+    f = fc.gold_recovery_problems
+    assert f("gold_after_first_table", 5, ok, cut, runs, down1, after1, vd, va) == []
+    assert f("gold_after_first_table", 5, {**ok, "status": "completed"}, cut, runs, down1,
+             after1, vd, va) != []
+    assert f("gold_after_first_table", 5, ok, {**cut, "dlq": 9}, runs, down1, after1, vd,
+             va) != []
+    assert f("gold_after_first_table", 5, ok, cut, runs, down1, after1, vd,
+             {**va, "match_results": 10}) != []
+    down2 = after2 = {"match_results": {5: 9}, "champion_patch_stats": {5: 9}}
+    v2 = {"match_results": 9, "champion_patch_stats": 9}
+    assert f("gold_after_tables", 5, ok, cut, runs, down2, after2, v2, v2) == []
+    assert f("gold_after_tables", 5, ok, cut, runs, down2, after2, v2,
+             {**v2, "champion_patch_stats": 10}) != []
+
+
+def test_gold_while_down() -> None:
+    cut = {"silver": 1, "late": 2, "dlq": 3, "resolutions": 4}
+    fields = {"status": "completed", "cut_source": "control q/6", "cut": cut}
+    f = fc.gold_while_down_problems
+    assert f(fields, 0, "control q/6", cut, {"dlq": 4}, {"a", "x"}, {"a"}, {"b"}) == []
+    assert f(fields, 0, "control q/7", cut, {"dlq": 4}, {"a"}, {"a"}, {"b"}) != []
+    assert f(fields, 0, "control q/6", cut, {"dlq": 3}, {"a"}, {"a"}, {"b"}) != []
+    assert f(fields, 0, "control q/6", cut, {"late": 9}, {"a", "b"}, {"a"}, {"b"}) != []
+    assert f(fields, 0, "control q/6", cut, {"late": 9}, set(), {"a"}, {"b"}) != []
+    assert f({**fields, "status": "up_to_date"}, 0, "control q/6", cut, {}, set(), set(),
+             set()) != []

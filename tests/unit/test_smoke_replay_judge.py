@@ -174,6 +174,9 @@ def test_memory_lines_batch_peaks_and_the_laptop_sum_are_reported_only() -> None
     (lambda d: d["containers"]["containers"].update(
         {"valkyrie-spark-gold-run-1": {"peak_gib": 1.2, "oom_kills": 1}}),
      "spark-gold-run-1: OOM"),                                     # slice 4
+    (lambda d: d["containers"]["containers"].update(
+        {"valkyrie-fault-gold_after_tables-1": {"peak_gib": 1.2, "oom_kills": 1}}),
+     "fault-gold_after_tables-1: OOM"),                            # slice 5
 ])
 def test_memory_stop_lines(doc: Any, text: str) -> None:
     d = _doc()

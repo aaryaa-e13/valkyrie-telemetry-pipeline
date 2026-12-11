@@ -238,7 +238,7 @@ smoke-replay: dirs up e2e-images spark-image ## Bad-data run, then replay its SE
 smoke-gold: dirs up e2e-images spark-image ## Bad-data run; gold before and after the replay of its SEA match + R13, both lease probes; leaves Spark stopped (~20 min)
 	$(PY) -m e2e.smoke_gold $(E2E_ARGS)
 
-smoke-faults: dirs up e2e-images ## SIGKILL silver at each write boundary + bronze, restart, judge (~45 min; one point ~10)
+smoke-faults: dirs up e2e-images ## SIGKILL a job at a write boundary, recover, judge (E2E_ARGS="--point all|phase3-batch|p1,p2"; D2.6, D3.10)
 	$(PY) -m e2e.smoke_faults $(E2E_ARGS)
 
 faults-config-check: ## Default compose config must not mention the fault hooks: prints 0

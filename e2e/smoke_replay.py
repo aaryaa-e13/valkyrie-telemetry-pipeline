@@ -197,7 +197,8 @@ def memory_lines(doc: Mapping[str, Any], heap_bytes: int | None = None,
     """D3.8 on one bench.smoke_measure document: (STOP lines crossed, reported numbers).
 
     The job: STOP lines (peak <= 2.8 GiB, GC <= 10 %, 0 OOM, 0 swap). spark-tools,
-    spark-batch and spark-gold (slice 4): STOP only on an OOM kill. Everything else
+    spark-batch, spark-gold (slice 4) and smoke-faults' valkyrie-fault-* containers
+    (slice 5): STOP only on an OOM kill. Everything else
     (their peaks, anon, swap, the spark-batch heap, the laptop sum) is reported.
     `job_jvm`: the job's JVM metrics read before smoke-replay stopped it (the sampler's
     end-of-run read finds no job then)."""
@@ -223,7 +224,8 @@ def memory_lines(doc: Mapping[str, Any], heap_bytes: int | None = None,
     for name, c in cs.items():
         if name != "valkyrie-spark" and name.startswith(("valkyrie-spark-tools",
                                                          "valkyrie-spark-batch",
-                                                         "valkyrie-spark-gold")) \
+                                                         "valkyrie-spark-gold",
+                                                         "valkyrie-fault-")) \
                 and c.get("oom_kills"):
             stops.append(f"{name}: OOM kill")
     reported = {

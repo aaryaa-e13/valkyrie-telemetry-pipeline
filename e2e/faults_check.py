@@ -1,4 +1,4 @@
-"""smoke-faults evidence and judges (Phase 2 slice 6, DECISIONS D2.6).
+"""smoke-faults evidence and judges (Phase 2 slice 6, D2.6; Phase 3 slice 5, D3.10).
 
 Two parts, both laptop side (the job is DOWN when most of this runs):
   * read-only readers of the Delta tables and Spark checkpoints under ./data:
@@ -25,7 +25,9 @@ from urllib.parse import unquote
 
 from common.delta_log import live_adds, read_commits
 
-SILVER_POINTS = ("after_read", "after_late", "after_silver", "after_control")
+SILVER_POINTS = ("after_read", "after_dlq", "after_late", "after_silver", "after_control")
+REPLAY_POINTS = ("replay_after_start", "replay_after_data", "replay_after_resolutions")
+GOLD_POINTS = ("gold_after_first_table", "gold_after_tables")
 LOG_FILE_RE = re.compile(r"^\d{20}\.(json|crc|checkpoint.*\.parquet)$|^_last_checkpoint$")
 
 
@@ -138,19 +140,36 @@ def log_records(lines: Iterable[str], msg_prefix: str) -> list[dict[str, Any]]:
 
 def fired_problems(point: str, marker: dict[str, Any] | None, killed_logs: list[str],
                    exit_code: int | None, oom_killed: bool) -> list[str]:
-    """Marker, log line, exit code 137 without OOM, no fallback."""
+    """F4 pieces 1-3: marker, log line, exit code 137 without OOM, no fallback.
+
+    Silver points: the marker names batch N and both kinds of rows (`after_dlq` also
+    DLQ rows). Replay and gold points: the marker names the process and the id (the
+    replay id, or the gold run id) and the log line carries the same id."""
     p: list[str] = []
     if marker is None:
         return [f"no marker for {point}: the hook never reached its point"]
-    n = marker.get("batch_id")
     if marker.get("point") != point:
         p.append(f"marker names point {marker.get('point')!r}, expected {point!r}")
-    if not (marker.get("late_rows", 0) > 0 and marker.get("ontime_rows", 0) > 0):
-        p.append(f"batch {n} did not hold both late and on-time rows: {marker}")
-    reached = [r for r in log_records(killed_logs, "FAULT REACHED")
-               if r.get("point") == point and r.get("batch_id") == n]
+    if point in SILVER_POINTS:
+        n = marker.get("batch_id")
+        if not (marker.get("late_rows", 0) > 0 and marker.get("ontime_rows", 0) > 0):
+            p.append(f"batch {n} did not hold both late and on-time rows: {marker}")
+        if point == "after_dlq" and not marker.get("dlq_rows", 0) > 0:
+            p.append(f"batch {n} held no DLQ rows: {marker}")
+        reached = [r for r in log_records(killed_logs, "FAULT REACHED")
+                   if r.get("point") == point and r.get("batch_id") == n]
+        label = f"batch={n}"
+    else:
+        want = "replay" if point in REPLAY_POINTS else "gold"
+        ident = marker.get("id")
+        if marker.get("process") != want or ident is None:
+            p.append(f"marker process {marker.get('process')!r} id {ident!r}, expected "
+                     f"{want!r} with an id")
+        reached = [r for r in log_records(killed_logs, "FAULT REACHED")
+                   if r.get("point") == point and r.get("id") == ident]
+        label = f"id={ident}"
     if len(reached) != 1:
-        p.append(f"{len(reached)} 'FAULT REACHED point={point} batch={n}' log lines (want 1)")
+        p.append(f"{len(reached)} 'FAULT REACHED point={point} {label}' log lines (want 1)")
     if log_records(killed_logs, "FAULT FALLBACK"):
         p.append("the hook killed itself (FAULT FALLBACK): no external kill arrived")
     if not log_records(killed_logs, "FAULT INJECTION ACTIVE"):
@@ -164,6 +183,7 @@ def fired_problems(point: str, marker: dict[str, Any] | None, killed_logs: list[
 
 DOWN_EXPECT = {  # point -> (B in late, C in silver, control row N)
     "after_read": (False, False, False),
+    "after_dlq": (False, False, False),         # only the DLQ holds batch N (dlq_problems)
     "after_late": (True, False, False),
     "after_silver": (True, True, False),
     "after_control": (True, True, True),
@@ -222,21 +242,68 @@ def guard_problems(point: str, n: int, silver_guard: dict[str, Any] | None,
     return p
 
 
+DlqKey = tuple[str, Any]          # ("id", event_id) or ("off", (partition, offset))
+
+
+def dlq_batch_problems(n: int, query_id: str, dlq: list[dict[str, Any]],
+                       want: Mapping[DlqKey, str]) -> list[str]:
+    """The DLQ rows of batch N are exactly `want` (key -> reason_code): E's rows for
+    after_dlq (written by the killed attempt), none for the other silver points."""
+    got: dict[DlqKey, str] = {}
+    for r in dlq:
+        if r.get("silver_query_id") != query_id or r.get("silver_batch_id") != n:
+            continue
+        k: DlqKey = (("id", r["event_id"]) if r.get("key_kind") == "event_id"
+                     else ("off", (r["kafka_partition"], r["kafka_offset"])))
+        if k in got:
+            return [f"DLQ key {k} twice in batch {n}"]
+        got[k] = r.get("reason_code")
+    if got == dict(want):
+        return []
+    missing = sorted(set(want) - set(got), key=str)[:10]
+    extra = sorted(set(got) - set(want), key=str)[:10]
+    wrong = sorted((k for k in set(want) & set(got) if want[k] != got[k]), key=str)[:10]
+    return [f"DLQ rows of batch {n}: {len(got)}, want {len(want)}; missing {missing}, "
+            f"extra {extra}, other reason {wrong}"]
+
+
 def control_row_problems(point: str, row: dict[str, Any] | None, n_b: int, n_c: int,
-                         n_a: int, wm_expected: Any) -> list[str]:
-    """Control row of batch N: deterministic fields, and which attempt wrote it."""
+                         n_a: int, wm_expected: Any,
+                         dlq: tuple[int, int] = (0, 0),
+                         reject_counts: Mapping[str, int] | None = None) -> list[str]:
+    """Control row of batch N: deterministic fields, and which attempt wrote it.
+
+    `dlq` = (keyless k1, keyed k2) rows of batch N (E for after_dlq, else 0, 0). The DLQ
+    is written before late: by the re-run for after_read, by the killed attempt for
+    every later point; after_control's row itself is the killed attempt's."""
     if row is None:
         return ["no control row for the faulted batch after the restart"]
-    want = {"late_rows": n_b, "ontime_rows": n_c + n_a, "in_initial_snapshot": False,
-            "late_dup_of_silver": 0, "dup_of_late": 0}
-    if point in ("after_read", "after_control"):     # all inserts in the attempt that wrote it
+    k1, k2 = dlq
+    want: dict[str, Any] = {
+        "late_rows": n_b, "ontime_rows": n_c + n_a, "in_initial_snapshot": False,
+        "late_dup_of_silver": 0, "dup_of_late": 0,
+        # Phase 3 (D3.4)
+        "keyless_rows": k1, "rejected_rows": k2, "rejected_dup_of_accepted": 0,
+        "dup_of_dlq": 0, "late_dup_of_dlq": 0,
+        "reject_counts": dict(reject_counts or {})}
+    if point in ("after_read", "after_dlq", "after_control"):
+        # after_read / after_control: every insert by the attempt that wrote the row;
+        # after_dlq: the re-run finds only the DLQ rows already there
         want.update(late_inserted_this_attempt=n_b, inserted_this_attempt=n_c)
     elif point == "after_late":                      # replay: late already there
         want.update(late_inserted_this_attempt=0, inserted_this_attempt=n_c)
     else:                                            # after_silver: both already there
         want.update(late_inserted_this_attempt=0, inserted_this_attempt=0)
-    p = [f"control row {k} = {row.get(k)!r}, expected {v!r}" for k, v in want.items()
-         if row.get(k) != v]
+    dlq_by_rerun = point == "after_read"
+    dlq_by_writer = point in ("after_read", "after_control")
+    want.update(
+        dlq_keyless_inserted_this_attempt=k1 if dlq_by_writer else 0,
+        dlq_keyless_already_present=0 if dlq_by_writer or dlq_by_rerun else k1,
+        dlq_keyed_inserted_this_attempt=k2 if dlq_by_writer else 0,
+        dlq_keyed_already_present=0 if dlq_by_writer or dlq_by_rerun else k2)
+    got = {**row, "reject_counts": dict(row.get("reject_counts") or {})}
+    p = [f"control row {k} = {got.get(k)!r}, expected {v!r}" for k, v in want.items()
+         if got.get(k) != v]
     if wm_expected is not None and row.get("watermark_used") != wm_expected:
         p.append(f"control row watermark_used {row.get('watermark_used')} != "
                  f"max(m_k, k < N) - W = {wm_expected}")
@@ -280,3 +347,203 @@ def classify_bronze(n: int, files: Mapping[str, bool], txn: int | None) -> str:
     if txn == n:
         return "ii"
     return "unknown"
+
+
+# --- slice 5: replay points ----------------------------------------------------------------
+
+CUT_KEYS = ("silver", "late", "dlq", "resolutions")
+
+
+def cut_of(row: Mapping[str, Any]) -> dict[str, int | None]:
+    return {k: row.get(f"{k}_version") for k in CUT_KEYS}
+
+
+def replay_down_problems(point: str, rid: str, replays: list[dict[str, Any]],
+                         lease_holder: str | None, versions: Mapping[str, int | None],
+                         replayed: set[str], resolved: set[str], sea_ids: set[str]
+                         ) -> list[str]:
+    """F4 piece 4 for a replay point, read while the replay is down.
+
+    `replays`: this id's rows in _control/replays; `versions`: the current versions of
+    silver, late, dlq, resolutions; `replayed`: ids in S ∪ L with origin 'replay' and
+    this replay_id; `resolved`: event ids of this id's resolutions; `sea_ids`: the run's
+    SEA events (all of which must pass under v2)."""
+    p: list[str] = []
+    phases = sorted(r["phase"] for r in replays)
+    if phases != ["started"]:
+        return [f"replay {rid} rows {phases}, expected exactly ['started']"]
+    if lease_holder != rid:
+        p.append(f"writer lease held by {lease_holder!r}, expected {rid}")
+    before = cut_of(replays[0])
+    if versions["dlq"] != before["dlq"]:
+        p.append(f"DLQ version {versions['dlq']} != the before cut's {before['dlq']}")
+    if point == "replay_after_start":
+        moved = {k: (before[k], versions[k]) for k in ("silver", "late", "resolutions")
+                 if versions[k] != before[k]}
+        if moved:
+            p.append(f"tables moved after the started row: {moved}")
+        if replayed or resolved:
+            p.append(f"{len(replayed)} replayed rows, {len(resolved)} resolutions already")
+        return p
+    if replayed != sea_ids:
+        p.append(f"S ∪ L hold {len(replayed)} rows of {rid}, want the {len(sea_ids)} SEA "
+                 "events")
+    want_res = sea_ids if point == "replay_after_resolutions" else set()
+    if resolved != want_res:
+        p.append(f"{len(resolved)} resolutions of {rid}, want {len(want_res)}")
+    if point == "replay_after_data" and versions["resolutions"] != before["resolutions"]:
+        p.append("the resolutions table moved before the resolutions step")
+    return p
+
+
+def replay_recovery_problems(point: str, rid: str, fields: Mapping[str, Any] | None,
+                             replays: list[dict[str, Any]], s: int,
+                             down: Mapping[str, int | None]) -> list[str]:
+    """Piece 5 and the exact end state after re-running the same id (plan 4.2).
+
+    `fields`: the re-run's `replay completed` log fields; `down`: the four versions read
+    while down; `s`: the run's SEA events."""
+    f = fields or {}
+    if f.get("msg") != "replay completed":
+        return [f"re-run log line {f.get('msg')!r}, expected 'replay completed'"]
+    p: list[str] = []
+    phases = sorted(r["phase"] for r in replays)
+    if phases != ["completed", "started"]:
+        p.append(f"replay {rid} rows {phases}, expected one started + one completed")
+    if f.get("resumed") is not True:
+        p.append(f"resumed {f.get('resumed')!r}, expected True")
+    c = f.get("counts") or {}
+    ins = (c.get("silver_inserted") or 0) + (c.get("late_inserted") or 0)
+    want = {"replay_after_start": (s, 0, s, 0),
+            "replay_after_data": (0, s, s, 0),
+            "replay_after_resolutions": (0, s, 0, s)}[point]
+    got = (ins, c.get("already_present"), c.get("resolutions_inserted"),
+           c.get("resolutions_already_present"))
+    if got != want:
+        p.append(f"(inserted, already_present, resolutions_inserted, "
+                 f"resolutions_already_present) = {got}, expected {want}")
+    if (c.get("passed"), (c.get("to_silver") or 0) + (c.get("to_late") or 0)) != (s, s):
+        p.append(f"passed {c.get('passed')}, to_silver + to_late "
+                 f"{(c.get('to_silver') or 0) + (c.get('to_late') or 0)}, expected {s}")
+    after = f.get("after") or {}
+    before = f.get("before") or {}
+    if point == "replay_after_resolutions" and dict(after) != dict(down):
+        p.append(f"completed after cut {after} != the versions while down {dict(down)}")
+    if point == "replay_after_data":
+        want_after = {**down, "resolutions": (down["resolutions"] or 0) + 1}
+        if dict(after) != want_after:
+            p.append(f"completed after cut {after}, expected {want_after}")
+    if point == "replay_after_start":
+        want_after = {"silver": before.get("silver", 0) + (1 if c.get("to_silver") else 0),
+                      "late": before.get("late", 0) + (1 if c.get("to_late") else 0),
+                      "dlq": before.get("dlq"),
+                      "resolutions": before.get("resolutions", 0) + 1}
+        if dict(after) != want_after:
+            p.append(f"completed after cut {after}, expected {want_after}")
+    return p
+
+
+# --- slice 5: gold points ------------------------------------------------------------------
+
+def gold_txn_versions(path: Path, app_id: str = "gold") -> dict[int, int]:
+    """{gold run id: the table version whose commit holds txn (app_id, run id)}."""
+    from common.delta_log import txn_actions
+
+    if not (path / "_delta_log").is_dir():
+        return {}
+    out: dict[int, int] = {}
+    for t in txn_actions(read_commits(path)):
+        if t["appId"] == app_id:
+            out[int(t["version"])] = int(t["delta_version"])
+    return out
+
+
+def gold_down_problems(point: str, n: int, runs: list[dict[str, Any]],
+                       txn: Mapping[str, Mapping[int, int]],
+                       lease_holder: str | None, token: str | None) -> list[str]:
+    """F4 piece 4 for a gold point: `started` n without `completed`; the tables hold
+    txn n exactly as the point claims; the gold lease is the killed run's."""
+    p: list[str] = []
+    phases = sorted(r["phase"] for r in runs if r.get("run_id") == n)
+    if phases != ["started"]:
+        p.append(f"gold run {n} rows {phases}, expected exactly ['started']")
+    want_stats = point == "gold_after_tables"
+    if n not in txn["match_results"]:
+        p.append(f"match_results holds no txn (gold, {n})")
+    if (n in txn["champion_patch_stats"]) != want_stats:
+        p.append(f"champion_patch_stats {'lacks' if want_stats else 'already holds'} "
+                 f"txn (gold, {n})")
+    if lease_holder is None or lease_holder != token:
+        p.append(f"gold lease held by {lease_holder!r}, expected the killed run's {token!r}")
+    return p
+
+
+def gold_recovery_problems(point: str, n: int, fields: Mapping[str, Any] | None,
+                           started_cut: Mapping[str, Any], runs: list[dict[str, Any]],
+                           txn_down: Mapping[str, Mapping[int, int]],
+                           txn_after: Mapping[str, Mapping[int, int]],
+                           versions_down: Mapping[str, int | None],
+                           versions_after: Mapping[str, int | None]) -> list[str]:
+    """Piece 5 and the exact end state after the re-run of `make gold` (plan 4.3)."""
+    f = fields or {}
+    p: list[str] = []
+    if (f.get("status"), f.get("run_id")) != ("resumed", n):
+        return [f"gold re-run status {f.get('status')!r} run {f.get('run_id')}, expected "
+                f"'resumed' run {n}"]
+    if dict(f.get("cut") or {}) != dict(started_cut):
+        p.append(f"resumed at cut {f.get('cut')}, the started row has {dict(started_cut)}")
+    phases = sorted(r["phase"] for r in runs if r.get("run_id") == n)
+    if phases != ["completed", "started"]:
+        p.append(f"gold run {n} rows {phases}, expected one started + one completed")
+    mr = txn_down["match_results"].get(n)
+    if f.get("match_results_version") != mr or txn_after["match_results"].get(n) != mr:
+        p.append(f"match_results txn {n} version {f.get('match_results_version')} / "
+                 f"{txn_after['match_results'].get(n)}, the killed attempt wrote {mr}")
+    if versions_after["match_results"] != versions_down["match_results"]:
+        p.append("match_results got a new version on the re-run (txn skip failed)")
+    st_after = txn_after["champion_patch_stats"].get(n)
+    if f.get("champion_patch_stats_version") != st_after:
+        p.append(f"completed row stats version {f.get('champion_patch_stats_version')} "
+                 f"!= the txn {n} version {st_after}")
+    if point == "gold_after_tables":
+        if st_after != txn_down["champion_patch_stats"].get(n) or \
+                versions_after["champion_patch_stats"] != versions_down["champion_patch_stats"]:
+            p.append("champion_patch_stats changed on the re-run (txn skip failed)")
+    else:
+        want = (versions_down["champion_patch_stats"] or 0) + 1
+        if st_after != want or versions_after["champion_patch_stats"] != want:
+            p.append(f"champion_patch_stats txn {n} at {st_after}, current "
+                     f"{versions_after['champion_patch_stats']}; expected exactly one new "
+                     f"version {want} written by the re-run")
+    return p
+
+
+def gold_while_down_problems(fields: Mapping[str, Any] | None, exit_code: int | None,
+                             want_source: str, want_cut: Mapping[str, Any],
+                             beyond: Mapping[str, int | None], match_ids: set[str],
+                             present: set[str], absent: set[str]) -> list[str]:
+    """`make gold` while the job is down at a silver point (addendum B, live).
+
+    Gold must complete at control row N - 1's cut (`want_source`, `want_cut`), which is
+    behind the table that batch N already wrote (`beyond`: {table: its version now});
+    `match_ids`: gold match_results after the run; `present`: matches that must be in
+    (A's), `absent`: matches that must not (the killed batch's)."""
+    f = fields or {}
+    if exit_code != 0 or f.get("status") != "completed":
+        return [f"gold while down: exit {exit_code}, status {f.get('status')!r}, expected "
+                "0 'completed'"]
+    p: list[str] = []
+    if f.get("cut_source") != want_source:
+        p.append(f"gold cut {f.get('cut_source')}, expected {want_source}")
+    if dict(f.get("cut") or {}) != dict(want_cut):
+        p.append(f"gold cut {f.get('cut')}, expected {dict(want_cut)}")
+    for table, now in beyond.items():
+        c = (f.get("cut") or {}).get(table)
+        if c is None or now is None or not c < now:
+            p.append(f"gold cut {table} {c} is not behind the {table} version on disk {now}")
+    if present - match_ids:
+        p.append(f"{len(present - match_ids)} matches missing from gold: "
+                 f"{sorted(present - match_ids)[:5]}")
+    if absent & match_ids:
+        p.append(f"gold holds matches of the killed batch: {sorted(absent & match_ids)[:5]}")
+    return p
