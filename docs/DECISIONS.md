@@ -2305,3 +2305,46 @@ late v55 and resolutions v3), with no VACUUM ever run. Decisions (project owner)
 - **D3:** V5 redone as above; the 6a report lists the readers that would break if Delta
   ever cleaned the log, with a dated fix proposal.
 - **New pin V7** (the live job's risk): PASS, so no STOP.
+
+**What 6a built (code steps 1-10; the live batch and its numbers are in the 6a report):**
+- **The control row's one file (step 1).** `write_control_row` coalesces its one-row frame
+  to one partition. Before, every empty partition of the job's `local[2]` wrote an empty
+  file no commit lists (D3.2 P7; 252 in the live control table). Test: a 2-partition
+  frame now adds exactly one file and one `add`; without the fix it leaves one orphan.
+- **`streaming.maintenance` (step 2)** runs in `spark-batch`: `optimize` (the rows at the
+  new version EXCEPT ALL the rows before, both ways, must be empty), `vacuum-dry`,
+  `vacuum`, and `check-versions`. RETAIN is never below 168 hours; the two gold tables are
+  never vacuumed (Q3 A, pin V4); the listing parallelism is 2 (P5). `check-versions` reads
+  every file of every version and compares the rows with the Delta log's count: a plain
+  `count()` at a version is answered from the log's statistics (V1) and would not notice
+  a deleted file.
+- **`e2e.maintenance_run` (step 3), `make optimize` / `vacuum-dry` / `vacuum`.** On the
+  live lake: the job must be stopped; both leases (`writer.lease`, `gold.lease`) are taken
+  with one token, so the job, a replay and gold all refuse meanwhile; then P == C == T,
+  caught up (bronze's newest version consumed, no data commit after the newest recorded
+  cut), no incomplete replay or gold run, and for VACUUM gold at the newest cut and every
+  pinned cut at or after the newest OPTIMIZE. A refusal writes nothing and leaves no
+  lease; a failed check after the job keeps the leases. `BACKUP=label` copies lake,
+  checkpoints and status (file times kept) and checks every file's sha256 on the copy.
+  `LAKE=` runs on a copy under `data/` instead (no lease). `make lake-backup BACKUP=label`
+  takes only the copy, under the same preconditions (copy #1, before the trial on a copy). The real VACUUM needs
+  `CONFIRM=1`, the approved dry-run file (`APPROVED=`), and tables that are "eligible" in
+  it (orphans only); the files it deleted must equal the approved list.
+- **The independent VACUUM list (step 4, stdlib):** data files no commit ever listed,
+  older than the retention (their rows from the parquet footer), plus files a `remove`
+  removed before the retention that the newest version does not list. Delta's dry run
+  must equal it, file by file.
+- **Recorded-cut readers (step 6, D1 A / D2 B):** `allow_recorded_cut_reads(spark)` is
+  called by verify (`verify`, `verify_silver`, `gold_section`), `run_gold` and
+  `run_replay`, and by the maintenance job; never by the streaming job. R12 no longer
+  raises when a replay's cut does not read: the replay is listed in `unreadable_cuts`, R12
+  says "not checkable" (a failing part still makes it FAIL), the R12 state is not
+  recorded, and verify's result is NOT CHECKABLE (exit 2). Pin V2 was updated for this.
+- **Per-rule verdicts (step 8):** every smoke SUMMARY carries `verify.rules`, each rule's
+  verdict copied from verify's JSON, with the R12 and R13 part counts; smoke-faults keeps
+  them per run.
+- **`bench/smoke_measure.py` (step 9, report-only):** the job's step timers per batch
+  (`wm_read_ms`, `d_open_read_ms`, `merge_ms`, `cut_ms`, `dlq_ms`) and `files_read`. Delta
+  4.4.1 writes no "files scanned" metric for an insert-only MERGE (VERIFIED on a live
+  commit), so `files_read` is the Spark UI scan metric the smoke already measures
+  (`silver_evidence.merge_scan`).

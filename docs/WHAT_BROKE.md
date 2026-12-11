@@ -745,3 +745,49 @@ None of this touches the pipeline.
   query has started, so nothing is written; seen here). On a fresh lake, where start-up
   creates the tables, a stop in this window was not tested (UNVERIFIED). Installing the
   handler before start-up would close it; left for later.
+
+### Every control row left an empty file behind (Phase 3, found in slice 0, fixed in slice 6a)
+- **Symptom:** by slice 6 the live control table had 252 data files that no commit lists,
+  all empty (D3.2 P7).
+- **Cause:** the control row is a one-row DataFrame. On the job's `local[2]` it has two
+  partitions, and Spark writes one file per partition, also for the empty one. Delta's
+  commit lists only the file with the row.
+- **Fix (slice 6a step 1):** `.coalesce(1)` before the write. A test builds the
+  2-partition frame on purpose and asserts one file and one `add`. The old orphans
+  are left for VACUUM (with the owner's OK).
+
+### Delta refuses to read a recorded cut after an idle week (Phase 3 slice 6a, pin V6)
+- **Symptom (pin, then the live lake):** time travel to a version whose commit is older
+  than 7 days fails with `DELTA_..._BEYOND_DELETED_FILE_RETENTION`, unless it is the
+  newest version. It happens without any VACUUM. On the live lake 5 of 8 replays already
+  had cut versions in that state (read-only check); verify would have raised in R12.
+- **Cause:** Delta 4.4.1's default
+  `spark.databricks.delta.vacuum.enforceTimeTravelWithinDeletedFileRetentionDuration =
+  true`. The plan had assumed old cuts stay readable until a VACUUM.
+- **Fix (owner's decisions D1 A / D2 B, D3.11):** verify, gold and replay turn it off in
+  their own sessions and assert `spark.sql.files.ignoreMissingFiles` is false. The stream
+  does not need it (pin V7). Tests read 8-day-old cuts, and each first shows that the
+  plain read is refused.
+
+### R12 crashed verify when a replay's cut could not be read (Phase 3 slice 6a, pin V2)
+- **Symptom (pin):** with a replay's old files gone, `replay_section` raised, so verify
+  printed no report at all. R13 already caught the same case.
+- **Fix:** each replay's time-travel reads sit in a try. A replay that does not read is
+  listed in `unreadable_cuts`, and R12 says "not checkable" (verify exit 2, never a PASS).
+  The R12 state is not recorded.
+
+### A "does every version read" check that could not fail (Phase 3 slice 6a, my code)
+- **Symptom (caught by its own test):** `check-versions` first compared `count()` at
+  each version with the log's count. `count()` at a version is answered from the log's
+  statistics (pin V1), so it would pass with every data file deleted.
+- **Fix:** the check reads every file: it groups the rows by `input_file_name()`.
+  Spark first refused `count(when(input_file_name() ...))`
+  (`AGGREGATE_FUNCTION_WITH_NONDETERMINISTIC_EXPRESSION`); projecting the file name
+  first, then grouping, works. A test deletes a file and expects every version to fail.
+
+### Two wrapper bugs caught by unit tests before any live run (Phase 3 slice 6a)
+- `versions_before[t] or -1` turned version 0 into -1, so a VACUUM on a table at version
+  0 saw an extra commit and failed its check. Fixed with an explicit `None` test.
+- On a copy of the lake, the container path was computed before the "must be under
+  data/" check, so a wrong `LAKE=` crashed instead of being refused. The check now
+  comes first.
