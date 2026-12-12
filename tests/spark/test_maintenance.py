@@ -152,6 +152,53 @@ def test_check_versions_reads_files_and_reports_a_deleted_one(
     assert m.table_failed("check-versions", chk)
 
 
+def test_rule6_a_file_a_pinned_cut_reads_is_listed_by_vacuum_and_refused(
+        spark: SparkSession, tmp_path: Path) -> None:
+    """Rule #6 (D3.11, owner decision 1) on a real Delta table: once an OPTIMIZE's
+    tombstones are older than 7 days, Delta's VACUUM lists the files it removed. The rule
+    finds the ones a pinned version still lists, and the real VACUUM refuses. A pinned cut
+    after the OPTIMIZE blocks nothing."""
+    import json
+    import os
+    import shutil
+    import time
+
+    from e2e import maintenance_run as mr
+    from streaming import maintenance as m
+
+    built = str(tmp_path / "built")
+    _small_table(spark, built, 3)                                   # v0, v1, v2
+    old_files = [_file_added_at(built, v) for v in range(3)]
+    rec = m.run_table(spark, "optimize", "silver", built, 168)      # v3 removes all three
+    assert m.table_failed("optimize", rec) is None and rec["files_removed"] == 3, rec
+    eight_days_ago = time.time() - 8 * 86400
+    log3 = Path(built) / "_delta_log" / f"{3:020d}.json"
+    acts = [json.loads(x) for x in log3.read_text().splitlines() if x.strip()]
+    assert sum(1 for a in acts if "remove" in a) == 3
+    for a in acts:
+        if "remove" in a:                             # as if the OPTIMIZE ran 8 days ago
+            a["remove"]["deletionTimestamp"] = int(eight_days_ago * 1000)
+    log3.write_text("".join(json.dumps(a) + "\n" for a in acts))
+    # Hadoop keeps a checksum of the old content next to the commit: a read would fail it
+    (log3.parent / f".{log3.name}.crc").unlink(missing_ok=True)
+    for f in old_files:
+        os.utime(Path(built) / f, (eight_days_ago, eight_days_ago))
+    paths = mr.Paths(tmp_path / "data")
+    shutil.copytree(built, paths.table("silver"))  # a new path: no cached snapshot of v3
+    dry = m.run_table(spark, "vacuum-dry", "silver", str(paths.table("silver")), 168)
+    assert dry["files"] == sorted(old_files), dry                   # Delta lists all three
+    approved = {"tables": {"silver": {"eligible": True, "paths": dry["files"]}}}
+    with pytest.raises(mr.Refused, match="replay v1") as refused:
+        mr.vacuum_rule6(paths, ["silver"], approved, {"silver": {"replay": 1, "control": 3}},
+                        time.time())
+    # v1 lists the files of v0 and v1; v2's file is listed by no pinned version
+    assert old_files[0] in str(refused.value) and old_files[1] in str(refused.value)
+    assert old_files[2] not in str(refused.value)
+    report = mr.vacuum_rule6(paths, ["silver"], approved, {"silver": {"control": 3}},
+                             time.time())
+    assert report["silver"]["conflicts"] == {}, report
+
+
 def test_recorded_cut_reads_refuse_a_session_that_skips_missing_files(
         spark: SparkSession) -> None:
     from streaming.spark_session import (

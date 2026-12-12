@@ -263,15 +263,17 @@ def test_a_failed_check_keeps_the_leases(tmp_path: Path) -> None:
     assert w.calls == ["optimize silver /data/lake"]          # no check-versions after it
 
 
-def test_vacuum_dry_needs_gold_at_the_newest_cut_and_cuts_after_optimize(
+def test_vacuum_dry_needs_gold_at_the_newest_cut_but_not_cuts_after_optimize(
         tmp_path: Path) -> None:
     rep = mr.run("vacuum-dry", ["control"], World().ops(),
                  lake(tmp_path / "a", gold_cut={**CUT, "silver_version": 2}), token="mt-t")
     assert rep.exit_code == 2 and "make gold" in (rep.refused or "")
+    # an OPTIMIZE after every pinned cut no longer refuses: rule #6 reads the files instead
     paths = lake(tmp_path / "b", optimize_silver_at=4)
-    # the OPTIMIZE at v4 is after every pinned cut (silver v3), and changes no data
     rep = mr.run("vacuum-dry", ["control"], World().ops(), paths, token="mt-t")
-    assert rep.exit_code == 2 and "before the newest OPTIMIZE" in (rep.refused or "")
+    assert rep.exit_code == 0, rep.refused
+    assert rep.preconditions["pinned"]["silver"] == {"control": 3, "replay": 0, "gold": 3}
+    assert rep.checks["rule6"] == {"checked": True, "tables": {}, "conflicts": []}
 
 
 def test_vacuum_dry_compares_and_saves_the_list(tmp_path: Path) -> None:
@@ -302,6 +304,107 @@ def test_vacuum_dry_compares_and_saves_the_list(tmp_path: Path) -> None:
     ops.run_job = job2
     rep = mr.run("vacuum-dry", ["control"], ops, paths, token="mt-t2")
     assert rep.exit_code == 1 and rep.problems == ["control: dry run only: o2.parquet"]
+
+
+# --- rule #6: no file a pinned cut reads is vacuumed (D3.11, owner decision 1) ---------------
+
+def test_rule6_pinned_versions_per_cut_table() -> None:
+    cuts = {"control": (3, 1, 1, 0), "replay": (0, 0, 0, 0), "gold": None}
+    assert mr.pinned_versions(cuts) == {
+        "silver": {"control": 3, "replay": 0}, "late": {"control": 1, "replay": 0},
+        "dlq": {"control": 1, "replay": 0}, "resolutions": {"control": 0, "replay": 0}}
+
+
+def test_rule6_reads_each_pinned_version_of_the_table(tmp_path: Path) -> None:
+    t = tmp_path / "t"
+    commit(t, 0, [{"x": 1}], name="a.parquet")
+    commit(t, 1, [{"x": 2}], name="b.parquet")
+    commit(t, 2, [{"x": 1}], op="OPTIMIZE", data_change=False, name="c.parquet",
+           remove="a.parquet")
+    listed = ["a.parquet", "o.parquet"]                  # o: an orphan, in no version
+    assert mr.pinned_conflicts(t, {"replay": 0, "control": 1, "gold": 2}, listed) == {
+        "control v1": ["a.parquet"], "replay v0": ["a.parquet"]}
+    assert mr.pinned_conflicts(t, {"gold": 2}, listed) == {}    # after the OPTIMIZE
+    with pytest.raises(ValueError, match="newer than"):
+        mr.pinned_conflicts(t, {"gold": 3}, listed)
+    (t / "_delta_log" / f"{0:020d}.json").unlink()               # Delta's log cleanup
+    with pytest.raises(ValueError, match="commit 0"):
+        mr.pinned_conflicts(t, {"gold": 2}, listed)
+
+
+def _silver_v0_file_optimized_away(paths: mr.Paths) -> str:
+    """Silver v4: an OPTIMIZE 9 days ago removed v0's file. Every pinned cut still lists it
+    (control and gold read v3, the replay v0)."""
+    gone = "part-00000.parquet"
+    commit(paths.table("silver"), 4, [{"event_id": "o"}], op="OPTIMIZE", data_change=False,
+           name="c.parquet", remove=gone, removed_at=NOW - 9 * DAY)
+    return gone
+
+
+def test_rule6_the_dry_run_reports_a_pinned_file_and_the_vacuum_refuses(
+        tmp_path: Path) -> None:
+    paths, w = lake(tmp_path), World()
+    gone = _silver_v0_file_optimized_away(paths)
+
+    def job(op: str, tables: Sequence[str], lake_: str, token: str) -> tuple[int, str]:
+        w.calls.append(op)
+        rec = {"msg": "maintenance table", "table": "silver", "files": [gone]}
+        return 0, json.dumps(rec) + "\n"
+
+    ops = w.ops()
+    ops.run_job = job
+    rep = mr.run("vacuum-dry", ["silver"], ops, paths, token="mt-t")
+    assert rep.exit_code == 0, rep.problems                     # reported, not a failure
+    assert rep.checks["rule6"]["conflicts"] == [
+        f"silver: {who}: ['{gone}']" for who in ("control v3", "gold v3", "replay v0")]
+    assert rep.checks["tables"]["silver"]["eligible"] is False          # a removed file
+    saved = json.loads(Path(rep.saved or "").read_text())
+    assert saved["rule6"]["tables"]["silver"]["conflicts"]["replay v0"] == [gone]
+    # the real VACUUM refuses before the copy and the job, even with the list "approved"
+    w.calls.clear()
+    approved = {"tables": {"silver": {"eligible": True, "paths": [gone]}}}
+    rep = mr.run("vacuum", ["silver"], ops, paths, approved=approved, backup_label="pre-v",
+                 token="mt-t")
+    assert rep.exit_code == 2 and "rule #6" in (rep.refused or "") and gone in rep.refused
+    assert w.calls == [] and rep.backup is None and not (paths.data / "backup").exists()
+    assert not paths.writer_lease.exists() and not paths.gold_lease.exists()
+    # a file that aged since the dry run (not in the approved list) refuses too
+    approved = {"tables": {"silver": {"eligible": True, "paths": []}}}
+    rep = mr.run("vacuum", ["silver"], ops, paths, approved=approved, token="mt-t")
+    assert rep.exit_code == 2 and gone in (rep.refused or "") and w.calls == []
+
+
+def test_rule6_orphans_of_a_cut_table_pass_and_the_vacuum_runs(tmp_path: Path) -> None:
+    paths, w = lake(tmp_path), World()
+    late = paths.table("late")
+    orphan(late, "o1.parquet", 0, 9)
+    approved = {"tables": {"late": {"eligible": True, "paths": ["o1.parquet"]}}}
+
+    def vacuum(op: str) -> None:
+        if op == "vacuum":
+            (late / "o1.parquet").unlink()
+            commit(late, 2, None, op="VACUUM START")
+            commit(late, 3, None, op="VACUUM END")
+
+    w.on_job = vacuum
+    rep = mr.run("vacuum", ["late"], w.ops(), paths, approved=approved, token="mt-t")
+    assert rep.exit_code == 0, (rep.refused, rep.problems)
+    assert rep.preconditions["rule6"]["late"] == {
+        "listed": 1, "cut_table": True, "conflicts": {},
+        "pinned_versions": {"control": 1, "replay": 0, "gold": 1}}
+
+
+def test_rule6_a_copy_refuses_the_real_vacuum_and_its_dry_run_says_unchecked(
+        tmp_path: Path) -> None:
+    paths, w = lake(tmp_path), World()
+    copy = paths.data / "backup" / "x" / "lake"
+    (copy / "_control" / "silver_batches").mkdir(parents=True)
+    approved = {"tables": {"control": {"eligible": True, "paths": []}}}
+    rep = mr.run("vacuum", ["control"], w.ops(), paths, lake=copy, approved=approved,
+                 token="mt-t")
+    assert rep.exit_code == 2 and "live lake only" in (rep.refused or "") and w.calls == []
+    rep = mr.run("vacuum-dry", ["control"], w.ops(), paths, lake=copy, token="mt-t")
+    assert rep.exit_code == 0 and rep.checks["rule6"]["checked"] is False
 
 
 def test_vacuum_needs_an_approved_eligible_list(tmp_path: Path) -> None:

@@ -14,9 +14,13 @@ Live lake (data/lake). Order; each refusal is exit 2 and writes nothing:
           silver, late, DLQ and resolutions have no data-changing commit after the newest
           recorded cut (control row or completed replay);
        c. no replay and no gold run is incomplete (`started` without `completed`);
-       d. VACUUM (dry or real) only: the newest completed gold run is at the newest cut,
-          and every pinned cut (control, replay, gold) is at or after the newest OPTIMIZE
-          of silver, late, DLQ and resolutions;
+       d. VACUUM (dry or real) only: the newest completed gold run is at the newest cut;
+       e. the real VACUUM only, rule #6 (D3.11): no file it may delete (the approved list,
+          plus the independent list recomputed now: files that aged since the dry run) is
+          listed by a version a pinned cut reads (the newest control cut, the newest
+          completed replay, the newest gold run; per cut table: silver, late, DLQ,
+          resolutions). A cut table whose log cannot be read from commit 0 counts as a
+          conflict. A real VACUUM on a copy is refused (the rule reads the live cuts);
     4. `--backup LABEL`: copy data/lake, data/checkpoints and data/status to
        data/backup/<UTC>-<LABEL>/ (file times kept; lease files left out), with a sha256
        list checked on the copy;
@@ -27,7 +31,8 @@ Live lake (data/lake). Order; each refusal is exit 2 and writes nothing:
                  run, check-versions: every version's count == the log's;
        vacuum-dry  per table, Delta's list == the independent list
                  (e2e.faults_check.vacuum_candidates); no orphan with rows; no listed file
-                 in the newest version. Saved to data/status/vacuum-dry-<UTC>.json;
+                 in the newest version; rule #6 (3e) on Delta's list, REPORTED (`rule6`)
+                 and never a failure. Saved to data/status/vacuum-dry-<UTC>.json;
        vacuum    needs `--approved <dry-run file>`; every table must be "eligible" in it
                  (only orphans); the files deleted == the approved list (a file that aged
                  past the retention since the dry run is allowed only if the independent
@@ -57,7 +62,7 @@ import os
 import shutil
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -256,16 +261,90 @@ def preconditions(op: str, paths: Paths, state: State) -> dict[str, Any]:
         if gold is None or gold[1] != newest:
             raise Refused(f"the newest gold run {gold} is not at the newest cut {newest}: "
                           "run make gold first")
-        opt = {t: fc.last_operation(paths.table(t), "OPTIMIZE") for t in CUT_TABLES}
-        out["last_optimize"] = opt
-        pinned = {"control": control_cut, "replay": replay[1] if replay else None,
-                  "gold": gold[1]}
-        early = {f"{who} {t}": (cut[i], opt[t]) for who, cut in pinned.items() if cut
-                 for i, t in enumerate(CUT_TABLES) if opt[t] is not None and cut[i] < opt[t]}
-        if early:
-            raise Refused(f"pinned cuts before the newest OPTIMIZE {early}: run one smoke "
-                          "and make gold first")
+        out["pinned"] = pinned_versions({"control": control_cut,
+                                         "replay": replay[1] if replay else None,
+                                         "gold": gold[1]})
     return out
+
+
+# --- rule #6: no file a pinned cut reads is vacuumed (D3.11, owner decision 1) ---------------
+
+def pinned_versions(cuts: Mapping[str, tuple[int, ...] | None]) -> dict[str, dict[str, int]]:
+    """Per cut table, the version each pinned cut reads: {"silver": {"control": 274, ...}}."""
+    return {t: {who: int(cut[i]) for who, cut in cuts.items() if cut is not None}
+            for i, t in enumerate(CUT_TABLES)}
+
+
+def pinned_conflicts(table: Path, versions: Mapping[str, int], files: Iterable[str]
+                     ) -> dict[str, list[str]]:
+    """The files (paths relative to the table) that a pinned version of this table lists,
+    as {"<who> v<version>": [files]}; {} when none. Reads the JSON commits from 0, so it
+    raises ValueError once commit 0 is gone (Delta's log cleanup) or for a version the
+    table does not have."""
+    commits = delta_log.read_commits(table)
+    if not commits or commits[0][0] != 0:
+        raise ValueError(f"{table}: JSON commit 0 is missing; cannot read a pinned version")
+    listed = set(files)
+    out: dict[str, list[str]] = {}
+    for who, v in sorted(versions.items()):
+        if v > commits[-1][0]:
+            raise ValueError(f"{table}: {who} pins v{v}, newer than the table's newest "
+                             f"v{commits[-1][0]}")
+        at_v = {unquote(a["path"]) for a in delta_log.live_adds([c for c in commits
+                                                                  if c[0] <= v])}
+        hit = sorted(listed & at_v)
+        if hit:
+            out[f"{who} v{v}"] = hit
+    return out
+
+
+def check_pinned(paths: Paths, lake: Path, pinned: Mapping[str, Mapping[str, int]],
+                 lists: Mapping[str, Iterable[str]]) -> tuple[dict[str, Any], list[str]]:
+    """Rule #6 on each table's VACUUM list: (per-table report, conflicts as text). Only the
+    cut tables are pinned; a cut table whose pinned versions cannot be read is a conflict."""
+    report: dict[str, Any] = {}
+    conflicts: list[str] = []
+    for t, files in lists.items():
+        listed = sorted(set(files))
+        versions = dict(pinned.get(t, {})) if t in CUT_TABLES else {}
+        try:
+            hit = pinned_conflicts(paths.table(t, lake), versions, listed) if versions else {}
+        except ValueError as exc:
+            hit = {"not checkable": [str(exc)]}
+        report[t] = {"listed": len(listed), "cut_table": t in CUT_TABLES,
+                     "pinned_versions": versions, "conflicts": hit}
+        conflicts += [f"{t}: {who}: {fs[:5]}" for who, fs in hit.items()]
+    return report, conflicts
+
+
+def vacuum_rule6(paths: Paths, tables: Sequence[str], approved: Mapping[str, Any],
+                 pinned: Mapping[str, Mapping[str, int]], now: float) -> dict[str, Any]:
+    """Rule #6 before a real VACUUM (step 3e): every file it may delete (the approved list,
+    plus, for a cut table, the independent list now: files that aged since the dry run)
+    against every pinned version. Raises Refused on any conflict; returns the report."""
+    lists: dict[str, set[str]] = {}
+    for t in tables:
+        lists[t] = set(approved["tables"][t]["paths"])
+        if t in CUT_TABLES:
+            try:
+                now_list = fc.vacuum_candidates(paths.table(t), now, RETAIN_HOURS)["files"]
+            except ValueError as exc:
+                raise Refused(f"rule #6: {t}: {exc}") from None
+            lists[t] |= {e["path"] for e in now_list}
+    report, conflicts = check_pinned(paths, paths.lake, pinned, lists)
+    if conflicts:
+        raise Refused(f"rule #6: the VACUUM list has files a pinned cut reads: {conflicts}")
+    return report
+
+
+def dry_run_rule6(paths: Paths, lake: Path, res: Mapping[str, Any],
+                  pinned: Mapping[str, Mapping[str, int]] | None) -> dict[str, Any]:
+    """Rule #6 on Delta's dry-run lists: reported, never a failure (owner decision 1)."""
+    if pinned is None:
+        return {"checked": False, "why": "a copy: rule #6 reads the live lake's pinned cuts"}
+    report, conflicts = check_pinned(paths, lake, pinned,
+                                     {t: r["paths"] for t, r in res.items()})
+    return {"checked": True, "tables": report, "conflicts": conflicts}
 
 
 # --- backup ----------------------------------------------------------------------------------
@@ -418,6 +497,9 @@ def run(op: str, tables: Sequence[str], ops: Ops, paths: Paths, *, lake: Path | 
                               "live lake")
             container_lake = "/data/" + str(target.resolve().relative_to(paths.data.resolve()))
         if op == "vacuum":
+            if not live:
+                raise Refused("a real VACUUM runs on the live lake only: rule #6 reads the "
+                              "live lake's pinned cuts")
             if approved is None:
                 raise Refused("make vacuum needs the approved dry-run file (APPROVED=...)")
             bad = [t for t in tables if not approved["tables"].get(t, {}).get("eligible")]
@@ -430,6 +512,9 @@ def run(op: str, tables: Sequence[str], ops: Ops, paths: Paths, *, lake: Path | 
             take_leases(paths, rep.token, ops, rep)
             try:
                 rep.preconditions = preconditions(op, paths, ops.read_state())
+                if op == "vacuum" and approved is not None:
+                    rep.preconditions["rule6"] = vacuum_rule6(
+                        paths, tables, approved, rep.preconditions["pinned"], ops.now())
                 if ops.job_running():
                     raise Refused(f"the streaming job ({JOB}) started meanwhile")
             except Refused:
@@ -463,13 +548,16 @@ def run(op: str, tables: Sequence[str], ops: Ops, paths: Paths, *, lake: Path | 
             rep.checks, rep.problems = check_optimize(paths, target, tables, before)
         elif op == "vacuum-dry":
             res, rep.problems = dry_run_result(paths, target, rep.job, ops.now())
+            rule6 = dry_run_rule6(paths, target, res,
+                                  rep.preconditions.get("pinned") if live else None)
             rep.checks = {"tables": {t: {k: v for k, v in r.items() if k != "paths"}
-                                     for t, r in res.items()}}
+                                     for t, r in res.items()}, "rule6": rule6}
             saved = paths.data / "status" / f"vacuum-dry-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json"
             saved.parent.mkdir(parents=True, exist_ok=True)
             saved.write_text(json.dumps({"token": rep.token, "lake": str(target),
                                          "retain_hours": RETAIN_HOURS, "tables": res,
-                                         "problems": rep.problems}, indent=1, default=str),
+                                         "rule6": rule6, "problems": rep.problems},
+                                        indent=1, default=str),
                              encoding="utf-8")
             rep.saved = str(saved)
         elif op == "vacuum" and approved is not None:
