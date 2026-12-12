@@ -127,16 +127,27 @@ def test_vacuum_dry_run_equals_the_independent_list(
     assert old.exists() and young.exists()
 
 
-def test_check_versions_reads_files_and_reports_a_deleted_one(spark: SparkSession,
-                                                              tmp_path: Path) -> None:
+def _file_added_at(table: str, version: int) -> str:
+    """The one data file commit `version` added, read from that commit. Not by name order:
+    the names carry a random UUID, so the first name sorted is any version's (WHAT_BROKE)."""
+    files = [unquote(a["add"]["path"]) for v, acts in dl.read_commits(Path(table))
+             if v == version for a in acts if "add" in a]
+    assert len(files) == 1, files
+    return files[0]
+
+
+@pytest.mark.parametrize("deleted_from,unreadable", [(0, [0, 1, 2]), (1, [1, 2])],
+                         ids=["version-0-file", "version-1-file"])
+def test_check_versions_reads_files_and_reports_a_deleted_one(
+        spark: SparkSession, tmp_path: Path, deleted_from: int, unreadable: list[int]) -> None:
     from streaming import maintenance as m
 
     t = str(tmp_path / "t")
-    _small_table(spark, t, 3)
-    first = sorted(_referenced(t))[0]
-    (Path(t) / first).unlink()            # a file every version lists: none may read
+    _small_table(spark, t, 3)                     # v0, v1, v2: one file each
+    (Path(t) / _file_added_at(t, deleted_from)).unlink()   # listed by versions from it to v2
     chk = m.run_table(spark, "check-versions", "control", t, 168)
-    assert chk["mismatch_count"] == 3, chk
+    assert [b["version"] for b in chk["mismatches"]] == unreadable, chk
+    assert chk["mismatch_count"] == len(unreadable), chk
     assert all(isinstance(b["spark"], str) for b in chk["mismatches"]), chk
     assert m.table_failed("check-versions", chk)
 
