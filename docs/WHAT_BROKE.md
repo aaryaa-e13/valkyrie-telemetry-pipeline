@@ -824,3 +824,30 @@ None of this touches the pipeline.
   turns Delta's 7-day check off in its session (D1 A). V5 ran after V2.
 - **Fix:** V5 first resets the check to Delta's default and asserts it is on, as V6 and V7
   already did.
+
+### A test that passed by chance: it picked a file by its random name (Phase 3 slice 6a, my test)
+- **Symptom:** in the whole Spark suite at the 6b pre-gate commit,
+  `test_check_versions_reads_files_and_reports_a_deleted_one` failed: 2 versions could not
+  be read, and it expected 3. It had passed the only other time it ran.
+- **Cause:** the test meant to delete "a file every version lists", and took the first of
+  the table's file names, sorted. The names carry a random UUID, so that was the file of
+  version 0, 1 or 2, each with chance 1/3, and only version 0's is listed by every version.
+  It passed about 1 time in 3. `check-versions` itself was right: a scratch run deleted
+  each version's file in turn, and it reported exactly versions 0-2, 1-2 and 2.
+- **Fix:** the test takes the file that version 0's commit added and asserts which versions
+  fail, [0, 1, 2], not only how many; a second case deletes version 1's file and expects
+  [1, 2]. A grep of the tests found no other pick by sorted file name.
+
+### VACUUM's pinned-cut rule refused the live dry run, and its advice could not help (Phase 3 slice 6a, my rule)
+- **Symptom:** `make vacuum-dry BACKUP=pre-vacuum` exited 2: `pinned cuts before the newest
+  OPTIMIZE {'replay silver': (233, 269)}: run one smoke and make gold first`.
+- **Cause:** the rule was a proxy. Every pinned cut (control, replay, gold) had to be at or
+  after each cut table's newest OPTIMIZE, because an OPTIMIZE removes files that older
+  versions still list. Slice 5's last replay read silver v233, and the OPTIMIZE was v269.
+  A smoke and `make gold` move the control and gold cuts, never a replay's, so the advice
+  could not clear it. And with orphans only (Q3 A), that VACUUM could not delete a file
+  any version lists.
+- **Fix (owner decision):** the rule checks the files themselves: no file in the VACUUM list
+  may be listed by a version a pinned cut reads. The dry run reports it, and the real
+  VACUUM refuses. A unit test and a Spark test cover it; the Spark test makes Delta's own
+  VACUUM list the files an OPTIMIZE removed (D3.11).

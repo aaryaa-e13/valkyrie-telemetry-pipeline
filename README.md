@@ -159,8 +159,8 @@ One Spark process runs two streaming queries, each with a 10 s trigger.
 | `make gold-unlock CONFIRM=1` | Operator action, fallback only: deletes a stale gold lease (only with the owner's OK). `make gold` takes a provably stale lease over by itself (D3.10) | nothing | seconds |
 | `make optimize [TABLES=silver,control] [BACKUP=label] [LAKE=copy]` | OPTIMIZE (file compaction) in `spark-batch`. The job must be stopped and caught up; the wrapper holds both leases, checks that the rows did not change and that every old version still reads, then releases them. `BACKUP=` takes a dated, sha256-checked copy first; `LAKE=` works on a copy (D3.11) | nothing | not measured yet (6a report) |
 | `make lake-backup BACKUP=label` | A dated copy of `data/lake`, `data/checkpoints` and `data/status` in `data/backup/<UTC>-label/` (file times kept, every file's sha256 checked on the copy), taken with the job stopped and both leases held (D3.11) | nothing | not measured yet (6a report) |
-| `make vacuum-dry [BACKUP=label]` | VACUUM DRY RUN (RETAIN 168 HOURS) of every table, compared file by file with an independent list from the Delta log and the folder; deletes nothing; saves the list to `data/status/vacuum-dry-*.json` (D3.11) | nothing | not measured yet (6a report) |
-| `make vacuum CONFIRM=1 APPROVED=data/status/vacuum-dry-X.json TABLES=..` | Deletes files: only what the approved dry run listed, only on tables whose list holds orphans only, never the gold tables, never below 168 hours; then checks every version still reads. Only with the owner's OK (D3.11) | nothing | not measured yet (6a report) |
+| `make vacuum-dry [BACKUP=label]` | VACUUM DRY RUN (RETAIN 168 HOURS) of every table, compared file by file with an independent list from the Delta log and the folder; reports any listed file that a pinned cut (control, replay, gold) still reads; deletes nothing; saves the list to `data/status/vacuum-dry-*.json` (D3.11) | nothing | not measured yet (6a report) |
+| `make vacuum CONFIRM=1 APPROVED=data/status/vacuum-dry-X.json TABLES=..` | Deletes files: only what the approved dry run listed, only on tables whose list holds orphans only, never the gold tables, never below 168 hours, never a file a pinned cut still reads (refused); then checks every version still reads. Only with the owner's OK (D3.11) | nothing | not measured yet (6a report) |
 | `make smoke-gold` | Bad-data run; gold with the job running; both lease probes; the replay of its SEA match; gold at the replay's cut, R13 after each gold run; the gold change must be exactly the SEA match; gold again is "up to date"; leaves Spark stopped (D3.9) | 248-269 events | 14.4-14.6 min |
 | `make verify MANIFEST=... [LAYER=bronze\|silver\|all\|gold]` | Read-only check of one run against its manifest. R12's replay audit checks only replays newer than the last verified one (`data/status/r12_verified.json`); `VERIFY_ARGS=--all-replays` re-checks every replay, `VERIFY_ARGS="--replay-id X"` one. R13 (gold) runs with `LAYER=gold` or `VERIFY_ARGS=--gold` | nothing | about 5-6.5 min (the full `--all-replays` audit over 3 replays: 388 s) |
 | `make timing-check MANIFEST=...` | Reads a run back from Kafka: was any event sent before its `event_time`? | nothing | seconds |
@@ -236,6 +236,18 @@ boundaries and once inside bronze), not for every possible failure.
   Kafka's topic id (D2.2).
 - **Small scale.** Runs are tens to about 260 events. No benchmark yet (Phase 10).
 - The Phase 1 limits on a single broker, a single writer and the status file still apply.
+
+### Known limits (Phase 3, found in slice 6a)
+
+- **`make demo` can fail R4/R5 with nothing lost.** A backfill run's labels (on time,
+  slightly late, very late) hold only if the run spans less than the watermark delay
+  W = 60 s. A demo run spans up to about 50 min and is sent while the job runs, so Kafka can
+  split it over several silver batches. An earlier batch then moves the watermark past the
+  run's own older events, which are routed late (as R6a requires) although labelled on
+  time. On an isolated demo run (for example on a fresh lake) verify then fails R4/R5;
+  the other rules are not affected. `make smoke` stays below W by construction (at most
+  48 s). The exact check, which judges R4/R5 only where the labels hold, is Phase 4's first
+  item (D3.11).
 
 ## Real-data check (research, not part of the pipeline)
 

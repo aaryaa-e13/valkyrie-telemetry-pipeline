@@ -2265,8 +2265,8 @@ gate), approved for 6a with these decisions:
   P == C == T; caught up (bronze's newest version is the one silver's batch C consumed;
   the newest recorded cut equals the current versions of silver, late, DLQ and
   resolutions, ignoring commits with no data change); no incomplete replay or gold run.
-  VACUUM also needs the newest gold run at the newest cut, and every pinned cut at or
-  after each table's newest OPTIMIZE.
+  VACUUM also needs the newest gold run at the newest cut. Rule #6 (exact since the
+  overnight STOP, below): no file a VACUUM deletes is listed by a version a pinned cut reads.
 - **VACUUM:** `RETAIN 168 HOURS`, never less (refused by the wrapper and by Delta); a dry
   run first; an independent list from the Delta log and the directory; going on needs
   dry run == independent list file by file, every orphan 0 rows, no listed file in the
@@ -2322,8 +2322,8 @@ late v55 and resolutions v3), with no VACUUM ever run. Decisions (project owner)
   live lake: the job must be stopped; both leases (`writer.lease`, `gold.lease`) are taken
   with one token, so the job, a replay and gold all refuse meanwhile; then P == C == T,
   caught up (bronze's newest version consumed, no data commit after the newest recorded
-  cut), no incomplete replay or gold run, and for VACUUM gold at the newest cut and every
-  pinned cut at or after the newest OPTIMIZE. A refusal writes nothing and leaves no
+  cut), no incomplete replay or gold run, and for VACUUM gold at the newest cut and
+  rule #6 (below). A refusal writes nothing and leaves no
   lease; a failed check after the job keeps the leases. `BACKUP=label` copies lake,
   checkpoints and status (file times kept) and checks every file's sha256 on the copy.
   `LAKE=` runs on a copy under `data/` instead (no lease). `make lake-backup BACKUP=label`
@@ -2382,7 +2382,7 @@ Decisions (project owner):
   | smoke-faults E (`after_dlq`), replay points R | `tiny-dlq`, `tiny-sea` (bad data 100 %) | never judged: bad-data run | - |
   | `make smoke-bad`, `smoke-replay`, `smoke-gold` | `config.bad.yaml` (bad data 20 %) | never judged: bad-data run (8 saved runs: 3 + 3 + 2) | - |
   | smoke-faults gold points | no sends | - | - |
-  | `make demo` | `config.yaml`, 20 matches, backfill, sent with the job running | judged when isolated (for example on a fresh lake) | **neither: span up to about 50 min. Open.** |
+  | `make demo` | `config.yaml`, 20 matches, backfill, sent with the job running | judged when isolated (for example on a fresh lake) | **neither: span up to about 50 min. A known limit (below).** |
 
   - **Realtime-paced:** an on-time event is sent at its event_time (a slight one at most
     0.5 W later). Every row of an earlier batch reached Kafka before it, and the job counts
@@ -2397,9 +2397,9 @@ Decisions (project owner):
   - Why A, B and C are never isolated: B's timeline is 30 min old and C and A' come after
     it. C is sent at least 80 s after A ends. A' is sent after C, and every tiny run spans
     more than W.
-  - **Open (6a report):** `make demo` can fail R4/R5 the same way smoke 4 did, and the two
-    "one silver batch" modes rest on that third reason. Nothing changes for them in 6a
-    without a decision.
+  - `make demo` can fail R4/R5 the same way smoke 4 did, and the two "one silver batch"
+    modes rest on that third reason: decided below (the overnight STOPs, decisions 2
+    and 3).
 - **S2:** a failing verify keeps every rule's verdict in the SUMMARY. `orchestrator.verify()`
   fills the SUMMARY before it raises. smoke-restart's evidence, smoke-replay's "same id
   again" verify and smoke-faults' `inside_bronze` attempts now save `rule_verdicts` too.
@@ -2414,3 +2414,47 @@ Decisions (project owner):
     19,087 and 16,290 ms against 16,706 and 16,040 ms.
   - The OPTIMIZE stays in place: its content is proven identical. README does not
     recommend OPTIMIZE, and no routine OPTIMIZE is scheduled.
+
+**The overnight STOPs and their decisions (2026-12-12; `docs/plans/phase3-slice6a-overnight.md`).**
+Two STOPs: the live VACUUM dry run was refused by rule #6, and the whole Spark suite at the
+pause commit (`62504b0`) failed one test. Decisions (project owner):
+- **1. Rule #6 is exact (V-A, refined).** The old rule was a proxy: every pinned cut had to be
+  at or after each cut table's newest OPTIMIZE, because an OPTIMIZE removes files that older
+  versions still list. Slice 5's last replay read silver v233 and the OPTIMIZE is v269, so
+  the live dry run was refused; its advice ("run one smoke and make gold first") cannot
+  move a replay's cut (WHAT_BROKE). Now:
+  - **The rule:** no file in the VACUUM list may be listed by a version a pinned cut reads:
+    the newest control cut, the newest completed replay and the newest gold run, per cut
+    table (silver, late, DLQ, resolutions). Read from the Delta log's JSON commits
+    (stdlib). A cut table whose log cannot be read from commit 0, or a pinned version the
+    table does not have, counts as a conflict.
+  - **The dry run reports it** (`rule6` in the MAINTENANCE line and the saved list), never
+    as a failure. **The real VACUUM refuses** (exit 2, before the copy and the job): it
+    checks the approved list plus the independent list recomputed at that moment, which
+    adds the files that aged since the dry run.
+  - A real VACUUM on a copy is refused (the rule reads the live lake's cuts); a dry run
+    on a copy says "not checked".
+  - Under Q3 A this is a second line of defence: an orphan is in no version, so it never
+    conflicts, and a removed file already makes its table ineligible.
+  - Tests: 5 unit tests (`tests/unit/test_maintenance_run.py`) and one Spark test on a
+    real Delta table (`test_rule6_a_file_a_pinned_cut_reads_is_listed_by_vacuum_and_refused`):
+    an OPTIMIZE whose tombstones are 8 days old, Delta's dry run lists the 3 files it
+    removed, a replay pinned at v1 is refused with the files of v0 and v1, and a cut pinned
+    after the OPTIMIZE blocks nothing.
+  - After the VACUUM, if `gold/_runs` is in it: `make verify LAYER=gold` must give R13 PASS
+    (its VACUUM START and END commits are on the gold runs table).
+- **2. `make demo` and R4/R5: a known limit** (README, Known limits). A demo run spans up to
+  about 50 min and is sent while the job runs, so verify can fail R4/R5 on an isolated
+  demo run with nothing lost. The exact gate (verify judges R4/R5 only for a run that is
+  realtime-paced, spans less than W, or reached silver in one batch; otherwise "not
+  checkable") is **Phase 4's first item**.
+- **3. smoke-restart and `inside_bronze`:** "one silver batch" is accepted as the reason
+  their on-time labels hold (above). Phase 4's gate will enforce it.
+- **4. The failed test** was the test, not the code: it deleted the file whose random name
+  sorted first, so it passed about 1 time in 3 (WHAT_BROKE). It now deletes the file the
+  commit of version 0 added and asserts versions [0, 1, 2]; a second case deletes version
+  1's file and asserts [1, 2].
+- **5.** The 11 Spark files the STOP left unrun ran at `62504b0` first, for information only
+  (any failure: STOP). All 11 passed: 115 tests, every file exit 0, 0 OOM kills, 0 swap;
+  the highest anon peak 3.101 GiB (`test_verify_oracle.py`), none flagged; 4,227 s. The
+  fixes then commit as X'; 6b's gate runs at X'.
