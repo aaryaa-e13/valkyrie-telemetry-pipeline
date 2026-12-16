@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ from streaming import maintenance as m
 DAY = 86400.0
 NOW = 1_800_000_000.0
 CUT = {"silver_version": 3, "late_version": 1, "dlq_version": 1, "resolutions_version": 0}
+SAVED = datetime.fromtimestamp(NOW - 3600, UTC).isoformat()     # an approved list, 1 h old
 
 
 # --- a fake Delta table -----------------------------------------------------------------------
@@ -193,10 +195,13 @@ class World:
         self.on_job: Any = None
         self.held_during_job: list[str | None] = []
         self.paths: mr.Paths | None = None
+        self.allowed: list[str | None] = []
 
     def ops(self) -> mr.Ops:
-        def job(op: str, tables: Sequence[str], lake_: str, token: str) -> tuple[int, str]:
+        def job(op: str, tables: Sequence[str], lake_: str, token: str,
+                allowed: str | None = None) -> tuple[int, str]:
             self.calls.append(f"{op} {','.join(tables)} {lake_}")
+            self.allowed.append(allowed)
             if self.paths is not None:
                 h = lease.read(self.paths.gold_lease)
                 self.held_during_job.append(h.holder if h else None)
@@ -293,6 +298,7 @@ def test_vacuum_dry_compares_and_saves_the_list(tmp_path: Path) -> None:
     assert (t["files"], t["eligible"], t["dry_run_equals_independent"]) == (1, True, True)
     saved = json.loads(Path(rep.saved or "").read_text())
     assert saved["tables"]["control"]["paths"] == ["o1.parquet"]
+    assert saved["saved_at"] == datetime.fromtimestamp(NOW, UTC).isoformat()    # the 24 h rule
     # a file Delta lists that the independent list does not have: a problem, exit 1
     orphan(ctl, "o2.parquet", 0, 1)
 
@@ -362,14 +368,14 @@ def test_rule6_the_dry_run_reports_a_pinned_file_and_the_vacuum_refuses(
     assert saved["rule6"]["tables"]["silver"]["conflicts"]["replay v0"] == [gone]
     # the real VACUUM refuses before the copy and the job, even with the list "approved"
     w.calls.clear()
-    approved = {"tables": {"silver": {"eligible": True, "paths": [gone]}}}
+    approved = {"saved_at": SAVED, "tables": {"silver": {"eligible": True, "paths": [gone]}}}
     rep = mr.run("vacuum", ["silver"], ops, paths, approved=approved, backup_label="pre-v",
                  token="mt-t")
     assert rep.exit_code == 2 and "rule #6" in (rep.refused or "") and gone in rep.refused
     assert w.calls == [] and rep.backup is None and not (paths.data / "backup").exists()
     assert not paths.writer_lease.exists() and not paths.gold_lease.exists()
     # a file that aged since the dry run (not in the approved list) refuses too
-    approved = {"tables": {"silver": {"eligible": True, "paths": []}}}
+    approved = {"saved_at": SAVED, "tables": {"silver": {"eligible": True, "paths": []}}}
     rep = mr.run("vacuum", ["silver"], ops, paths, approved=approved, token="mt-t")
     assert rep.exit_code == 2 and gone in (rep.refused or "") and w.calls == []
 
@@ -378,7 +384,8 @@ def test_rule6_orphans_of_a_cut_table_pass_and_the_vacuum_runs(tmp_path: Path) -
     paths, w = lake(tmp_path), World()
     late = paths.table("late")
     orphan(late, "o1.parquet", 0, 9)
-    approved = {"tables": {"late": {"eligible": True, "paths": ["o1.parquet"]}}}
+    approved = {"saved_at": SAVED,
+                "tables": {"late": {"eligible": True, "paths": ["o1.parquet"]}}}
 
     def vacuum(op: str) -> None:
         if op == "vacuum":
@@ -399,7 +406,7 @@ def test_rule6_a_copy_refuses_the_real_vacuum_and_its_dry_run_says_unchecked(
     paths, w = lake(tmp_path), World()
     copy = paths.data / "backup" / "x" / "lake"
     (copy / "_control" / "silver_batches").mkdir(parents=True)
-    approved = {"tables": {"control": {"eligible": True, "paths": []}}}
+    approved = {"saved_at": SAVED, "tables": {"control": {"eligible": True, "paths": []}}}
     rep = mr.run("vacuum", ["control"], w.ops(), paths, lake=copy, approved=approved,
                  token="mt-t")
     assert rep.exit_code == 2 and "live lake only" in (rep.refused or "") and w.calls == []
@@ -411,7 +418,7 @@ def test_vacuum_needs_an_approved_eligible_list(tmp_path: Path) -> None:
     paths = lake(tmp_path)
     rep = mr.run("vacuum", ["control"], World().ops(), paths, token="mt-t")
     assert rep.exit_code == 2 and "approved" in (rep.refused or "")
-    approved = {"tables": {"control": {"eligible": False, "paths": []}}}
+    approved = {"saved_at": SAVED, "tables": {"control": {"eligible": False, "paths": []}}}
     rep = mr.run("vacuum", ["control"], World().ops(), paths, approved=approved, token="mt-t")
     assert rep.exit_code == 2 and "not eligible" in (rep.refused or "")
 
@@ -420,7 +427,8 @@ def test_vacuum_deletes_exactly_the_approved_files(tmp_path: Path) -> None:
     paths, w = lake(tmp_path), World()
     ctl = paths.table("control")
     orphan(ctl, "o1.parquet", 0, 9)
-    approved = {"tables": {"control": {"eligible": True, "paths": ["o1.parquet"]}}}
+    approved = {"saved_at": SAVED,
+                "tables": {"control": {"eligible": True, "paths": ["o1.parquet"]}}}
 
     def vacuum(op: str) -> None:
         if op == "vacuum":
@@ -438,7 +446,7 @@ def test_vacuum_deletes_exactly_the_approved_files(tmp_path: Path) -> None:
 def test_vacuum_that_deleted_a_listed_file_fails(tmp_path: Path) -> None:
     paths, w = lake(tmp_path), World()
     ctl = paths.table("control")
-    approved = {"tables": {"control": {"eligible": True, "paths": []}}}
+    approved = {"saved_at": SAVED, "tables": {"control": {"eligible": True, "paths": []}}}
 
     def vacuum(op: str) -> None:
         (ctl / "part-00000.parquet").unlink()
@@ -525,3 +533,175 @@ def test_an_existing_backup_folder_refuses_and_releases_the_leases(tmp_path: Pat
         rep = mr.run("backup", [], World().ops(), paths, backup_label="b", token="mt-t")
     assert rep.exit_code == 2 and not paths.writer_lease.exists()
     assert not paths.gold_lease.exists()
+
+
+# --- the real VACUUM's checked list and the 24-hour rule (owner, 2026-12-16) ----------------
+
+def _hours_ago(h: float) -> str:
+    return datetime.fromtimestamp(NOW - h * 3600, UTC).isoformat()
+
+
+@pytest.mark.parametrize("saved_at,match", [
+    (None, "no saved_at"),
+    ("not a time", "no saved_at"),
+    (_hours_ago(24.5), "24.5 hours old"),
+    (_hours_ago(-0.5), "in the future"),
+])
+def test_vacuum_refuses_an_approved_list_older_than_24_hours(tmp_path: Path, saved_at: Any,
+                                                             match: str) -> None:
+    paths, w = lake(tmp_path), World()
+    approved: dict[str, Any] = {"tables": {"control": {"eligible": True, "paths": []}}}
+    if saved_at is not None:
+        approved["saved_at"] = saved_at
+    rep = mr.run("vacuum", ["control"], w.ops(), paths, approved=approved, token="mt-t")
+    assert rep.exit_code == 2 and match in (rep.refused or ""), rep.refused
+    assert w.calls == [] and not paths.writer_lease.exists() and not paths.gold_lease.exists()
+    # 23.9 hours old passes this rule (and stops at the next one here)
+    approved = {"saved_at": _hours_ago(23.9),
+                "tables": {"control": {"eligible": False, "paths": []}}}
+    rep = mr.run("vacuum", ["control"], w.ops(), paths, approved=approved, token="mt-t")
+    assert rep.exit_code == 2 and "not eligible" in (rep.refused or ""), rep.refused
+
+
+def test_the_checked_list_allows_approved_files_and_aged_orphans_with_0_rows_only(
+        tmp_path: Path) -> None:
+    paths = lake(tmp_path)
+    ctl = paths.table("control")
+    orphan(ctl, "o-approved.parquet", 0, 9)
+    orphan(ctl, "o-aged.parquet", 0, 7.5)            # aged past 7 days since the dry run
+    orphan(ctl, "o-soon.parquet", 0, 7 - 0.5 / 24)   # ages within the next hour
+    orphan(ctl, "o-young.parquet", 0, 5)             # not within the hour: not in the list
+    approved = {"tables": {"control": {"eligible": True, "paths": ["o-approved.parquet"]}}}
+    got = mr.vacuum_allowed(paths, ["control"], approved, NOW)
+    assert got == {"valid_until": NOW + 3600, "tables": {"control": {
+        "paths": ["o-aged.parquet", "o-approved.parquet", "o-soon.parquet"],
+        "aged_orphans": ["o-aged.parquet", "o-soon.parquet"]}}}
+    # an aged orphan with rows: refused, named
+    orphan(ctl, "o-rows.parquet", 3, 8)
+    with pytest.raises(mr.Refused, match="orphan with 3 rows o-rows.parquet"):
+        mr.vacuum_allowed(paths, ["control"], approved, NOW)
+    (ctl / "o-rows.parquet").unlink()
+    # a removed file: never, even when the approved list names it (Q3 A)
+    commit(ctl, 1, [{"silver_query_id": "q-1", "batch_id": 6, **CUT}], name="new.parquet",
+           remove="part-00000.parquet", removed_at=NOW - 8 * DAY)
+    approved["tables"]["control"]["paths"].append("part-00000.parquet")
+    with pytest.raises(mr.Refused, match="removed file part-00000.parquet"):
+        mr.vacuum_allowed(paths, ["control"], approved, NOW)
+
+
+def test_the_checked_list_refuses_a_removed_file_that_ages_within_the_hour(
+        tmp_path: Path) -> None:
+    paths = lake(tmp_path)
+    ctl = paths.table("control")
+    commit(ctl, 1, [{"silver_query_id": "q-1", "batch_id": 6, **CUT}], name="new.parquet",
+           remove="part-00000.parquet", removed_at=NOW - 7 * DAY + 1800)   # in 30 min
+    approved = {"tables": {"control": {"eligible": True, "paths": []}}}
+    assert fc.vacuum_candidates(ctl, NOW, 168)["files"] == []               # not yet
+    with pytest.raises(mr.Refused, match="removed file part-00000.parquet"):
+        mr.vacuum_allowed(paths, ["control"], approved, NOW)
+
+
+def test_the_real_vacuum_hands_the_job_its_checked_list_and_checks_against_it(
+        tmp_path: Path) -> None:
+    paths, w = lake(tmp_path), World()
+    ctl = paths.table("control")
+    orphan(ctl, "o1.parquet", 0, 9)
+    orphan(ctl, "o2.parquet", 0, 7.5)                # aged since the dry run, 0 rows
+    orphan(ctl, "o3.parquet", 0, 2)                  # young: a VACUUM must not delete it
+    approved = {"saved_at": SAVED,
+                "tables": {"control": {"eligible": True, "paths": ["o1.parquet"]}}}
+    seen: list[dict[str, Any]] = []
+    extra: list[str] = []
+
+    def job(op: str, tables: Sequence[str], lake_: str, token: str,
+            allowed: str | None = None) -> tuple[int, str]:
+        w.calls.append(op)
+        if op != "vacuum":
+            return 0, ""
+        assert allowed is not None and allowed.startswith("/data/status/")
+        seen.append(json.loads((paths.data / allowed[len("/data/"):]).read_text()))
+        for f in ["o1.parquet", "o2.parquet", *extra]:
+            (ctl / f).unlink()
+        commit(ctl, len(seen) * 2 - 1, None, op="VACUUM START")      # v1, v2; then v3, v4
+        commit(ctl, len(seen) * 2, None, op="VACUUM END")
+        rec = {"msg": "maintenance table", "table": "control",
+               "dry_run_before": ["o1.parquet", "o2.parquet"]}
+        return 0, json.dumps(rec) + "\n"
+
+    ops = w.ops()
+    ops.run_job = job
+    rep = mr.run("vacuum", ["control"], ops, paths, approved=approved, token="mt-t")
+    assert rep.exit_code == 0, (rep.refused, rep.problems)
+    assert seen == [{"token": "mt-t", "valid_until": NOW + 3600,
+                     "tables": {"control": ["o1.parquet", "o2.parquet"]}}]
+    assert rep.preconditions["approved_age_hours"] == 1.0
+    assert rep.preconditions["checked_list"]["aged_orphans"] == {"control": ["o2.parquet"]}
+    c = rep.checks["control"]
+    assert (c["deleted"], c["aged_since_dry_run"], c["dry_run_before_vacuum"]) == (
+        2, ["o2.parquet"], 2)
+    # a VACUUM that deleted a file outside the checked list: a problem, leases kept
+    orphan(ctl, "o4.parquet", 0, 9)
+    approved["tables"]["control"]["paths"] = ["o4.parquet"]
+    for f in ("o1.parquet", "o2.parquet"):
+        orphan(ctl, f, 0, 9)
+    extra.extend(["o4.parquet", "o3.parquet"])
+    rep = mr.run("vacuum", ["control"], ops, paths, approved=approved, token="mt-t2")
+    assert rep.exit_code == 1
+    assert rep.problems == ["control: deleted but neither approved nor an aged orphan with "
+                            "0 rows in the checked list: ['o3.parquet']"], rep.problems
+    assert lease.read(paths.writer_lease).holder == "mt-t2"
+
+
+def test_a_job_refusal_is_reported_with_its_reason(tmp_path: Path) -> None:
+    paths, w = lake(tmp_path), World()
+    approved = {"saved_at": SAVED, "tables": {"control": {"eligible": True, "paths": []}}}
+
+    def job(op: str, tables: Sequence[str], lake_: str, token: str,
+            allowed: str | None = None) -> tuple[int, str]:
+        rec = {"msg": "maintenance refused", "error": "Delta's DRY RUN lists 1 files ..."}
+        return 2, json.dumps(rec) + "\n"
+
+    ops = w.ops()
+    ops.run_job = job
+    rep = mr.run("vacuum", ["control"], ops, paths, approved=approved, token="mt-t")
+    assert rep.exit_code == 1 and rep.problems == [
+        "the maintenance job exited 2: [\"Delta's DRY RUN lists 1 files ...\"]"]
+
+
+# --- the job's side: Delta's DRY RUN right before the VACUUMs (no Spark) ---------------------
+
+def test_the_job_reads_its_checked_list(tmp_path: Path) -> None:
+    f = tmp_path / "allowed.json"
+    with pytest.raises(m.Refused, match="needs --allowed"):
+        m.load_allowed(None, "mt-t", ["control"])
+    f.write_text("{")
+    with pytest.raises(m.Refused, match="does not read"):
+        m.load_allowed(str(f), "mt-t", ["control"])
+    f.write_text(json.dumps({"token": "mt-x", "valid_until": NOW, "tables": {"control": []}}))
+    with pytest.raises(m.Refused, match="not 'mt-t'"):
+        m.load_allowed(str(f), "mt-t", ["control"])
+    with pytest.raises(m.Refused, match=r"no list for \['late'\]"):
+        m.load_allowed(str(f), "mt-x", ["control", "late"])
+    f.write_text(json.dumps({"token": "mt-t", "valid_until": NOW,
+                             "tables": {"control": ["a.parquet"]}}))
+    assert m.load_allowed(str(f), "mt-t", ["control"]) == ({"control": {"a.parquet"}}, NOW)
+    # without --allowed the job refuses before Spark starts (a copy: no lease needed)
+    assert m.main(["--op", "vacuum", "--tables", "control", "--lake", str(tmp_path)]) == 2
+
+
+def test_the_job_refuses_a_dry_run_file_outside_its_checked_list(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    lists = {"control": ["a.parquet", "b.parquet"], "late": ["c.parquet"]}
+    monkeypatch.setattr(m, "run_table", lambda spark, op, name, table, h: (
+        {"table": name, "files": lists[name]} if op == "vacuum-dry" else pytest.fail(op)))
+    ok = {"control": {"a.parquet", "b.parquet"}, "late": {"c.parquet", "d.parquet"}}
+    assert m.dry_run_before_vacuum(None, ["control", "late"], "/lake", 168, ok, NOW,
+                                   clock=lambda: NOW) == lists
+    short = {**ok, "control": {"a.parquet"}}
+    with pytest.raises(m.Refused, match=r"lists 1 files .*'control: b.parquet'"):
+        m.dry_run_before_vacuum(None, ["control", "late"], "/lake", 168, short, NOW,
+                                clock=lambda: NOW)
+    with pytest.raises(m.Refused, match="valid_until passed"):
+        m.dry_run_before_vacuum(None, ["control", "late"], "/lake", 168, ok, NOW,
+                                clock=lambda: NOW + 1)
+    assert m.not_allowed(lists, short) == ["control: b.parquet"]

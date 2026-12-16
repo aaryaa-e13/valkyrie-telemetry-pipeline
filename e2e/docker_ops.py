@@ -163,11 +163,14 @@ def service_running(service: str, project: str = "valkyrie") -> bool:
 
 
 def run_maintenance_job(op: str, tables: Sequence[str], lake: str, token: str,
-                        retain_hours: int) -> Result:
-    """Run streaming.maintenance in the read-write spark-batch container (slice 6a)."""
+                        retain_hours: int, allowed: str | None = None) -> Result:
+    """Run streaming.maintenance in the read-write spark-batch container (slice 6a);
+    `allowed` is the real VACUUM's checked list (a path inside the container)."""
     cmd = [*COMPOSE, "--profile", "batch", "run", "--rm", "-T", "spark-batch",
            "python", "-m", "streaming.maintenance", "--op", op, "--lake", lake,
            "--token", token, "--retain-hours", str(retain_hours)]
     if tables:
         cmd += ["--tables", ",".join(tables)]
+    if allowed:
+        cmd += ["--allowed", allowed]
     return run(cmd, timeout=3600)

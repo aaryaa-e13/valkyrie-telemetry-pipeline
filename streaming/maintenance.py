@@ -13,7 +13,11 @@ Operations (one JSON log line `maintenance table` per table, then `maintenance d
     vacuum-dry      VACUUM ... RETAIN H HOURS DRY RUN: the files it would delete
                     (relative to the table); writes nothing (D3.2 P5)
     vacuum          VACUUM ... RETAIN H HOURS (CONFIRM=1 in the Makefile); never the two
-                    gold tables (their VACUUM commits would trip R13g, pin V4, Q3 A)
+                    gold tables (their VACUUM commits would trip R13g, pin V4, Q3 A).
+                    Needs --allowed, the wrapper's checked list for this run (owner,
+                    2026-12-16): first Delta's DRY RUN of EVERY named table, right before
+                    the VACUUMs; a listed file not in that list refuses the run (exit 2,
+                    nothing deleted). No VACUUM starts after the list's `valid_until`
     check-versions  every version 0..latest: the rows Spark READS (every file opened, not
                     the stats answer of count()) == the Delta log's count (stdlib
                     `reconcile` of the commits up to it); reads old versions, so the
@@ -30,11 +34,12 @@ Exit codes: 0 done; 1 an unexpected failure or a check failed; 2 refused before 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
@@ -111,6 +116,53 @@ def check_leases(lake: str, token: str) -> None:
         except lease.LeaseError as exc:
             raise Refused(f"{exc} (run maintenance through make optimize / make vacuum*)"
                           ) from None
+
+
+def load_allowed(path: str | None, token: str, names: Sequence[str]
+                 ) -> tuple[dict[str, set[str]], float]:
+    """The wrapper's checked list for a real VACUUM: per table, the files it may delete, and
+    `valid_until` (the wrapper checked every file that ages until then). Refused when the
+    list is missing or unreadable, written for another run, or lacks a named table."""
+    if not path:
+        raise Refused("--op vacuum needs --allowed, the wrapper's checked list: run it "
+                      "through make vacuum")
+    try:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+        tables, until = doc["tables"], float(doc["valid_until"])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise Refused(f"--allowed {path} does not read: {exc}") from None
+    if doc.get("token") != token:
+        raise Refused(f"--allowed {path} is for run {doc.get('token')!r}, not {token!r}")
+    if missing := [t for t in names if t not in tables]:
+        raise Refused(f"--allowed {path} has no list for {missing}")
+    return {t: set(tables[t]) for t in names}, until
+
+
+def not_allowed(listed: Mapping[str, Sequence[str]], allowed: Mapping[str, set[str]]
+                ) -> list[str]:
+    """`table: file` for each file Delta's DRY RUN listed that the checked list lacks."""
+    return [f"{t}: {p}" for t, files in listed.items() for p in sorted(set(files) - allowed[t])]
+
+
+def dry_run_before_vacuum(spark: Any, names: Sequence[str], lake: str, retain_hours: int,
+                          allowed: Mapping[str, set[str]], valid_until: float,
+                          clock: Callable[[], float] = time.time) -> dict[str, list[str]]:
+    """Delta's DRY RUN of every table right before the real VACUUMs: each listed file must
+    be in the checked list. Raises Refused (nothing deleted yet) otherwise, or when
+    `valid_until` passed meanwhile. Returns each table's list."""
+    listed: dict[str, list[str]] = {}
+    for n in names:
+        listed[n] = run_table(spark, "vacuum-dry", n, f"{lake}/{TABLES[n]}",
+                              retain_hours).get("files", [])
+        log.info("maintenance dry run before vacuum",
+                 extra={"fields": {"table": n, "files": len(listed[n])}})
+    if bad := not_allowed(listed, allowed):
+        raise Refused(f"Delta's DRY RUN lists {len(bad)} files the checked list does not "
+                      f"allow: {bad[:10]}")
+    if clock() > valid_until:
+        raise Refused("the checked list's valid_until passed during the dry runs: run make "
+                      "vacuum again")
+    return listed
 
 
 def relative_to_table(table: str, path: str) -> str:
@@ -211,11 +263,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--lake", default=LIVE_LAKE)
     p.add_argument("--token", default="", help="the holder of both leases (live lake)")
     p.add_argument("--retain-hours", type=int, default=MIN_RETAIN_HOURS)
+    p.add_argument("--allowed", default=None, help="vacuum: the wrapper's checked list")
     a = p.parse_args(argv)
+    allowed: dict[str, set[str]] = {}
+    valid_until = 0.0
     try:
         names = parse_tables(a.op, a.tables)
         retain = check_retain(a.retain_hours)
         check_leases(a.lake, a.token)
+        if a.op == "vacuum":
+            allowed, valid_until = load_allowed(a.allowed, a.token, names)
     except Refused as exc:
         log.error("maintenance refused", extra={"fields": {"op": a.op, "error": str(exc)}})
         return EXIT_REFUSED
@@ -228,14 +285,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     spark.sparkContext.setLogLevel("WARN")
     allow_recorded_cut_reads(spark)          # optimize and check-versions read by version
     t0, code, failures = time.monotonic(), EXIT_OK, []
+    listed: dict[str, list[str]] = {}
     try:
+        if a.op == "vacuum":
+            listed = dry_run_before_vacuum(spark, names, a.lake, retain, allowed, valid_until)
         for name in names:
+            if a.op == "vacuum" and time.time() > valid_until:
+                raise RuntimeError(f"stopped before {name}: the checked list's valid_until "
+                                   "passed")
             rec = run_table(spark, a.op, name, f"{a.lake}/{TABLES[name]}", retain)
+            if a.op == "vacuum":
+                rec["dry_run_before"] = listed[name]
             why = table_failed(a.op, rec)
             if why:
                 failures.append(why)
             log.info("maintenance table", extra={"fields": {"op": a.op, **rec,
                                                             "failed": why}})
+    except Refused as exc:                    # the dry runs before the VACUUM: nothing deleted
+        log.error("maintenance refused", extra={"fields": {"op": a.op, "error": str(exc)}})
+        spark.stop()
+        return EXIT_REFUSED
     except Exception as exc:  # noqa: BLE001 (report, exit 1)
         failures.append(f"{type(exc).__name__}: {str(exc).strip().splitlines()[0][:400]}"
                         if str(exc).strip() else type(exc).__name__)

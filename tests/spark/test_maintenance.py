@@ -199,6 +199,42 @@ def test_rule6_a_file_a_pinned_cut_reads_is_listed_by_vacuum_and_refused(
     assert report["silver"]["conflicts"] == {}, report
 
 
+def test_the_real_vacuum_runs_deltas_dry_run_first_and_refuses_a_file_not_allowed(
+        spark: SparkSession, tmp_path: Path) -> None:
+    """The owner's hardening (2026-12-16) on a real Delta table: right before the VACUUMs the
+    job runs Delta's DRY RUN of every table. A listed file outside the wrapper's checked list
+    refuses (nothing deleted); with every listed file allowed, VACUUM deletes exactly them."""
+    import os
+    import shutil
+    import time
+
+    from streaming import maintenance as m
+
+    lake = str(tmp_path / "lake")
+    t = f"{lake}/{m.TABLES['control']}"
+    _small_table(spark, t, 2)
+    scratch = tmp_path / "empty"              # an empty file, as Spark's empty partitions
+    spark.createDataFrame([], "x int").coalesce(1).write.parquet(str(scratch))
+    empty = next(scratch.glob("part-*.parquet"))
+    old = ["part-orphan-a.snappy.parquet", "part-orphan-b.snappy.parquet"]
+    week = time.time() - 8 * 86400
+    for name in old:
+        shutil.copy(empty, Path(t) / name)
+        os.utime(Path(t) / name, (week, week))
+    until = time.time() + 3600
+    with pytest.raises(m.Refused, match="control: part-orphan-b"):
+        m.dry_run_before_vacuum(spark, ["control"], lake, 168, {"control": {old[0]}}, until)
+    assert all((Path(t) / n).exists() for n in old)                     # nothing deleted
+    listed = m.dry_run_before_vacuum(spark, ["control"], lake, 168, {"control": set(old)},
+                                     until)
+    assert listed == {"control": old}
+    m.run_table(spark, "vacuum", "control", t, 168)
+    assert not any((Path(t) / n).exists() for n in old)
+    assert _data_files(t) == _referenced(t)                  # every file a version lists kept
+    chk = m.run_table(spark, "check-versions", "control", t, 168)
+    assert chk["mismatch_count"] == 0, chk
+
+
 def test_recorded_cut_reads_refuse_a_session_that_skips_missing_files(
         spark: SparkSession) -> None:
     from streaming.spark_session import (

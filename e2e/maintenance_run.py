@@ -21,6 +21,13 @@ Live lake (data/lake). Order; each refusal is exit 2 and writes nothing:
           completed replay, the newest gold run; per cut table: silver, late, DLQ,
           resolutions). A cut table whose log cannot be read from commit 0 counts as a
           conflict. A real VACUUM on a copy is refused (the rule reads the live cuts);
+       f. the real VACUUM only, the checked list (owner, 2026-12-16): every file VACUUM
+          may delete within the next hour (the independent list at now + 1 h) is in the
+          approved list or is an orphan with 0 rows (one that aged since the dry run:
+          named); a removed file is never allowed (Q3 A), nor an orphan with rows. Written
+          to data/status/vacuum-allowed-<token>.json with `valid_until` (now + 1 h) for
+          the job, which runs Delta's DRY RUN of every table right before its VACUUMs and
+          refuses (nothing deleted) on any file not in it;
     4. `--backup LABEL`: copy data/lake, data/checkpoints and data/status to
        data/backup/<UTC>-<LABEL>/ (file times kept; lease files left out), with a sha256
        list checked on the copy;
@@ -33,12 +40,12 @@ Live lake (data/lake). Order; each refusal is exit 2 and writes nothing:
                  (e2e.faults_check.vacuum_candidates); no orphan with rows; no listed file
                  in the newest version; rule #6 (3e) on Delta's list, REPORTED (`rule6`)
                  and never a failure. Saved to data/status/vacuum-dry-<UTC>.json;
-       vacuum    needs `--approved <dry-run file>`; every table must be "eligible" in it
-                 (only orphans); the files deleted == the approved list (a file that aged
-                 past the retention since the dry run is allowed only if the independent
-                 list, recomputed now, has it: reported by name); only VACUUM START / END
-                 commits were added; every file any version lists is on disk; then
-                 check-versions;
+       vacuum    needs `--approved <dry-run file>`, saved at most 24 hours ago (owner,
+                 2026-12-16); every table must be "eligible" in it (only orphans); the
+                 files deleted == the approved list (a file that aged past the retention
+                 since the dry run only if the checked list of 3f has it: reported by
+                 name); only VACUUM START / END commits were added; every file any version
+                 lists is on disk; then check-versions;
     7. both leases released.
 
 A copy of the lake (`--lake data/backup/.../lake`): steps 1-4 and 7 are skipped (nothing
@@ -80,6 +87,8 @@ EXIT_OK, EXIT_FAILED, EXIT_REFUSED = 0, 1, 2
 JOB = "valkyrie-spark"
 OPS = ("optimize", "vacuum-dry", "vacuum", "backup")
 RETAIN_HOURS = 168
+APPROVED_MAX_AGE_S = 24 * 3600    # owner, 2026-12-16: an older approved dry run is refused
+LOOKAHEAD_S = 3600                # step 3f checks the files that age within this time
 TABLES: dict[str, str] = {               # the same names as streaming.maintenance.TABLES
     "bronze": "bronze/game_events",
     "silver": "silver/game_events",
@@ -127,7 +136,7 @@ class Ops:
 
     job_running: Callable[[], bool]
     batch_running: Callable[[], bool]
-    run_job: Callable[[str, Sequence[str], str, str], tuple[int, str]]
+    run_job: Callable[..., tuple[int, str]]  # (op, tables, lake, token[, allowed=path])
     read_state: Callable[[], State]
     now: Callable[[], float] = time.time
 
@@ -337,6 +346,56 @@ def vacuum_rule6(paths: Paths, tables: Sequence[str], approved: Mapping[str, Any
     return report
 
 
+def approved_age(approved: Mapping[str, Any], now: float) -> float:
+    """Seconds since the approved dry run was saved. Refused when the file has no
+    `saved_at`, is dated in the future, or is older than 24 hours (owner, 2026-12-16)."""
+    try:
+        saved = datetime.fromisoformat(str(approved["saved_at"])).timestamp()
+    except (KeyError, ValueError):
+        raise Refused("the approved dry run has no saved_at time (written before the 24-hour "
+                      "rule): run make vacuum-dry again") from None
+    age = now - saved
+    if age < 0:
+        raise Refused(f"the approved dry run is dated in the future ({approved['saved_at']})")
+    if age > APPROVED_MAX_AGE_S:
+        raise Refused(f"the approved dry run is {age / 3600:.1f} hours old (saved "
+                      f"{approved['saved_at']}; at most 24): run make vacuum-dry again")
+    return age
+
+
+def vacuum_allowed(paths: Paths, tables: Sequence[str], approved: Mapping[str, Any],
+                   now: float) -> dict[str, Any]:
+    """Step 3f: every file VACUUM may delete until now + LOOKAHEAD_S (the independent list
+    at that time) is approved or an orphan with 0 rows (named in `aged_orphans`); never a
+    removed file (Q3 A), never an orphan with rows. Raises Refused; returns the checked
+    list for the job: {"valid_until", "tables": {t: {"paths", "aged_orphans"}}}."""
+    until = now + LOOKAHEAD_S
+    out: dict[str, Any] = {}
+    bad: list[str] = []
+    for t in tables:
+        want = set(approved["tables"][t]["paths"])
+        try:
+            ind = fc.vacuum_candidates(paths.table(t), until, RETAIN_HOURS)["files"]
+        except ValueError as exc:
+            raise Refused(f"the checked list: {t}: {exc}") from None
+        aged = []
+        for e in ind:
+            if e["kind"] == "removed":
+                bad.append(f"{t}: removed file {e['path']}")
+            elif e["path"] in want:
+                continue
+            elif e["kind"] == "orphan" and e["rows"] == 0:
+                aged.append(e["path"])
+            else:
+                bad.append(f"{t}: {e['kind']} with {e['rows']} rows {e['path']}")
+        out[t] = {"paths": sorted(want | set(aged)), "aged_orphans": sorted(aged)}
+    if bad:
+        raise Refused(f"the checked list: {len(bad)} files VACUUM may delete within "
+                      f"{LOOKAHEAD_S // 60} min are neither approved nor an orphan with 0 rows "
+                      f"(a removed file never, Q3 A): {bad[:10]}")
+    return {"valid_until": until, "tables": out}
+
+
 def dry_run_rule6(paths: Paths, lake: Path, res: Mapping[str, Any],
                   pinned: Mapping[str, Mapping[str, int]] | None) -> dict[str, Any]:
     """Rule #6 on Delta's dry-run lists: reported, never a failure (owner decision 1)."""
@@ -451,8 +510,9 @@ def _iso(t: float | None) -> str | None:
 
 
 def check_vacuum(paths: Paths, tables: Sequence[str], approved: dict[str, Any],
-                 listing_before: dict[str, set[str]], versions_before: dict[str, int | None],
-                 now: float) -> tuple[dict[str, Any], list[str]]:
+                 allowed: Mapping[str, Any], listing_before: dict[str, set[str]],
+                 versions_before: dict[str, int | None], dry_run_before: Mapping[str, Any]
+                 ) -> tuple[dict[str, Any], list[str]]:
     out: dict[str, Any] = {}
     problems: list[str] = []
     for t in tables:
@@ -460,18 +520,20 @@ def check_vacuum(paths: Paths, tables: Sequence[str], approved: dict[str, Any],
         deleted = listing_before[t] - set(fc._data_files(p))
         want = set(approved["tables"][t]["paths"])
         aged = deleted - want
-        recomputed = {e["path"] for e in fc.vacuum_candidates(p, now, RETAIN_HOURS)["files"]}
+        checked = set(allowed["tables"][t]["paths"])
         v0 = versions_before[t]
         ops = fc.operations_after(p, -1 if v0 is None else v0)
         missing = fc.missing_referenced(p)
+        dry = dry_run_before.get(t)
         out[t] = {"deleted": len(deleted), "approved": len(want), "aged_since_dry_run":
                   sorted(aged), "not_deleted": sorted(want - deleted), "commits": ops,
-                  "missing_files": len(missing)}
+                  "missing_files": len(missing),
+                  "dry_run_before_vacuum": None if dry is None else len(dry)}
         if want - deleted:
             problems.append(f"{t}: approved but not deleted: {sorted(want - deleted)[:5]}")
-        if aged - recomputed:
-            problems.append(f"{t}: deleted but neither approved nor in the independent "
-                            f"list: {sorted(aged)[:5]}")
+        if deleted - checked:
+            problems.append(f"{t}: deleted but neither approved nor an aged orphan with 0 "
+                            f"rows in the checked list: {sorted(deleted - checked)[:5]}")
         if [o for _, o in ops] != ["VACUUM START", "VACUUM END"]:
             problems.append(f"{t}: commits after the VACUUM are {ops}, not START and END")
         if missing:
@@ -489,6 +551,8 @@ def run(op: str, tables: Sequence[str], ops: Ops, paths: Paths, *, lake: Path | 
     target = paths.lake if live else Path(lake)
     rep = Report(op, token or new_token(op), list(tables), str(target))
     container_lake = "/data/lake"
+    allowed: dict[str, Any] = {}
+    age_h: float | None = None
     try:
         if not live:
             if (target.resolve() == paths.lake.resolve()
@@ -502,6 +566,7 @@ def run(op: str, tables: Sequence[str], ops: Ops, paths: Paths, *, lake: Path | 
                               "live lake's pinned cuts")
             if approved is None:
                 raise Refused("make vacuum needs the approved dry-run file (APPROVED=...)")
+            age_h = round(approved_age(approved, ops.now()) / 3600, 2)
             bad = [t for t in tables if not approved["tables"].get(t, {}).get("eligible")]
             if bad:
                 raise Refused(f"tables {bad} are not eligible in the approved dry run "
@@ -513,8 +578,14 @@ def run(op: str, tables: Sequence[str], ops: Ops, paths: Paths, *, lake: Path | 
             try:
                 rep.preconditions = preconditions(op, paths, ops.read_state())
                 if op == "vacuum" and approved is not None:
+                    rep.preconditions["approved_age_hours"] = age_h
                     rep.preconditions["rule6"] = vacuum_rule6(
                         paths, tables, approved, rep.preconditions["pinned"], ops.now())
+                    allowed = vacuum_allowed(paths, tables, approved, ops.now())
+                    rep.preconditions["checked_list"] = {
+                        "valid_until": _iso(allowed["valid_until"]),
+                        "aged_orphans": {t: v["aged_orphans"]
+                                         for t, v in allowed["tables"].items()}}
                 if ops.job_running():
                     raise Refused(f"the streaming job ({JOB}) started meanwhile")
             except Refused:
@@ -538,11 +609,22 @@ def run(op: str, tables: Sequence[str], ops: Ops, paths: Paths, *, lake: Path | 
         return rep
     before = {t: delta_log.current_version(paths.table(t, target)) for t in tables}
     listing = {t: set(fc._data_files(paths.table(t, target))) for t in tables}
-    code, output = ops.run_job(op, tables, container_lake, rep.token)
+    if op == "vacuum":
+        checked = paths.data / "status" / f"vacuum-allowed-{rep.token}.json"
+        checked.parent.mkdir(parents=True, exist_ok=True)
+        checked.write_text(json.dumps({
+            "token": rep.token, "valid_until": allowed["valid_until"],
+            "tables": {t: v["paths"] for t, v in allowed["tables"].items()}}, indent=1),
+            encoding="utf-8")
+        code, output = ops.run_job(op, tables, container_lake, rep.token,
+                                   allowed="/data/" + checked.relative_to(paths.data).as_posix())
+    else:
+        code, output = ops.run_job(op, tables, container_lake, rep.token)
     rep.job_exit = code
     rep.job = job_lines(output)
     if code != EXIT_OK:
-        rep.problems.append(f"the maintenance job exited {code}")
+        why = [r.get("error") for r in rep.job if r.get("msg") == "maintenance refused"]
+        rep.problems.append(f"the maintenance job exited {code}" + (f": {why}" if why else ""))
     else:
         if op == "optimize":
             rep.checks, rep.problems = check_optimize(paths, target, tables, before)
@@ -554,15 +636,18 @@ def run(op: str, tables: Sequence[str], ops: Ops, paths: Paths, *, lake: Path | 
                                      for t, r in res.items()}, "rule6": rule6}
             saved = paths.data / "status" / f"vacuum-dry-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json"
             saved.parent.mkdir(parents=True, exist_ok=True)
-            saved.write_text(json.dumps({"token": rep.token, "lake": str(target),
+            saved.write_text(json.dumps({"token": rep.token, "saved_at": _iso(ops.now()),
+                                         "lake": str(target),
                                          "retain_hours": RETAIN_HOURS, "tables": res,
                                          "rule6": rule6, "problems": rep.problems},
                                         indent=1, default=str),
                              encoding="utf-8")
             rep.saved = str(saved)
         elif op == "vacuum" and approved is not None:
-            rep.checks, rep.problems = check_vacuum(paths, tables, approved, listing, before,
-                                                    ops.now())
+            dry = {r["table"]: r.get("dry_run_before") for r in rep.job
+                   if r.get("msg") == "maintenance table" and "table" in r}
+            rep.checks, rep.problems = check_vacuum(paths, tables, approved, allowed, listing,
+                                                    before, dry)
         if op in ("optimize", "vacuum") and not rep.problems:
             c2, out2 = ops.run_job("check-versions", tables, container_lake, rep.token)
             lines = job_lines(out2)
@@ -588,8 +673,9 @@ def docker_ops(paths: Paths) -> Ops:
         st = d.container_state(JOB)
         return st.exists and st.status == "running"
 
-    def job(op: str, tables: Sequence[str], lake: str, token: str) -> tuple[int, str]:
-        r = d.run_maintenance_job(op, tables, lake, token, RETAIN_HOURS)
+    def job(op: str, tables: Sequence[str], lake: str, token: str,
+            allowed: str | None = None) -> tuple[int, str]:
+        r = d.run_maintenance_job(op, tables, lake, token, RETAIN_HOURS, allowed)
         out = r.stdout + r.stderr
         sys.stderr.write(out)
         return r.returncode, out
