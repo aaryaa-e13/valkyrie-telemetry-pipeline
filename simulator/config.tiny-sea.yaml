@@ -1,0 +1,20 @@
+# smoke-faults replay points (Phase 3 slice 5, DECISIONS D3.10): the tiny run (2 matches,
+# ~10-14 events) where exactly one whole match gets region "SEA" (new_region is chosen per
+# run: corrupt.region_match). Under rules v1 its events are bad_enum in the DLQ; under v2
+# they all pass, so a replay has exactly that match to move. No other kind is enabled, so
+# bad_fraction only has to be > 0 (no per-event kind applies).
+seed: 42
+num_matches: 2
+players_per_team: 1
+kills_per_match_min: 1
+kills_per_match_max: 2
+items_per_player_min: 0
+items_per_player_max: 1
+match_duration_s_min: 60
+match_duration_s_max: 120
+match_interval_s: 5
+
+pace: backfill
+late_fraction: 0.0
+bad_fraction: 1.0
+bad_kinds: [new_region]

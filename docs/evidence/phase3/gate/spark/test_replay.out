@@ -1,0 +1,124 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-acefed4aed7d Creating 
+ Container valkyrie-spark-run-acefed4aed7d Created 
+................                                                         [100%]
+==================================== PASSES ====================================
+_______________________ test_the_sea_lake_is_as_designed _______________________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/16 07:14:00 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+___________ test_a_crashed_batch_without_its_control_row_is_refused ____________
+----------------------------- Captured stderr call -----------------------------
+26/12/16 07:17:49 ERROR MicroBatchExecution: Query silver [id = fa812155-1835-4db2-86b4-a0dd102e8453, runId = 9bac6ddf-da74-424f-8b84-bf1d86543dff] terminated with error
+org.apache.spark.sql.execution.streaming.sources.ForeachBatchUserFuncException: [FOREACH_BATCH_USER_FUNCTION_ERROR] An error occurred in the user provided function in foreach batch sink. Reason: An exception was raised by the Python Proxy. Return Message: Traceback (most recent call last):
+  File "/usr/local/lib/python3.11/site-packages/py4j/clientserver.py", line 644, in _call_proxy
+    return_value = getattr(self.pool[obj_id], method)(*params)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/site-packages/pyspark/sql/utils.py", line 165, in call
+    raise e
+  File "/usr/local/lib/python3.11/site-packages/pyspark/sql/utils.py", line 162, in call
+    self.func(DataFrame(jdf, wrapped_session_jdf), batch_id)
+  File "/app/streaming/silver.py", line 688, in __call__
+    process_batch(df, batch_id, self.cfg, self.query_id)
+  File "/app/streaming/silver.py", line 1092, in process_batch
+    write_control_row(spark, cfg.control_path, row)
+  File "/app/tests/spark/test_replay.py", line 242, in boom
+    raise RuntimeError("crash before the control row")
+RuntimeError: crash before the control row
+ SQLSTATE: 39000
+	at org.apache.spark.sql.execution.streaming.sources.ForeachBatchSink.callBatchWriter(ForeachBatchSink.scala:60)
+	at org.apache.spark.sql.execution.streaming.sources.ForeachBatchSink.addBatch(ForeachBatchSink.scala:49)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.$anonfun$runBatch$19(MicroBatchExecution.scala:1079)
+	at org.apache.spark.sql.execution.SQLExecution$.$anonfun$withNewExecutionId0$8(SQLExecution.scala:177)
+	at org.apache.spark.sql.execution.SQLExecution$.withSessionTagsApplied(SQLExecution.scala:285)
+	at org.apache.spark.sql.execution.SQLExecution$.$anonfun$withNewExecutionId0$7(SQLExecution.scala:139)
+	at org.apache.spark.JobArtifactSet$.withActiveJobArtifactState(JobArtifactSet.scala:94)
+	at org.apache.spark.sql.artifact.ArtifactManager.$anonfun$withResources$1(ArtifactManager.scala:112)
+	at org.apache.spark.sql.artifact.ArtifactManager.withClassLoaderIfNeeded(ArtifactManager.scala:106)
+	at org.apache.spark.sql.artifact.ArtifactManager.withResources(ArtifactManager.scala:111)
+	at org.apache.spark.sql.execution.SQLExecution$.$anonfun$withNewExecutionId0$6(SQLExecution.scala:139)
+	at org.apache.spark.sql.execution.SQLExecution$.withSQLConfPropagated(SQLExecution.scala:308)
+	at org.apache.spark.sql.execution.SQLExecution$.$anonfun$withNewExecutionId0$1(SQLExecution.scala:138)
+	at org.apache.spark.sql.SparkSession.withActive(SparkSession.scala:804)
+	at org.apache.spark.sql.execution.SQLExecution$.withNewExecutionId0(SQLExecution.scala:92)
+	at org.apache.spark.sql.execution.SQLExecution$.withNewExecutionId(SQLExecution.scala:250)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.$anonfun$runBatch$18(MicroBatchExecution.scala:1070)
+	at org.apache.spark.sql.execution.streaming.runtime.ProgressContext.reportTimeTaken(ProgressReporter.scala:200)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.runBatch(MicroBatchExecution.scala:1070)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.$anonfun$executeOneBatch$2(MicroBatchExecution.scala:516)
+	at scala.runtime.java8.JFunction0$mcV$sp.apply(JFunction0$mcV$sp.scala:18)
+	at org.apache.spark.sql.execution.streaming.runtime.ProgressContext.reportTimeTaken(ProgressReporter.scala:200)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.executeOneBatch(MicroBatchExecution.scala:481)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.$anonfun$runActivatedStream$1(MicroBatchExecution.scala:461)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.$anonfun$runActivatedStream$1$adapted(MicroBatchExecution.scala:461)
+	at org.apache.spark.sql.execution.streaming.runtime.TriggerExecutor.runOneBatch(TriggerExecutor.scala:40)
+	at org.apache.spark.sql.execution.streaming.runtime.TriggerExecutor.runOneBatch$(TriggerExecutor.scala:38)
+	at org.apache.spark.sql.execution.streaming.runtime.MultiBatchExecutor.runOneBatch(TriggerExecutor.scala:60)
+	at org.apache.spark.sql.execution.streaming.runtime.MultiBatchExecutor.execute(TriggerExecutor.scala:65)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.runActivatedStream(MicroBatchExecution.scala:461)
+	at org.apache.spark.sql.execution.streaming.runtime.StreamExecution.$anonfun$runStream$1(StreamExecution.scala:347)
+	at scala.runtime.java8.JFunction0$mcV$sp.apply(JFunction0$mcV$sp.scala:18)
+	at org.apache.spark.sql.SparkSession.withActive(SparkSession.scala:804)
+	at org.apache.spark.sql.execution.streaming.runtime.StreamExecution.org$apache$spark$sql$execution$streaming$runtime$StreamExecution$$runStream(StreamExecution.scala:307)
+	at org.apache.spark.sql.execution.streaming.runtime.StreamExecution$$anon$1.run(StreamExecution.scala:230)
+Caused by: py4j.Py4JException: An exception was raised by the Python Proxy. Return Message: Traceback (most recent call last):
+  File "/usr/local/lib/python3.11/site-packages/py4j/clientserver.py", line 644, in _call_proxy
+    return_value = getattr(self.pool[obj_id], method)(*params)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/site-packages/pyspark/sql/utils.py", line 165, in call
+    raise e
+  File "/usr/local/lib/python3.11/site-packages/pyspark/sql/utils.py", line 162, in call
+    self.func(DataFrame(jdf, wrapped_session_jdf), batch_id)
+  File "/app/streaming/silver.py", line 688, in __call__
+    process_batch(df, batch_id, self.cfg, self.query_id)
+  File "/app/streaming/silver.py", line 1092, in process_batch
+    write_control_row(spark, cfg.control_path, row)
+  File "/app/tests/spark/test_replay.py", line 242, in boom
+    raise RuntimeError("crash before the control row")
+RuntimeError: crash before the control row
+
+	at py4j.Protocol.getReturnValue(Protocol.java:476)
+	at py4j.reflection.PythonProxyHandler.invoke(PythonProxyHandler.java:108)
+	at jdk.proxy3/jdk.proxy3.$Proxy48.call(Unknown Source)
+	at org.apache.spark.sql.execution.streaming.sources.PythonForeachBatchHelper$.$anonfun$callForeachBatch$1(ForeachBatchSink.scala:87)
+	at org.apache.spark.sql.execution.streaming.sources.PythonForeachBatchHelper$.$anonfun$callForeachBatch$1$adapted(ForeachBatchSink.scala:87)
+	at org.apache.spark.sql.execution.streaming.sources.ForeachBatchSink.callBatchWriter(ForeachBatchSink.scala:56)
+	... 34 more
+------------------------------ Captured log call -------------------------------
+ERROR    py4j.clientserver:clientserver.py:648 There was an exception while executing the Python Proxy on the Python Side.
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.11/site-packages/py4j/clientserver.py", line 644, in _call_proxy
+    return_value = getattr(self.pool[obj_id], method)(*params)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/site-packages/pyspark/sql/utils.py", line 165, in call
+    raise e
+  File "/usr/local/lib/python3.11/site-packages/pyspark/sql/utils.py", line 162, in call
+    self.func(DataFrame(jdf, wrapped_session_jdf), batch_id)
+  File "/app/streaming/silver.py", line 688, in __call__
+    process_batch(df, batch_id, self.cfg, self.query_id)
+  File "/app/streaming/silver.py", line 1092, in process_batch
+    write_control_row(spark, cfg.control_path, row)
+  File "/app/tests/spark/test_replay.py", line 242, in boom
+    raise RuntimeError("crash before the control row")
+RuntimeError: crash before the control row
+=========================== short test summary info ============================
+PASSED tests/spark/test_replay.py::test_the_sea_lake_is_as_designed
+PASSED tests/spark/test_replay.py::test_replay_moves_the_sea_rows_by_their_batch_watermark
+PASSED tests/spark/test_replay.py::test_the_same_id_again_writes_nothing
+PASSED tests/spark/test_replay.py::test_a_new_id_after_it_selects_only_the_still_failing_row
+PASSED tests/spark/test_replay.py::test_the_same_id_with_a_different_selection_is_refused
+PASSED tests/spark/test_replay.py::test_without_the_lease_or_with_another_holder_it_refuses
+PASSED tests/spark/test_replay.py::test_a_batch_in_flight_is_refused_until_the_stream_finishes_it
+PASSED tests/spark/test_replay.py::test_a_crashed_batch_without_its_control_row_is_refused
+PASSED tests/spark/test_replay.py::test_a_moved_checkpoint_at_the_end_writes_no_completed_row_then_a_rerun_finishes
+PASSED tests/spark/test_replay.py::test_missing_replay_columns_are_refused
+PASSED tests/spark/test_replay.py::test_a_crash_after_each_step_then_a_rerun_equals_a_crash_free_run[started]
+PASSED tests/spark/test_replay.py::test_a_crash_after_each_step_then_a_rerun_equals_a_crash_free_run[silver]
+PASSED tests/spark/test_replay.py::test_a_crash_after_each_step_then_a_rerun_equals_a_crash_free_run[late]
+PASSED tests/spark/test_replay.py::test_a_crash_after_each_step_then_a_rerun_equals_a_crash_free_run[resolutions]
+PASSED tests/spark/test_replay.py::test_every_step_hook_runs_when_no_row_goes_to_late
+PASSED tests/spark/test_replay.py::test_the_fixture_run_replay_resolves_exactly_its_new_region_match
+16 passed in 556.02s (0:09:16)

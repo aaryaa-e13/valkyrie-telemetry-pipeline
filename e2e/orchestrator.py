@@ -36,6 +36,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from common import r12_state
 from common.delta_log import current_version, table_id
 from common.manifest_reader import Manifest, ManifestError, load_manifest
 from e2e import catchup, silver_checks
@@ -55,13 +56,16 @@ KAFKA_CONTAINER = "valkyrie-kafka"
 LOG_TAIL = 40
 
 MODES: dict[str, dict[str, Any]] = {
-    "smoke": {"config": "simulator/config.tiny.yaml", "timeout": 90.0, "matches": None},
+    # The plain smoke (and smoke-dupes): a timeline shorter than W by construction (D3.11).
+    "smoke": {"config": "simulator/config.smoke.yaml", "timeout": 90.0, "matches": None},
     "demo": {"config": "simulator/config.yaml", "timeout": 180.0, "matches": 20},
     # Used by e2e.smoke_restart; the timeout includes JVM start-up after the restart.
     "restart": {"config": "simulator/config.tiny.yaml", "timeout": 120.0, "matches": None},
     # Used by e2e.smoke_late (realtime, ~5-7 min of sending); the timeout counts from
     # the end of the send, so 180 s is generous.
     "late": {"config": "simulator/config.late.yaml", "timeout": 180.0, "matches": None},
+    # Used by e2e.smoke_bad (backfill, about 240 events with about 20 % bad, D3.7).
+    "bad": {"config": "simulator/config.bad.yaml", "timeout": 120.0, "matches": None},
 }
 
 
@@ -311,11 +315,30 @@ def verify_report(manifest: Manifest, versions: list[int] | None = None,
     extra = ["--versions", ",".join(str(v) for v in versions)] if versions else []
     res = run_verify(manifest.path.as_posix(), extra, fail_on_duplicates=fail_on_duplicates)
     try:
-        return res.returncode, json.loads(res.stdout)
+        report = json.loads(res.stdout)
     except ValueError:
         tail = "\n".join((res.stdout + res.stderr).splitlines()[-20:])
         raise Abort(EXIT_SETUP if res.returncode == 2 else EXIT_VERIFY,
                     f"verify exited {res.returncode} without a JSON report:\n{tail}") from None
+    record_r12_state(report, manifest.path.as_posix())
+    return res.returncode, report
+
+
+def record_r12_state(report: dict[str, Any], manifest: str,
+                     path: str | None = None) -> dict[str, Any] | None:
+    """Slice 3 part 2: after a verify whose R12 is PASS (scope default or all), record
+    its newest completed replay in the R12 state file (common/r12_state.py), so the next
+    default verify runs R12b, g, h only for newer replays. A failed write is reported and
+    changes nothing (the next verify then checks every replay again)."""
+    target = path or os.environ.get("E2E_R12_STATE_PATH", r12_state.HOST_PATH)
+    try:
+        st = r12_state.record(report, manifest, target)
+    except OSError as exc:
+        say(f"      WARNING: R12 state not recorded at {target}: {exc}")
+        return None
+    if st is not None:
+        say(f"      R12 state: last verified replay {st['replay_id']} {st['cut']} ({target})")
+    return st
 
 
 def summarize_verify(report: dict[str, Any]) -> dict[str, Any]:
@@ -336,8 +359,65 @@ def summarize_verify(report: dict[str, Any]) -> dict[str, Any]:
     cons = sv.get("consistency") or {}
     out["silver"]["consistency"] = {k: cons.get(k) for k in (
         "checkable", "silver_rows_upto_batch", "late_rows_upto_batch",
-        "bronze_keyed_distinct_ids", "control_excluded_total", "bronze_keyless_rows")}
+        "dlq_open_keyed_rows_upto_batch", "bronze_keyed_distinct_ids",
+        "control_excluded_total", "bronze_keyless_rows")}
+    dl = sv.get("dlq") or {}
+    out["silver"]["dlq"] = {   # Phase 3: good data must give 0 DLQ rows for the run
+        "verdicts": dl.get("verdicts"), "dlq_rows_for_run": dl.get("dlq_rows_for_run"),
+        "dlq_total_rows": dl.get("dlq_total_rows"), "phase3_batches": dl.get("phase3_batches"),
+        "cut": dl.get("cut"),
+        # slice 2: R11 / R14 counts for every smoke (verdicts above carry R10c/d too)
+        "r11": {k: (dl.get("r11") or {}).get(k) for k in (
+            "checkable", "reason", "bronze_rows", "recomputed_rejections")},
+        "r14": {k: (dl.get("r14") or {}).get(k) for k in (
+            "checkable", "reason", "stranded_ids", "counter_dup_of_dlq")},
+        # slice 3 part 2: which replays got R12b, g, h in this verify (the scope)
+        "r12": r12_summary(dl.get("r12") or {})}
+    out["rules"] = rule_verdicts(report)     # slice 6: every rule, by name
     return out
+
+
+R12_PARTS = ("R12a", "R12b", "R12c", "R12d", "R12e", "R12f", "R12g", "R12h", "R12i")
+R13_PARTS = ("R13a", "R13b", "R13c", "R13d", "R13e", "R13f", "R13g")
+
+
+def _parts(section: dict[str, Any], names: tuple[str, ...]) -> dict[str, int] | None:
+    if not section.get("checkable"):
+        return None
+    return {p: int((section.get(p) or {}).get("violations", 0)) for p in names}
+
+
+def rule_verdicts(report: dict[str, Any]) -> dict[str, Any]:
+    """Every rule's verdict as verify reported it (slice 6, D3.11), for SUMMARY lines:
+    R0 (bronze offsets), the silver section's result (R1-R3, R7), R4-R6 (oracle),
+    R8-R12 and R14 (DLQ), R13 (gold, when --gold ran), plus the problem count of each
+    R12 and R13 part and the replays whose cuts did not read. None: not in this report."""
+    sv = report.get("silver") or {}
+    dl = sv.get("dlq") or {}
+    g = report.get("gold") or {}
+    r0 = None
+    if "duplicate_kafka_offsets" in report:
+        r0 = ("FAIL" if report.get("duplicate_kafka_offsets")
+              or report.get("null_kafka_offset_rows") else "PASS")
+    out: dict[str, Any] = {"result": report.get("result"), "R0": r0,
+                           "silver": sv.get("result")}
+    out.update((sv.get("oracle") or {}).get("verdicts") or {})
+    out.update(dl.get("verdicts") or {})
+    out.update(g.get("verdicts") or {})
+    r12, r13 = dl.get("r12") or {}, g.get("r13") or {}
+    out["R12_parts"] = _parts(r12, R12_PARTS)
+    out["R12_unreadable_cuts"] = [u.get("replay_id") for u in r12.get("unreadable_cuts") or []]
+    out["R13_parts"] = _parts(r13, R13_PARTS)
+    return out
+
+
+def r12_summary(r12: dict[str, Any]) -> dict[str, Any]:
+    """R12's scope for the SUMMARY line: mode, in_scope, skipped, note; the replays whose
+    b, g, h ran; R12's own seconds. Empty values when R12 did not run."""
+    sc = r12.get("scope") or {}
+    return {"checkable": r12.get("checkable"), "replays": r12.get("replays"),
+            "scope": {k: sc.get(k) for k in ("mode", "in_scope", "skipped", "note")},
+            "heavy_checked": r12.get("heavy_checked"), "seconds": r12.get("seconds")}
 
 
 def union_line(sv: dict[str, Any]) -> str:
@@ -352,10 +432,16 @@ def union_line(sv: dict[str, Any]) -> str:
             f"S ∩ L {sv.get('in_both_ids')}; {tables}")
 
 
-def verify(manifest: Manifest, verbose: bool, fail_on_duplicates: bool = True
-           ) -> dict[str, Any]:
-    """Run verify_manifest in spark-tools; returns its JSON report, Abort on FAIL."""
+def verify(manifest: Manifest, verbose: bool, fail_on_duplicates: bool = True,
+           summary: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Run verify_manifest in spark-tools; returns its JSON report, Abort on FAIL.
+
+    `summary`: the run's SUMMARY dict. Its "verify" key gets `summarize_verify(report)`
+    BEFORE a FAIL raises, so a failing SUMMARY keeps every rule's verdict (slice 6a S2:
+    before, a FAIL left the SUMMARY with no verdicts at all)."""
     res_code, report = verify_report(manifest, fail_on_duplicates=fail_on_duplicates)
+    if summary is not None:
+        summary["verify"] = summarize_verify(report)
     if verbose or res_code != 0:
         say(json.dumps(report, indent=2))
     if res_code != 0:
@@ -422,8 +508,7 @@ def orchestrate(run: Run, args: argparse.Namespace) -> None:
     manifest = send_and_wait(run, args, timeout, demo)
 
     say("[7/7] verifying bronze + silver against the manifest (spark-tools, read-only data)")
-    report = verify(manifest, verbose=demo)
-    run.summary["verify"] = summarize_verify(report)
+    report = verify(manifest, verbose=demo, summary=run.summary)
     run.summary["silver_evidence"] = silver_evidence(args, t0_wall)
     run.summary["total_s"] = round(time.monotonic() - t0, 1)
     sv = report.get("silver") or {}

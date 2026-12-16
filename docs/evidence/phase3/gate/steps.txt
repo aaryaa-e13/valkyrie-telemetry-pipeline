@@ -1,0 +1,60 @@
+Final Phase 3 gate (6b) at 393f6b6: the step and result lines of steps 1-4.
+=== X 393f6b66e4f4e777b1419a80e41b3353cf64236b; git status lines: 0
+=== step 1: make spark-stop && make down && make up: step1 exit=0
+=== step 2 lint: make lint exit=0
+    All checks passed!
+=== step 2 unit: make test-unit exit=0
+    1006 passed in 13.96s
+=== step 3 collect-only: Spark 248 tests in 22 files; unit 1006 tests in 58 files
+=== fresh clone: clone at 393f6b66e4f4e777b1419a80e41b3353cf64236b (dirty files: 0): venv=0 lint=0 unit=0
+=== step 3 the whole Spark suite, one JVM per file, D3.5 gate per file:
+    X 393f6b66e4f4e777b1419a80e41b3353cf64236b; started 2026-12-16T05:30:46Z
+    test_bronze_table exit=0 anon_peak_gib=1.31 | 20 passed in 143.87s (0:02:23) seconds=148
+    test_delta_compat exit=0 anon_peak_gib=1.11 | 1 passed in 30.87s seconds=34
+    test_dlq exit=0 anon_peak_gib=2.167 | 10 passed in 246.71s (0:04:06) seconds=250
+    test_dlq_oracle exit=0 anon_peak_gib=3.155 | 31 passed in 1744.68s (0:29:04) seconds=1750
+    test_dlq_recovery exit=0 anon_peak_gib=3.015 | 7 passed in 653.63s (0:10:53) seconds=659
+    test_dlq_verify exit=0 anon_peak_gib=2.376 | 2 passed in 273.58s (0:04:33) seconds=277
+    test_gold exit=0 anon_peak_gib=2.746 | 16 passed in 410.52s (0:06:50) seconds=415
+    test_gold_oracle exit=0 anon_peak_gib=2.752 | 8 passed in 273.88s (0:04:33) seconds=277
+    test_jars_lock_image exit=0 anon_peak_gib=0.024 | 2 passed in 0.45s seconds=4
+    test_late_routing exit=0 anon_peak_gib=3.595 | 27 passed in 1286.82s (0:21:26) seconds=1292
+    test_maintenance exit=0 anon_peak_gib=2.04 | 9 passed in 627.24s (0:10:27) seconds=631
+    test_phase3_pins exit=0 anon_peak_gib=1.496 | 14 passed in 74.16s (0:01:14) seconds=78
+    test_raw_parse exit=0 anon_peak_gib=0.525 | 8 passed in 21.13s seconds=25
+    test_recorded_cut_reads exit=0 anon_peak_gib=2.372 | 3 passed in 344.83s (0:05:44) seconds=349
+    test_replay exit=0 anon_peak_gib=2.817 | 16 passed in 556.02s (0:09:16) seconds=560
+    test_silver exit=0 anon_peak_gib=2.696 | 12 passed in 334.40s (0:05:34) seconds=338
+    test_silver_stream exit=0 anon_peak_gib=2.384 | 7 passed in 286.83s (0:04:46) seconds=290
+    test_slice3_pins exit=0 anon_peak_gib=1.318 | 4 passed in 48.75s seconds=52
+    test_slice4_pins exit=0 anon_peak_gib=1.224 | 3 passed in 37.30s seconds=40
+    test_slice6_pins exit=0 anon_peak_gib=3.346 | 7 passed in 647.25s (0:10:47) seconds=652
+    test_verify_manifest exit=0 anon_peak_gib=1.905 | 16 passed in 89.11s (0:01:29) seconds=93
+    test_verify_oracle exit=0 anon_peak_gib=3.084 | 25 passed in 809.04s (0:13:29) seconds=813
+    all files: 9027 s; finished 2026-12-16T08:01:13Z
+    DONE
+=== step 4 the live batch:
+    === live batch at 393f6b66e4f4e777b1419a80e41b3353cf64236b; start 2026-12-16T08:03:00Z
+    === gate-smoke (smoke ) start 2026-12-16T08:03:00Z
+    === gate-smoke exit 0 after 290 s
+    gate-smoke smoke exit=0 s=287.4 result=PASS | job peak 1.281 GiB end 1.232 heap 0.436 GiB gc 0.0035 | anon {'valkyrie-kafka': 0.559, 'valkyrie-kafka-init-run-11c6cb7830e7': 0.072, 'valkyrie-simulator-run-81481d765579': 0.018, 'valkyrie-spark': 1.269, 'valkyrie-spark-tools-run-2a10aef36c31': 1.951}
+    === gate-smoke-bad (smoke-bad ) start 2026-12-16T08:07:50Z
+    === gate-smoke-bad exit 0 after 271 s
+    gate-smoke-bad smoke-bad exit=0 s=270.0 result=PASS | job peak 1.68 GiB end 1.608 heap 0.492 GiB gc 0.0029 | anon {'valkyrie-kafka': 0.561, 'valkyrie-kafka-init-run-2b1204f55936': 0.098, 'valkyrie-simulator-run-3f6cb3b86b2d': 0.017, 'valkyrie-spark': 1.666, 'valkyrie-spark-tools-run-a2b2afb267e8': 1.751}
+    === gate-smoke-replay (smoke-replay ) start 2026-12-16T08:12:21Z
+    === gate-smoke-replay exit 0 after 957 s
+    gate-smoke-replay smoke-replay exit=0 s=955.9 result=PASS | job peak 1.874 GiB end 0.0 heap None GiB gc None | anon {'valkyrie-kafka': 0.566, 'valkyrie-kafka-init-run-bdd8d13ab8bf': 0.091, 'valkyrie-simulator-run-62004555c2a8': 0.017, 'valkyrie-spark': 1.859, 'valkyrie-spark-batch-run-51978d4849b7': 0.873, 'valkyrie-spark-batch-run-8494a89658d2': 1.585, 'valkyrie-spark-tools-run-1915c06ebc58': 1.855, 'valkyrie-spark-tools-run-1b78bdb7df95': 1.716, 'valkyrie-spark-tools-run-c3f74330d544': 1.888}
+    === gate-smoke-late (smoke-late ) start 2026-12-16T08:28:18Z
+    === gate-smoke-late exit 0 after 603 s
+    gate-smoke-late smoke-late exit=0 s=601.1 result=PASS | job peak 2.417 GiB end 2.141 heap 1.009 GiB gc 0.0099 | anon {'valkyrie-kafka': 0.578, 'valkyrie-kafka-init-run-4eb6a743cc10': 0.08, 'valkyrie-simulator-run-d39c44ef5c5b': 0.022, 'valkyrie-spark': 2.392, 'valkyrie-spark-tools-run-36ef31c6dbcf': 1.8}
+    === gate-smoke-faults-after_dlq (smoke-faults --point after_dlq) start 2026-12-16T08:38:21Z
+    === gate-smoke-faults-after_dlq exit 0 after 2162 s
+    gate-smoke-faults-after_dlq smoke-faults exit=0 s=1407.1 result=PASS | job peak 2.173 GiB end 1.334 heap 0.562 GiB gc 0.001 | anon {'valkyrie-kafka': 0.566, 'valkyrie-kafka-init-run-8fac32aad6dd': 0.095, 'valkyrie-simulator-run-4c20b73430f3': 0.018, 'valkyrie-simulator-run-84124e1f6e0a': 0.017, 'valkyrie-simulator-run-ca0b0b4391b3': 0.017, 'valkyrie-simulator-run-daf9f5aac005': 0.017, 'valkyrie-spark': 2.155, 'valkyrie-spark-gold-run-1abeb9e3077d': 1.195, 'valkyrie-spark-gold-run-3e12c13653c2': 1.142, 'valkyrie-spark-tools-run-071c370b71ef': 1.775, 'valkyrie-spark-tools-run-0bb2e942f16a': 1.025, 'valkyrie-spark-tools-run-5109c6a956f5': 1.866, 'valkyrie-spark-tools-run-c1452a56b0e7': 1.782, 'valkyrie-spark-tools-run-df1ee2876b37': 1.832}
+    === gold start 2026-12-16T09:14:23Z: make gold
+    === gold exit 0 after 37 s
+    === smoke-late manifest: manifests/run_20261216T082833Z_seed1797409710202.json
+    === verify-final start 2026-12-16T09:15:00Z: make verify MANIFEST=manifests/run_20261216T082833Z_seed1797409710202.json LAYER=all VERIFY_ARGS=--gold --all-replays
+    === verify-final exit 0 after 554 s
+    === faults-config-check start 2026-12-16T09:24:14Z: make faults-config-check
+    === faults-config-check exit 0 after 0 s
+    === live batch done 2026-12-16T09:24:14Z

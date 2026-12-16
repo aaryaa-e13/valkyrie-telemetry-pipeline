@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 _TRUE = {"1", "true", "yes"}
 
@@ -95,6 +96,19 @@ class SilverJobConfig:
     # limit is set; it is written down here so the cap is explicit (slice 4, C3)
     # and tests can use a small one. It also caps the initial snapshot.
     max_files_per_trigger: int = 1000
+    # Phase 3 (D3.x). Empty = a sibling folder of the late / control table, so a config
+    # that only sets the Phase 2 paths (tests, tools) can never touch the live lake:
+    #   dead letter  <parent of late_path>/dead_letter
+    #   resolutions  <parent of control_path>/dlq_resolutions
+    #   replays      <parent of control_path>/replays   (written by replay, slice 3)
+    dlq_path: str = ""
+    resolutions_path: str = ""
+    replays_path: str = ""
+    # The writer lease file (streaming/lease.py, D3.8). Empty = <parent of control_path>/
+    # writer.lease. While it exists the job refuses to start (a replay is writing).
+    lease_path: str = ""
+    # Quality rules version (streaming/gates.py). Fixed while a batch is in flight.
+    rules_version: int = 1
     # Start although the silver checkpoint and silver/control tables disagree
     # (streaming/silver.py, DECISIONS D2.3). A reset silver checkpoint alone
     # needs no override: rebuilding silver from bronze is idempotent.
@@ -107,11 +121,29 @@ class SilverJobConfig:
             raise ValueError("watermark_delay_s must be an integer >= 1")
         if self.max_files_per_trigger < 1:
             raise ValueError("max_files_per_trigger must be >= 1")
+        from streaming.gates import RULES_VERSIONS
+
+        if not self.dlq_path:
+            object.__setattr__(self, "dlq_path",
+                               str(Path(self.late_path).parent / "dead_letter"))
+        if not self.resolutions_path:
+            object.__setattr__(self, "resolutions_path",
+                               str(Path(self.control_path).parent / "dlq_resolutions"))
+        if not self.replays_path:
+            object.__setattr__(self, "replays_path",
+                               str(Path(self.control_path).parent / "replays"))
+        if not self.lease_path:
+            from streaming.lease import default_path
+
+            object.__setattr__(self, "lease_path", str(default_path(self.control_path)))
+        if isinstance(self.rules_version, bool) or self.rules_version not in RULES_VERSIONS:
+            raise ValueError(f"rules_version must be one of {list(RULES_VERSIONS)}, "
+                             f"got {self.rules_version!r}")
         paths = {self.bronze_path, self.table_path, self.control_path, self.checkpoint_path,
-                 self.late_path}
-        if "" in paths or len(paths) != 5:
-            raise ValueError("bronze, silver, late, control and checkpoint paths must be set "
-                             "and distinct")
+                 self.late_path, self.dlq_path, self.resolutions_path, self.replays_path}
+        if "" in paths or len(paths) != 8:
+            raise ValueError("bronze, silver, late, dead-letter, resolutions, replays, "
+                             "control and checkpoint paths must be set and distinct")
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> SilverJobConfig:
@@ -137,8 +169,56 @@ class SilverJobConfig:
             max_files_per_trigger=int(get("SILVER_MAX_FILES_PER_TRIGGER",
                                           str(d.max_files_per_trigger))),
             allow_rebuild=get("SILVER_ALLOW_REBUILD", "0").lower() in _TRUE,
+            dlq_path=get("SILVER_DLQ_PATH", ""),
+            resolutions_path=get("DLQ_RESOLUTIONS_PATH", ""),
+            replays_path=get("REPLAYS_PATH", ""),
+            lease_path=get("WRITER_LEASE_PATH", ""),
+            rules_version=int(get("QUALITY_RULES_VERSION", str(d.rules_version))),
         )
 
+
+
+@dataclass(frozen=True)
+class GoldJobConfig:
+    """The gold batch job (Phase 3 slice 4, D3.9): the silver paths it reads plus gold's.
+
+    Empty paths are derived from the silver control table, so a config that only sets
+    the silver paths (tests, tools) never touches the live lake:
+        gold tables   <parent of parent of control_path>/gold/{match_results,
+                      champion_patch_stats,_runs}       (live: /data/lake/gold/...)
+        gold lease    <parent of control_path>/gold.lease (live: /data/lake/_control/)
+    """
+
+    silver: SilverJobConfig = SilverJobConfig()
+    gold_path: str = ""
+    gold_lease_path: str = ""
+
+    def __post_init__(self) -> None:
+        control = Path(self.silver.control_path)
+        if not self.gold_path:
+            object.__setattr__(self, "gold_path", str(control.parent.parent / "gold"))
+        if not self.gold_lease_path:
+            object.__setattr__(self, "gold_lease_path", str(control.parent / "gold.lease"))
+        if self.gold_lease_path == self.silver.lease_path:
+            raise ValueError("the gold lease must not be the writer lease")
+
+    @property
+    def match_results_path(self) -> str:
+        return str(Path(self.gold_path) / "match_results")
+
+    @property
+    def champion_patch_stats_path(self) -> str:
+        return str(Path(self.gold_path) / "champion_patch_stats")
+
+    @property
+    def runs_path(self) -> str:
+        return str(Path(self.gold_path) / "_runs")
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> GoldJobConfig:
+        env = os.environ if env is None else env
+        return cls(SilverJobConfig.from_env(env), env.get("GOLD_PATH", ""),
+                   env.get("GOLD_LEASE_PATH", ""))
 
 SNAPSHOT_PARTITIONS_ENV = "DELTA_SNAPSHOT_PARTITIONS"
 

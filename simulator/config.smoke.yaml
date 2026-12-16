@@ -1,0 +1,22 @@
+# Plain smoke run (make smoke, make smoke-dupes): 2 matches of 20-30 s, about 10-14 events.
+# 2 matches x (1 start + 2 picks + 1-2 kills + 0-2 items + 1 end), like config.tiny.yaml.
+#
+# The whole timeline is shorter than the silver watermark W (60 s) BY CONSTRUCTION
+# (DECISIONS D3.11, slice 6a decision S1 A). A run's span (newest minus oldest event_time) is
+# at most (num_matches - 1) x match_interval_s + the start jitter (5 s) + the picks
+# (2 x 4 s) + match_duration_s_max = 5 + 5 + 8 + 30 = 48 s < 60 s
+# (simulator.generator.max_timeline_span_ms). So even when the run reaches silver in two
+# batches, its own rows cannot lift the watermark past one of its own events: every event is
+# on time, as the manifest's band labels say. With config.tiny.yaml (60-120 s matches, up to
+# 138 s) a plain smoke split over two batches failed R4/R5 (WHAT_BROKE, slice 6a).
+# tests/unit/test_smoke_span.py pins the bound. Overriding --matches or --config voids it.
+seed: 42
+num_matches: 2
+players_per_team: 1
+kills_per_match_min: 1
+kills_per_match_max: 2
+items_per_player_min: 0
+items_per_player_max: 1
+match_duration_s_min: 20
+match_duration_s_max: 30
+match_interval_s: 5

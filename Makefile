@@ -20,11 +20,12 @@ FRESH_SEED = $(if $(filter file,$(origin SEED)),$(shell $(PY) -c "import time; p
 
 .PHONY: dirs
 dirs: ## Create bind-mount folders owned by you (Docker would create them as root)
-	mkdir -p data data/status manifests
+	mkdir -p data data/status data/lake/gold manifests
 
 .PHONY: help env up down ps logs topics describe-topic venv sim-dry sim-local sim-tiny sim \
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
-	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes e2e-images smoke-restart smoke-late smoke-faults faults-config-check \
+	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes e2e-images smoke-restart smoke-late smoke-bad smoke-faults faults-config-check replay replay-unlock smoke-replay \
+	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup \
 	delta-compat jars-lock
 
 help: ## List available targets
@@ -117,18 +118,92 @@ spark-image: ## Rebuild the Spark image quietly if code changed (cached: a few s
 
 # verify depends on spark-image: the manifest reader is baked into the image, so a
 # stale image would verify with old code (it once rejected v3 manifests; WHAT_BROKE).
-verify: dirs spark-image ## Compare bronze+silver with a manifest (MANIFEST=... [LAYER=bronze|silver|all])
+verify: dirs spark-image ## Compare bronze+silver with a manifest (MANIFEST=... [LAYER=bronze|silver|all|gold] [VERIFY_ARGS=--gold])
 	@test -n "$(MANIFEST)" || (echo "usage: make verify MANIFEST=manifests/run_X.json" && exit 2)
 	$(COMPOSE) --profile tools run --rm -T spark-tools \
 		python -m streaming.verify_manifest --manifest /app/$(MANIFEST) --layer $(or $(LAYER),all) \
 		$(VERIFY_ARGS)
 
-test-spark: dirs ## Run all Spark tests in the Spark image (SPARK_TESTS=path to narrow)
+# Replay open DLQ rows under a newer rules version (slice 3, D3.8). The job must be
+# stopped; the wrapper settles a batch in flight, takes the writer lease, runs the
+# replay in spark-batch and removes the lease after it completes.
+replay: dirs spark-image ## Replay DLQ rows (REPLAY_ID=... RULES_VERSION=2 REASONS=bad_enum; job stopped)
+	@test -n "$(REPLAY_ID)" -a -n "$(RULES_VERSION)" -a -n "$(REASONS)" || \
+		(echo "usage: make replay REPLAY_ID=rp-1 RULES_VERSION=2 REASONS=bad_enum" && exit 2)
+	$(PY) -m e2e.replay_run --replay-id $(REPLAY_ID) --rules-version $(RULES_VERSION) \
+		--reasons $(REASONS)
+
+replay-unlock: ## Operator action: delete a stale writer lease (CONFIRM=1; prefer re-running the replay id)
+	$(PY) -m e2e.replay_run --unlock $(if $(CONFIRM),--confirm,)
+
+# Gold (Phase 3 slice 4, D3.9): a full recompute of the gold tables from silver + late at
+# the newest recorded cut, in spark-gold (./data read-only, data/lake/gold read-write).
+# The wrapper holds data/lake/_control/gold.lease and refuses while the writer lease is
+# held (a replay is running or crashed). May run while the streaming job runs.
+gold: dirs spark-image ## Recompute gold at the newest cut (no-op when up to date)
+	$(PY) -m e2e.gold_run
+
+gold-unlock: ## Operator action: delete a stale gold lease (CONFIRM=1; never without the owner's OK)
+	$(PY) -m e2e.gold_run --unlock $(if $(CONFIRM),--confirm,)
+
+# Maintenance (Phase 3 slice 6a, D3.11): OPTIMIZE and VACUUM in spark-batch. On the live lake
+# the wrapper needs the job stopped and caught up, holds BOTH leases (writer + gold) and checks
+# the result; LAKE=data/backup/.../lake runs on a copy instead. VACUUM never goes below 168
+# hours, starts with a dry run compared with an independent list, and the real run needs
+# CONFIRM=1 and the approved dry-run file. BACKUP=label takes a dated copy first.
+MAINT = $(PY) -m e2e.maintenance_run $(if $(TABLES),--tables $(TABLES),) \
+	$(if $(LAKE),--lake $(LAKE),) $(if $(BACKUP),--backup $(BACKUP),)
+
+optimize: dirs spark-image ## OPTIMIZE silver + control (job stopped; [TABLES=..] [LAKE=copy] [BACKUP=label])
+	$(MAINT) --op optimize
+
+lake-backup: dirs ## Dated, sha256-checked copy of lake + checkpoints + status (job stopped; BACKUP=label)
+	@test -n "$(BACKUP)" || (echo "usage: make lake-backup BACKUP=label" && exit 2)
+	$(PY) -m e2e.maintenance_run --op backup --backup $(BACKUP)
+
+vacuum-dry: dirs spark-image ## VACUUM DRY RUN of every table vs an independent list; deletes nothing
+	$(MAINT) --op vacuum-dry
+
+vacuum: dirs spark-image ## VACUUM RETAIN 168 HOURS (CONFIRM=1 APPROVED=data/status/vacuum-dry-*.json TABLES=..)
+	@test -n "$(CONFIRM)" -a -n "$(APPROVED)" -a -n "$(TABLES)" || \
+		(echo "usage: make vacuum CONFIRM=1 APPROVED=data/status/vacuum-dry-X.json TABLES=a,b" && exit 2)
+	$(MAINT) --op vacuum --confirm --approved $(APPROVED)
+
+# One pytest process (one JVM) per Spark test file: a single JVM keeps every Delta table
+# path it opened (DeltaLog + plans, ~5 MB each) and ran out of its 2 GB heap after ~120
+# tests (WHAT_BROKE, Phase 3 slice 1). SPARK_TESTS=path narrows to ONE process.
+# Test containers get 4 GiB (the job keeps 3 GiB): a test JVM with -Xmx2g, like the job's,
+# reached 2.2-2.9 GiB of anonymous memory (heap 2 GiB + ~0.85-1.1 GB native), D3.5. Only
+# with the job stopped: Kafka 1 + job 3 + tests 4 = 8 GiB is over the laptop's 6.5 GiB line.
+SPARK_TEST_MEM_LIMIT ?= 4g
+# Test JVMs keep -Xmx2g; the job's default is 1536m since D3.6 (a known mismatch).
+SPARK_TEST_DRIVER_MEMORY ?= 2g
+SPARK_PYTEST = SPARK_MEM_LIMIT=$(SPARK_TEST_MEM_LIMIT) SPARK_DRIVER_MEMORY=$(SPARK_TEST_DRIVER_MEMORY) \
 	$(COMPOSE) --profile spark run --rm --no-deps -T -v ./:/app:ro spark \
-		python -m pytest $(or $(SPARK_TESTS),tests/spark) -q -p no:cacheprovider $(SPARK_TEST_ARGS)
+	python -m pytest -q -p no:cacheprovider
+SPARK_TEST_FILES = $(sort $(wildcard tests/spark/test_*.py))
+
+test-spark: dirs ## Run all Spark tests, one JVM per test file (refuses while the job runs)
+	@if [ "$$(docker inspect -f '{{.State.Running}}' valkyrie-spark 2>/dev/null)" = "true" ]; then \
+		echo "make test-spark: the streaming job (container valkyrie-spark) is running." >&2; \
+		echo "Test containers use $(SPARK_TEST_MEM_LIMIT); with the job's 3 GiB and Kafka's 1 GiB" >&2; \
+		echo "that is over the laptop's 6.5 GiB budget. Stop it first: make spark-stop" >&2; \
+		exit 2; \
+	fi
+	@if [ -n "$(SPARK_TESTS)" ]; then \
+		$(SPARK_PYTEST) $(SPARK_TESTS) $(SPARK_TEST_ARGS); \
+	else \
+		failed=""; start=$$(date +%s); \
+		for f in $(SPARK_TEST_FILES); do \
+			echo "== $$f (started $$(date -u +%H:%M:%S) UTC)"; \
+			$(SPARK_PYTEST) $$f $(SPARK_TEST_ARGS) || failed="$$failed $$f"; \
+		done; \
+		echo "== all Spark test files: $$(( $$(date +%s) - start )) s"; \
+		if [ -n "$$failed" ]; then echo "FAILED files:$$failed"; exit 1; fi; \
+	fi
 
 test-spark-fast: dirs ## Quick Spark subset for the dev loop (marker spark_fast, < 5 min)
-	$(COMPOSE) --profile spark run --rm --no-deps -T -v ./:/app:ro spark \
+	SPARK_DRIVER_MEMORY=$(SPARK_TEST_DRIVER_MEMORY) $(COMPOSE) --profile spark run --rm --no-deps -T -v ./:/app:ro spark \
 		python -m pytest tests/spark -q -p no:cacheprovider -m spark_fast --durations=10
 
 # Delta compatibility gate (Phase 2 slice 1, DECISIONS D2.1): checks C1-C14 in the
@@ -177,9 +252,18 @@ smoke-restart: dirs up e2e-images ## Graceful stop/restart: no re-read, no skip 
 smoke-late: dirs up e2e-images ## Realtime run with late events, judged by R1-R6 (~7-9 min)
 	$(PY) -m e2e.smoke_late $(E2E_ARGS)
 
-smoke-faults: dirs up e2e-images ## SIGKILL silver at each write boundary + bronze, restart, judge (~45 min; one point ~10)
+smoke-bad: dirs up e2e-images ## Backfill run with ~20 % bad data: every gate H1-H10, S1-S4 must fire (~3 min)
+	$(PY) -m e2e.smoke_bad $(E2E_ARGS)
+
+smoke-replay: dirs up e2e-images spark-image ## Bad-data run, then replay its SEA match under rules v2 + lease probe; leaves Spark stopped (~10 min)
+	$(PY) -m e2e.smoke_replay $(E2E_ARGS)
+
+smoke-gold: dirs up e2e-images spark-image ## Bad-data run; gold before and after the replay of its SEA match + R13, both lease probes; leaves Spark stopped (~20 min)
+	$(PY) -m e2e.smoke_gold $(E2E_ARGS)
+
+smoke-faults: dirs up e2e-images ## SIGKILL a job at a write boundary, recover, judge (E2E_ARGS="--point all|phase3-batch|p1,p2"; D2.6, D3.10)
 	$(PY) -m e2e.smoke_faults $(E2E_ARGS)
 
 faults-config-check: ## Default compose config must not mention the fault hooks: prints 0
-	@n=$$($(COMPOSE) --profile spark --profile tools --profile sim config | grep -c VALKYRIE_FAULT || true); \
+	@n=$$($(COMPOSE) --profile spark --profile tools --profile sim --profile batch config | grep -c VALKYRIE_FAULT || true); \
 		echo $$n; test "$$n" = "0"

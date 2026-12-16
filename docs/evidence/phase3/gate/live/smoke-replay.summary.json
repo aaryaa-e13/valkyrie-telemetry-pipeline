@@ -1,0 +1,739 @@
+{
+ "mode": "smoke-replay",
+ "base_seed": 1797408753793,
+ "seed_search": {
+  "seed": 1797408753799,
+  "tried": 7,
+  "missing": []
+ },
+ "seed": 1797408753799,
+ "baseline_batch_id": 318,
+ "run_id": "20261216T081236Z_seed1797408753799",
+ "manifest": "manifests/run_20261216T081236Z_seed1797408753799.json",
+ "events": 224,
+ "partitions": {
+  "0": [
+   2102,
+   2126
+  ],
+  "1": [
+   1664,
+   1775
+  ],
+  "2": [
+   2244,
+   2273
+  ],
+  "3": [
+   2416,
+   2448
+  ],
+  "5": [
+   2108,
+   2131
+  ]
+ },
+ "catch_up": {
+  "wait_s": 9.6,
+  "batch_id": 319,
+  "notes": []
+ },
+ "silver_catch_up": {
+  "wait_s": 23.5,
+  "bronze_version": 320,
+  "batch_id": 290,
+  "notes": []
+ },
+ "replay_id": "rp-20261216T081236Z_seed1797408753799",
+ "new_region_match": "8d154ebd-db65-47dc-b8db-73352ce006cb",
+ "sea_events": 25,
+ "verify_before": {
+  "result": "PASS",
+  "expected_unique_ids": 224,
+  "found_unique_ids": 224,
+  "missing_ids": 0,
+  "duplicate_rows": 0,
+  "silver": {
+   "result": "PASS",
+   "found_unique_ids": 165,
+   "silver_found_ids": 165,
+   "late_found_ids": 0,
+   "in_both_ids": 0,
+   "duplicate_rows": 0,
+   "duplicate_event_ids": 0,
+   "late_duplicate_event_ids": 0,
+   "ids_in_both_tables": 0,
+   "total_rows": 11997,
+   "late_total_rows": 217,
+   "oracle": {
+    "verdicts": {
+     "R4": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+     "R5": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS"
+    },
+    "w_check": "bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+    "isolation_margin_ms": null,
+    "isolation": "no W to check against (W check not checkable)"
+   },
+   "consistency": {
+    "checkable": true,
+    "silver_rows_upto_batch": 11997,
+    "late_rows_upto_batch": 217,
+    "dlq_open_keyed_rows_upto_batch": 261,
+    "bronze_keyed_distinct_ids": 12475,
+    "control_excluded_total": 164,
+    "bronze_keyless_rows": 164
+   },
+   "dlq": {
+    "verdicts": {
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "PASS",
+     "R14": "PASS",
+     "R12": "PASS"
+    },
+    "dlq_rows_for_run": 0,
+    "dlq_total_rows": 696,
+    "phase3_batches": 126,
+    "cut": {
+     "silver": 278,
+     "late": 72,
+     "dlq": 14,
+     "resolutions": 8
+    },
+    "r11": {
+     "checkable": true,
+     "reason": null,
+     "bronze_rows": 224,
+     "recomputed_rejections": 59
+    },
+    "r14": {
+     "checkable": true,
+     "reason": null,
+     "stranded_ids": 0,
+     "counter_dup_of_dlq": 0
+    },
+    "r12": {
+     "checkable": true,
+     "replays": 8,
+     "scope": {
+      "mode": "default",
+      "in_scope": [],
+      "skipped": [
+       "rp-20261128T172537Z_seed1795886733352",
+       "rp-20261128T174134Z_seed1795887690866",
+       "rp-20261128T180038Z_seed1795888834172",
+       "rp-20261204T215921Z_seed1796421557726",
+       "rp-20261204T221435Z_seed1796422471837",
+       "rf-replay_after_start-1796979035932",
+       "rf-replay_after_data-1796981013692",
+       "rf-replay_after_resolutions-1796981849703"
+      ],
+      "note": "replays newer than rf-replay_after_resolutions-1796981849703 (verified 2026-12-11T09:45:52Z)"
+     },
+     "heavy_checked": [],
+     "seconds": {
+      "total": 16.3,
+      "heavy_b_g_h": 0.0
+     }
+    }
+   }
+  },
+  "rules": {
+   "result": "PASS",
+   "R0": "PASS",
+   "silver": "PASS",
+   "R4": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+   "R5": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+   "R6a": "PASS",
+   "R6b": "PASS",
+   "R6c": "PASS",
+   "R6d": "PASS",
+   "R8": "PASS",
+   "R9": "PASS",
+   "R10a": "PASS",
+   "R10b": "PASS",
+   "R10c": "PASS",
+   "R10d": "PASS",
+   "R11": "PASS",
+   "R14": "PASS",
+   "R12": "PASS",
+   "R12_parts": {
+    "R12a": 0,
+    "R12b": 0,
+    "R12c": 0,
+    "R12d": 0,
+    "R12e": 0,
+    "R12f": 0,
+    "R12g": 0,
+    "R12h": 0,
+    "R12i": 0
+   },
+   "R12_unreadable_cuts": [],
+   "R13_parts": null
+  }
+ },
+ "evidence_before": [
+  {
+   "gate": "not_json",
+   "kind": "hard",
+   "manifest": 3,
+   "tables": 3,
+   "extra": 0,
+   "control": 3,
+   "recompute": 3,
+   "not_elsewhere": 3
+  },
+  {
+   "gate": "missing_event_id",
+   "kind": "hard",
+   "manifest": 2,
+   "tables": 2,
+   "extra": 0,
+   "control": 2,
+   "recompute": 2,
+   "not_elsewhere": 2
+  },
+  {
+   "gate": "bad_event_time",
+   "kind": "hard",
+   "manifest": 2,
+   "tables": 2,
+   "extra": 0,
+   "control": 2,
+   "recompute": 2,
+   "not_elsewhere": 2
+  },
+  {
+   "gate": "event_time_implausible",
+   "kind": "hard",
+   "manifest": 2,
+   "tables": 2,
+   "extra": 0,
+   "control": 2,
+   "recompute": 2,
+   "not_elsewhere": 2
+  },
+  {
+   "gate": "unknown_event_type",
+   "kind": "hard",
+   "manifest": 2,
+   "tables": 2,
+   "extra": 0,
+   "control": 2,
+   "recompute": 2,
+   "not_elsewhere": 2
+  },
+  {
+   "gate": "unsupported_schema_version",
+   "kind": "hard",
+   "manifest": 3,
+   "tables": 3,
+   "extra": 0,
+   "control": 3,
+   "recompute": 3,
+   "not_elsewhere": 3
+  },
+  {
+   "gate": "missing_required_field",
+   "kind": "hard",
+   "manifest": 13,
+   "tables": 13,
+   "extra": 0,
+   "control": 13,
+   "recompute": 13,
+   "not_elsewhere": 13
+  },
+  {
+   "gate": "bad_patch_format",
+   "kind": "hard",
+   "manifest": 4,
+   "tables": 4,
+   "extra": 0,
+   "control": 4,
+   "recompute": 4,
+   "not_elsewhere": 4
+  },
+  {
+   "gate": "bad_enum",
+   "kind": "hard",
+   "manifest": 26,
+   "tables": 26,
+   "extra": 0,
+   "control": 26,
+   "recompute": 26,
+   "not_elsewhere": 26
+  },
+  {
+   "gate": "out_of_range",
+   "kind": "hard",
+   "manifest": 2,
+   "tables": 2,
+   "extra": 0,
+   "control": 2,
+   "recompute": 2,
+   "not_elsewhere": 2
+  },
+  {
+   "gate": "future_event_time",
+   "kind": "soft",
+   "manifest": 3,
+   "tables": 3,
+   "extra": 0,
+   "control": 3,
+   "recompute": 3,
+   "not_elsewhere": 3
+  },
+  {
+   "gate": "self_kill",
+   "kind": "soft",
+   "manifest": 2,
+   "tables": 2,
+   "extra": 0,
+   "control": 2,
+   "recompute": 2,
+   "not_elsewhere": 2
+  },
+  {
+   "gate": "player_id_sentinel",
+   "kind": "soft",
+   "manifest": 3,
+   "tables": 3,
+   "extra": 0,
+   "control": 3,
+   "recompute": 3,
+   "not_elsewhere": 3
+  },
+  {
+   "gate": "unexpected_field",
+   "kind": "soft",
+   "manifest": 3,
+   "tables": 3,
+   "extra": 0,
+   "control": 3,
+   "recompute": 3,
+   "not_elsewhere": 3
+  }
+ ],
+ "job_jvm_before_stop": {
+  "measured": true,
+  "heap_peak_bytes": 578104448,
+  "offheap_peak_bytes": 374894544,
+  "max_storage_memory_bytes": 777623961,
+  "gc_ms": 2225,
+  "uptime_ms": 856549
+ },
+ "probe": {
+  "exit_code": 2,
+  "status": "exited",
+  "message_ok": true,
+  "refused_lines": [
+   "{\"ts\": \"2026-12-16T08:17:40.393+00:00\", \"level\": \"ERROR\", \"logger\": \"streaming.pipeline\", \"msg\": \"start-up refused\", \"component\": \"pipeline\", \"error\": \"writer lease held by rp-20261216T081236Z_seed1797408753799: /data/lake/_control/writer.lease (rp-20261216T081236Z_seed1797408753799 (since 2026-12-16T08:17:38.215+00:00, host <host>, pid 234823)). A replay (or another writer) is running or crashed; re-run the same replay id to finish it\", \"lease_path\": \"/data/lake/_control/writer.lease\"}"
+  ],
+  "query_started": false,
+  "state_unchanged": true,
+  "before": {
+   "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+   "planned": 290,
+   "committed": 290,
+   "txn": 290,
+   "txn_known": true
+  },
+  "after": {
+   "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+   "planned": 290,
+   "committed": 290,
+   "txn": 290,
+   "txn_known": true
+  }
+ },
+ "replay": {
+  "replay_id": "rp-20261216T081236Z_seed1797408753799",
+  "states": [
+   {
+    "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+    "planned": 290,
+    "committed": 290,
+    "txn": 290,
+    "txn_known": true
+   },
+   {
+    "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+    "planned": 290,
+    "committed": 290,
+    "txn": 290,
+    "txn_known": true
+   }
+  ],
+  "settles": 0,
+  "lease": "released",
+  "takeover": null,
+  "replay_exit": 0,
+  "replay": {
+   "ts": "2026-12-16T08:19:14.005+00:00",
+   "level": "INFO",
+   "logger": "streaming.replay",
+   "msg": "replay completed",
+   "component": "replay",
+   "replay_id": "rp-20261216T081236Z_seed1797408753799",
+   "status": "completed",
+   "resumed": false,
+   "committed": 290,
+   "before": {
+    "silver": 278,
+    "late": 72,
+    "dlq": 14,
+    "resolutions": 8
+   },
+   "after": {
+    "silver": 279,
+    "late": 72,
+    "dlq": 14,
+    "resolutions": 9
+   },
+   "before_counts": {
+    "silver_rows": 11997,
+    "late_rows": 217,
+    "d_open": 261,
+    "d_open:bad_enum": 67,
+    "d_open:missing_required_field": 64,
+    "d_open:unknown_event_type": 28,
+    "d_open:out_of_range": 25,
+    "d_open:event_time_implausible": 19,
+    "d_open:unsupported_schema_version": 27,
+    "d_open:bad_patch_format": 31,
+    "selected": 67,
+    "not_replayable_keyless": 0
+   },
+   "counts": {
+    "after:silver_rows": 12052,
+    "after:late_rows": 217,
+    "after:d_open": 206,
+    "after:d_open:bad_enum": 12,
+    "after:d_open:missing_required_field": 64,
+    "after:d_open:unknown_event_type": 28,
+    "after:d_open:out_of_range": 25,
+    "after:d_open:event_time_implausible": 19,
+    "after:d_open:unsupported_schema_version": 27,
+    "after:d_open:bad_patch_format": 31,
+    "selected": 67,
+    "passed": 55,
+    "to_silver": 55,
+    "to_late": 0,
+    "still_rejected": 12,
+    "not_replayable_keyless": 0,
+    "silver_inserted": 55,
+    "late_inserted": 0,
+    "already_present": 0,
+    "resolutions_inserted": 55,
+    "resolutions_already_present": 0
+   },
+   "duration_ms": 78947,
+   "jvm_heap_peak_bytes": 703180280
+  },
+  "refused": null,
+  "exit_code": 0
+ },
+ "replay_heap_bytes": 703180280,
+ "verify_after": {
+  "result": "PASS",
+  "expected_unique_ids": 224,
+  "found_unique_ids": 224,
+  "missing_ids": 0,
+  "duplicate_rows": 0,
+  "silver": {
+   "result": "PASS",
+   "found_unique_ids": 190,
+   "silver_found_ids": 190,
+   "late_found_ids": 0,
+   "in_both_ids": 0,
+   "duplicate_rows": 0,
+   "duplicate_event_ids": 0,
+   "late_duplicate_event_ids": 0,
+   "ids_in_both_tables": 0,
+   "total_rows": 12052,
+   "late_total_rows": 217,
+   "oracle": {
+    "verdicts": {
+     "R4": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+     "R5": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS"
+    },
+    "w_check": "bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+    "isolation_margin_ms": null,
+    "isolation": "no W to check against (W check not checkable)"
+   },
+   "consistency": {
+    "checkable": true,
+    "silver_rows_upto_batch": 12052,
+    "late_rows_upto_batch": 217,
+    "dlq_open_keyed_rows_upto_batch": 206,
+    "bronze_keyed_distinct_ids": 12475,
+    "control_excluded_total": 164,
+    "bronze_keyless_rows": 164
+   },
+   "dlq": {
+    "verdicts": {
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "PASS",
+     "R14": "PASS",
+     "R12": "PASS"
+    },
+    "dlq_rows_for_run": 0,
+    "dlq_total_rows": 696,
+    "phase3_batches": 126,
+    "cut": {
+     "silver": 279,
+     "late": 72,
+     "dlq": 14,
+     "resolutions": 9
+    },
+    "r11": {
+     "checkable": true,
+     "reason": null,
+     "bronze_rows": 224,
+     "recomputed_rejections": 59
+    },
+    "r14": {
+     "checkable": true,
+     "reason": null,
+     "stranded_ids": 0,
+     "counter_dup_of_dlq": 0
+    },
+    "r12": {
+     "checkable": true,
+     "replays": 9,
+     "scope": {
+      "mode": "default",
+      "in_scope": [
+       "rp-20261216T081236Z_seed1797408753799"
+      ],
+      "skipped": [
+       "rp-20261128T172537Z_seed1795886733352",
+       "rp-20261128T174134Z_seed1795887690866",
+       "rp-20261128T180038Z_seed1795888834172",
+       "rp-20261204T215921Z_seed1796421557726",
+       "rp-20261204T221435Z_seed1796422471837",
+       "rf-replay_after_start-1796979035932",
+       "rf-replay_after_data-1796981013692",
+       "rf-replay_after_resolutions-1796981849703"
+      ],
+      "note": "replays newer than rf-replay_after_resolutions-1796981849703 (verified 2026-12-11T09:45:52Z)"
+     },
+     "heavy_checked": [
+      "rp-20261216T081236Z_seed1797408753799"
+     ],
+     "seconds": {
+      "total": 32.5,
+      "heavy_b_g_h": 19.3
+     }
+    }
+   }
+  },
+  "rules": {
+   "result": "PASS",
+   "R0": "PASS",
+   "silver": "PASS",
+   "R4": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+   "R5": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+   "R6a": "PASS",
+   "R6b": "PASS",
+   "R6c": "PASS",
+   "R6d": "PASS",
+   "R8": "PASS",
+   "R9": "PASS",
+   "R10a": "PASS",
+   "R10b": "PASS",
+   "R10c": "PASS",
+   "R10d": "PASS",
+   "R11": "PASS",
+   "R14": "PASS",
+   "R12": "PASS",
+   "R12_parts": {
+    "R12a": 0,
+    "R12b": 0,
+    "R12c": 0,
+    "R12d": 0,
+    "R12e": 0,
+    "R12f": 0,
+    "R12g": 0,
+    "R12h": 0,
+    "R12i": 0
+   },
+   "R12_unreadable_cuts": [],
+   "R13_parts": null
+  }
+ },
+ "r12_after": {
+  "checkable": true,
+  "replays": 9,
+  "replay_ids": [
+   "rf-replay_after_data-1796981013692",
+   "rf-replay_after_resolutions-1796981849703",
+   "rf-replay_after_start-1796979035932",
+   "rp-20261128T172537Z_seed1795886733352",
+   "rp-20261128T174134Z_seed1795887690866",
+   "rp-20261128T180038Z_seed1795888834172",
+   "rp-20261204T215921Z_seed1796421557726",
+   "rp-20261204T221435Z_seed1796422471837",
+   "rp-20261216T081236Z_seed1797408753799"
+  ],
+  "heavy_checked": [
+   "rp-20261216T081236Z_seed1797408753799"
+  ],
+  "scope": {
+   "mode": "default",
+   "in_scope": [
+    "rp-20261216T081236Z_seed1797408753799"
+   ],
+   "skipped": [
+    "rp-20261128T172537Z_seed1795886733352",
+    "rp-20261128T174134Z_seed1795887690866",
+    "rp-20261128T180038Z_seed1795888834172",
+    "rp-20261204T215921Z_seed1796421557726",
+    "rp-20261204T221435Z_seed1796422471837",
+    "rf-replay_after_start-1796979035932",
+    "rf-replay_after_data-1796981013692",
+    "rf-replay_after_resolutions-1796981849703"
+   ],
+   "note": "replays newer than rf-replay_after_resolutions-1796981849703 (verified 2026-12-11T09:45:52Z)",
+   "error": null
+  },
+  "unreadable_cuts": [],
+  "state_candidate": {
+   "replay_id": "rp-20261216T081236Z_seed1797408753799",
+   "cut": {
+    "silver": 279,
+    "late": 72,
+    "dlq": 14,
+    "resolutions": 9
+   }
+  },
+  "resolutions_by_replay": 327,
+  "R12a": {
+   "violations": 0,
+   "examples": []
+  },
+  "R12b": {
+   "violations": 0,
+   "examples": []
+  },
+  "R12c": {
+   "violations": 0,
+   "examples": []
+  },
+  "R12d": {
+   "violations": 0,
+   "examples": []
+  },
+  "R12e": {
+   "violations": 0,
+   "examples": []
+  },
+  "R12f": {
+   "violations": 0,
+   "examples": []
+  },
+  "R12g": {
+   "violations": 0,
+   "examples": []
+  },
+  "R12h": {
+   "violations": 0,
+   "examples": []
+  },
+  "R12i": {
+   "violations": 0,
+   "examples": []
+  },
+  "seconds": {
+   "total": 32.5,
+   "heavy_b_g_h": 19.3
+  }
+ },
+ "evidence_after": {
+  "sea_events": 25,
+  "resolved_by_this_replay": 55,
+  "run_resolved": 25,
+  "sea_resolved": 25,
+  "other_run_bad_resolved": [],
+  "selected": 67,
+  "passed": 55,
+  "to_silver": 55,
+  "to_late": 0,
+  "still_rejected": 12,
+  "not_replayable_keyless": 0,
+  "cut_source": "replay rp-20261216T081236Z_seed1797408753799"
+ },
+ "replay_again": {
+  "exit_code": 0,
+  "msg": "replay already completed",
+  "versions_before": {
+   "silver": 279,
+   "late": 72,
+   "dlq": 14,
+   "resolutions": 9,
+   "replays": 20,
+   "control": 296
+  },
+  "versions_after": {
+   "silver": 279,
+   "late": 72,
+   "dlq": 14,
+   "resolutions": 9,
+   "replays": 20,
+   "control": 296
+  }
+ },
+ "rules_again": {
+  "result": "PASS",
+  "R0": "PASS",
+  "silver": "PASS",
+  "R4": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+  "R5": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+  "R6a": "PASS",
+  "R6b": "PASS",
+  "R6c": "PASS",
+  "R6d": "PASS",
+  "R8": "PASS",
+  "R9": "PASS",
+  "R10a": "PASS",
+  "R10b": "PASS",
+  "R10c": "PASS",
+  "R10d": "PASS",
+  "R11": "PASS",
+  "R14": "PASS",
+  "R12": "PASS",
+  "R12_parts": {
+   "R12a": 0,
+   "R12b": 0,
+   "R12c": 0,
+   "R12d": 0,
+   "R12e": 0,
+   "R12f": 0,
+   "R12g": 0,
+   "R12h": 0,
+   "R12i": 0
+  },
+  "R12_unreadable_cuts": [],
+  "R13_parts": null
+ },
+ "total_s": 943.0,
+ "result": "PASS",
+ "exit_code": 0
+}

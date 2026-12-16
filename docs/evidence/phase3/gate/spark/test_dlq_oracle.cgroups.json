@@ -1,0 +1,39 @@
+{
+ "containers": {
+  "valkyrie-kafka": {
+   "anon_gib": 0.547,
+   "anon_max": 586838016,
+   "current_max": 605741056,
+   "limit_bytes": 1073741824,
+   "name": "valkyrie-kafka",
+   "oom_kill_first": 0,
+   "oom_kill_last": 0,
+   "oom_kills": 0,
+   "peak_gib": 0.564,
+   "peak_max": 605810688,
+   "samples": 1176,
+   "swap_current_max": 0,
+   "swap_peak_max": 0
+  },
+  "valkyrie-spark-run-5142949a01cf": {
+   "anon_gib": 3.155,
+   "anon_max": 3388010496,
+   "current_max": 3495333888,
+   "limit_bytes": 4294967296,
+   "name": "valkyrie-spark-run-5142949a01cf",
+   "oom_kill_first": 0,
+   "oom_kill_last": 0,
+   "oom_kills": 0,
+   "peak_gib": 3.256,
+   "peak_max": 3495698432,
+   "samples": 1174,
+   "swap_current_max": 0,
+   "swap_peak_max": 0
+  }
+ },
+ "errors": 1,
+ "laptop_sum_at": "06:06:34",
+ "laptop_sum_max_gib": 3.803,
+ "sum_of_peaks_gib": 3.82,
+ "ticks": 1176
+}

@@ -57,3 +57,32 @@ def build_spark(app_name: str, master: str, driver_memory: str,
     for key, value in {**conf, **(extra or {})}.items():
         builder = builder.config(key, value)
     return builder.getOrCreate()
+
+
+# Delta refuses time travel to a non-newest version whose commit is older than
+# delta.deletedFileRetentionDuration (7 days) by default (slice 6 pin V6). A process that
+# reads RECORDED CUTS (verify, gold, replay; maintenance's version checks) turns that off
+# in its own session (D3.11, D1 A / D2 B). Safe here because the tables are append-only and
+# VACUUM deletes only files no version lists; a file that is missing anyway must fail the
+# read, so spark.sql.files.ignoreMissingFiles has to stay false. The streaming job never
+# calls this (pin V7: it needs no time travel).
+TIME_TRAVEL_RETENTION_CHECK = \
+    "spark.databricks.delta.vacuum.enforceTimeTravelWithinDeletedFileRetentionDuration"
+IGNORE_MISSING_FILES = "spark.sql.files.ignoreMissingFiles"
+
+
+class UnsafeSessionError(RuntimeError):
+    """The session would skip missing files silently."""
+
+
+def allow_recorded_cut_reads(spark: SparkSession) -> None:
+    """Let this session read recorded cuts older than 7 days (see above). Idempotent.
+
+    Raises:
+        UnsafeSessionError: spark.sql.files.ignoreMissingFiles is not false.
+    """
+    ignore = str(spark.conf.get(IGNORE_MISSING_FILES, "false")).strip().lower()
+    if ignore != "false":
+        raise UnsafeSessionError(f"{IGNORE_MISSING_FILES} is {ignore!r}: a missing data file "
+                                 "would be skipped silently; it must be false")
+    spark.conf.set(TIME_TRAVEL_RETENTION_CHECK, "false")

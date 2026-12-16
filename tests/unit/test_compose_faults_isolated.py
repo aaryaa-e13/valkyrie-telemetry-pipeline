@@ -36,12 +36,30 @@ def test_env_example_cannot_add_compose_files_or_fault_variables() -> None:
     assert "COMPOSE_FILE" not in text and "VALKYRIE_FAULT" not in text
 
 
-def test_faults_file_only_adds_the_fault_variables_to_spark() -> None:
+FAULT_VARS = ["VALKYRIE_FAULTS_ENABLED", "VALKYRIE_FAULT_POINT", "VALKYRIE_FAULT_TAG"]
+
+
+def test_faults_file_only_adds_the_fault_variables_and_the_gold_marker_mount() -> None:
+    """Slice 5: the job, the replay job and the gold job; spark-gold also gets a
+    read-write /data/faults (its ./data is read-only, D3.9). Nothing else."""
     data = yaml.safe_load((ROOT / "docker-compose.faults.yml").read_text(encoding="utf-8"))
-    assert list(data) == ["services"] and list(data["services"]) == ["spark"]
-    assert list(data["services"]["spark"]) == ["environment"]
-    assert sorted(data["services"]["spark"]["environment"]) == [
-        "VALKYRIE_FAULTS_ENABLED", "VALKYRIE_FAULT_POINT", "VALKYRIE_FAULT_TAG"]
+    assert list(data) == ["services"]
+    assert sorted(data["services"]) == ["spark", "spark-batch", "spark-gold"]
+    for name, svc in data["services"].items():
+        assert sorted(svc["environment"]) == FAULT_VARS, name
+        assert sorted(svc) == (["environment", "volumes"] if name == "spark-gold"
+                               else ["environment"]), name
+    (mount,) = data["services"]["spark-gold"]["volumes"]
+    assert (mount["source"], mount["target"], mount.get("read_only", False)) == (
+        "./data/faults", "/data/faults", False)
+
+
+def test_default_spark_gold_writes_only_gold() -> None:
+    """D3.9 Q4 holds in the default file: ./data read-only, only gold read-write."""
+    services = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))[
+        "services"]
+    rw = [v["target"] for v in services["spark-gold"]["volumes"] if not v.get("read_only")]
+    assert rw == ["/data/lake/gold"]
 
 
 USE = re.compile(r"""(["'])docker-compose\.faults\.yml\1|-f\s+docker-compose\.faults\.yml""")

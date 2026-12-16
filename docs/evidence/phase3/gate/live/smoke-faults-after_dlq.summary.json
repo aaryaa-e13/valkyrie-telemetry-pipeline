@@ -1,0 +1,821 @@
+{
+ "mode": "smoke-faults",
+ "points": {
+  "after_dlq": {
+   "lake_before": {
+    "bronze": {
+     "version": 347,
+     "rows": 13116,
+     "live_files": 883,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "silver": {
+     "version": 296,
+     "rows": 12291,
+     "live_files": 41,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "late": {
+     "version": 76,
+     "rows": 223,
+     "live_files": 153,
+     "orphan_files_empty": 18,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    },
+    "control": {
+     "version": 317,
+     "rows": 312,
+     "live_files": 31,
+     "orphan_files_empty": 13,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    },
+    "dlq": {
+     "version": 14,
+     "rows": 696,
+     "live_files": 131,
+     "orphan_files_empty": 4,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "resolutions": {
+     "version": 9,
+     "rows": 327,
+     "live_files": 18,
+     "orphan_files_empty": 3,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "replays": {
+     "version": 20,
+     "rows": 18,
+     "live_files": 18,
+     "orphan_files_empty": 8,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    }
+   },
+   "e_seed_search": {
+    "seed": 1797410313006,
+    "tried": 1,
+    "coverage": {
+     "gate:not_json": 7,
+     "gate:unknown_event_type": 5,
+     "kind:malformed_json": 7,
+     "kind:unknown_type": 5
+    }
+   },
+   "runs": {
+    "A": {
+     "manifest": "manifests/run_20261216T083835Z_seed1797410313003.json",
+     "events": 12
+    },
+    "B": {
+     "manifest": "manifests/run_20261216T083907Z_seed1797410313004.json",
+     "events": 15
+    },
+    "C": {
+     "manifest": "manifests/run_20261216T084023Z_seed1797410313005.json",
+     "events": 12
+    },
+    "A2": {
+     "manifest": "manifests/run_20261216T084026Z_seed1797410313003.json",
+     "events": 12
+    },
+    "E": {
+     "manifest": "manifests/run_20261216T084029Z_seed1797410313006.json",
+     "events": 12
+    }
+   },
+   "expected_dlq": {
+    "keyless": 7,
+    "keyed": 5,
+    "reject_counts": {
+     "unknown_event_type": 5,
+     "not_json": 7
+    }
+   },
+   "versions_down": {
+    "silver": 297,
+    "late": 76,
+    "dlq": 15,
+    "resolutions": 9
+   },
+   "batch": 313,
+   "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+   "marker": {
+    "point": "after_dlq",
+    "batch_id": 313,
+    "late_rows": 15,
+    "ontime_rows": 24,
+    "dlq_rows": 12,
+    "pid": 7,
+    "at": "2026-12-16T08:41:25.641370+00:00"
+   },
+   "kill_at": 1797410485.72436,
+   "killed_container": {
+    "exit_code": 137,
+    "oom_killed": false
+   },
+   "lake_down": {
+    "bronze": {
+     "version": 349,
+     "rows": 13179,
+     "live_files": 887,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "silver": {
+     "version": 297,
+     "rows": 12303,
+     "live_files": 42,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "late": {
+     "version": 76,
+     "rows": 223,
+     "live_files": 153,
+     "orphan_files_empty": 18,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    },
+    "control": {
+     "version": 318,
+     "rows": 313,
+     "live_files": 32,
+     "orphan_files_empty": 13,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    },
+    "dlq": {
+     "version": 15,
+     "rows": 708,
+     "live_files": 137,
+     "orphan_files_empty": 4,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "resolutions": {
+     "version": 9,
+     "rows": 327,
+     "live_files": 18,
+     "orphan_files_empty": 3,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "replays": {
+     "version": 20,
+     "rows": 18,
+     "live_files": 18,
+     "orphan_files_empty": 8,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    }
+   },
+   "delta_down": {
+    "bronze": {
+     "rows": 63,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "silver": {
+     "rows": 12,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "late": {
+     "rows": 0,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "control": {
+     "rows": 1,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "dlq": {
+     "rows": 12,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "resolutions": {
+     "rows": 0,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "replays": {
+     "rows": 0,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    }
+   },
+   "silver_batch_files": {
+    "offsets": true,
+    "commits": false
+   },
+   "gold_while_down": {
+    "exit_code": 0,
+    "status": "completed",
+    "run_id": 12,
+    "cut_source": "control 667ca428-1dfa-4d72-8d6e-211c69b2ec94/312",
+    "cut": {
+     "silver": 297,
+     "late": 76,
+     "dlq": 14,
+     "resolutions": 9
+    },
+    "counts": {
+     "input_silver_rows": 12303,
+     "input_late_rows": 223,
+     "rows_without_match": 0,
+     "picks_without_patch": 0,
+     "picks_without_champion": 0,
+     "matches_total": 554,
+     "matches_complete": 515,
+     "match_results_rows": 554,
+     "champion_patch_stats_rows": 20,
+     "x_counts": {
+      "X1": 21,
+      "X2": 69,
+      "X3": 28,
+      "X4": 0
+     }
+    },
+    "duration_ms": 37439,
+    "heap_peak_bytes": 453870032,
+    "refused": null,
+    "want_source": "control 667ca428-1dfa-4d72-8d6e-211c69b2ec94/312",
+    "want_cut": {
+     "silver": 297,
+     "late": 76,
+     "dlq": 14,
+     "resolutions": 9
+    },
+    "beyond": {
+     "dlq": 15
+    },
+    "present_missing": [],
+    "absent_found": [],
+    "r13": "PASS"
+   },
+   "fault_env_after_restart": [],
+   "memory": {
+    "label": "smoke-faults after_dlq",
+    "container_peak_limit_gib": 2.8,
+    "samples": 92,
+    "container_peak_gib": 1.483,
+    "container_end_gib": 1.47,
+    "jvm": {
+     "measured": true,
+     "heap_peak_bytes": 520683544,
+     "offheap_peak_bytes": 328924952,
+     "max_storage_memory_bytes": 777623961,
+     "gc_ms": 1670,
+     "uptime_ms": 842504
+    },
+    "container_state": {
+     "status": "running",
+     "oom_killed": false,
+     "exit_code": 0
+    },
+    "heap_peak_gib": 0.485,
+    "gc_share": 0.002,
+    "over_thresholds": []
+   },
+   "memory_stops": [],
+   "guards": {
+    "silver": {
+     "ts": "2026-12-16T08:56:26.235+00:00",
+     "level": "INFO",
+     "logger": "streaming.silver",
+     "msg": "start-up state",
+     "component": "pipeline",
+     "query": "silver",
+     "checkpoint_path": "/data/checkpoints/silver",
+     "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+     "checkpoint_planned": 313,
+     "checkpoint_committed": 312,
+     "watermark_delay_s": 60,
+     "rules_version": 1,
+     "next_batch_in_snapshot": false,
+     "control_txn": 312,
+     "mode": "resume",
+     "note": null
+    },
+    "bronze": {
+     "ts": "2026-12-16T08:43:24.901+00:00",
+     "level": "INFO",
+     "logger": "streaming.bronze",
+     "msg": "start-up state",
+     "component": "pipeline",
+     "table_path": "/data/lake/bronze/game_events",
+     "checkpoint_path": "/data/checkpoints/bronze",
+     "query_id": "f0ffa9c0-09c2-4cf0-8205-7c60a0a12103",
+     "checkpoint_planned": 348,
+     "checkpoint_committed": 348,
+     "table_txn": 348,
+     "mode": "resume",
+     "note": null
+    }
+   },
+   "control_row_n": {
+    "silver_query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+    "batch_id": 313,
+    "late_rows": 15,
+    "ontime_rows": 24,
+    "in_initial_snapshot": false,
+    "late_dup_of_silver": 0,
+    "dup_of_late": 0,
+    "late_inserted_this_attempt": 15,
+    "inserted_this_attempt": 12,
+    "watermark_used": "2026-12-16 08:37:35.809000",
+    "watermark_delay_s": 60,
+    "batch_max_clamped_event_time": "2026-12-16 08:40:26.214000",
+    "rules_version": 1,
+    "keyless_rows": 7,
+    "rejected_rows": 5,
+    "rejected_dup_of_accepted": 0,
+    "dlq_keyless_inserted_this_attempt": 0,
+    "dlq_keyless_already_present": 7,
+    "dlq_keyed_inserted_this_attempt": 0,
+    "dlq_keyed_already_present": 5,
+    "dup_of_dlq": 0,
+    "late_dup_of_dlq": 0,
+    "reject_counts": [
+     [
+      "not_json",
+      7
+     ],
+     [
+      "unknown_event_type",
+      5
+     ]
+    ],
+    "silver_version": 298,
+    "late_version": 77,
+    "dlq_version": 15,
+    "resolutions_version": 9
+   },
+   "dlq_version_after": 15,
+   "g2": {
+    "exit_code": 0,
+    "status": "completed",
+    "run_id": 13,
+    "cut_source": "control 667ca428-1dfa-4d72-8d6e-211c69b2ec94/313",
+    "cut": {
+     "silver": 298,
+     "late": 77,
+     "dlq": 15,
+     "resolutions": 9
+    },
+    "counts": {
+     "input_silver_rows": 12315,
+     "input_late_rows": 238,
+     "rows_without_match": 0,
+     "picks_without_patch": 0,
+     "picks_without_champion": 0,
+     "matches_total": 558,
+     "matches_complete": 519,
+     "match_results_rows": 558,
+     "champion_patch_stats_rows": 20,
+     "x_counts": {
+      "X1": 21,
+      "X2": 69,
+      "X3": 28,
+      "X4": 0
+     }
+    },
+    "duration_ms": 52132,
+    "heap_peak_bytes": 277979976,
+    "refused": null
+   },
+   "verify_e": {
+    "result": "PASS",
+    "verdicts": {
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "PASS",
+     "R14": "PASS",
+     "R12": "PASS"
+    },
+    "dlq_rows_for_run": 0,
+    "r13": "PASS",
+    "rules": {
+     "result": "PASS",
+     "R0": "PASS",
+     "silver": "PASS",
+     "R4": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+     "R5": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS",
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "PASS",
+     "R14": "PASS",
+     "R12": "PASS",
+     "R13": "PASS",
+     "R12_parts": {
+      "R12a": 0,
+      "R12b": 0,
+      "R12c": 0,
+      "R12d": 0,
+      "R12e": 0,
+      "R12f": 0,
+      "R12g": 0,
+      "R12h": 0,
+      "R12i": 0
+     },
+     "R12_unreadable_cuts": [],
+     "R13_parts": {
+      "R13a": 0,
+      "R13b": 0,
+      "R13c": 0,
+      "R13d": 0,
+      "R13e": 0,
+      "R13f": 0,
+      "R13g": 0
+     }
+    }
+   },
+   "verdicts": {
+    "A": {
+     "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -161020 ms)",
+     "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -161020 ms)",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS"
+    },
+    "B": {
+     "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -1818839 ms)",
+     "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -1818839 ms)",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS"
+    },
+    "C": {
+     "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -67792 ms)",
+     "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -67792 ms)",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS"
+    }
+   },
+   "rules": {
+    "A": {
+     "result": "PASS",
+     "R0": "PASS",
+     "silver": "PASS",
+     "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -161020 ms)",
+     "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -161020 ms)",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS",
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "not checkable: 12 ids have more than one bronze copy (copies may sit in different batches): ['3a1119a9-41e7-519c-aa5b-8a3c28c96b37', '4a755ab8-7ea9-51e9-a3b7-56ea86f7d282', '5bcc794c-0ad8-51b0-afb1-6161c226b499', '8a60edb2-4775-5c5f-b066-6de7fa6936a6', '95f53512-8d87-504c-9de7-b40561e1f400']",
+     "R14": "PASS",
+     "R12": "PASS",
+     "R12_parts": {
+      "R12a": 0,
+      "R12b": 0,
+      "R12c": 0,
+      "R12d": 0,
+      "R12e": 0,
+      "R12f": 0,
+      "R12g": 0,
+      "R12h": 0,
+      "R12i": 0
+     },
+     "R12_unreadable_cuts": [],
+     "R13_parts": null
+    },
+    "B": {
+     "result": "PASS",
+     "R0": "PASS",
+     "silver": "PASS",
+     "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -1818839 ms)",
+     "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -1818839 ms)",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS",
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "PASS",
+     "R14": "PASS",
+     "R12": "PASS",
+     "R12_parts": {
+      "R12a": 0,
+      "R12b": 0,
+      "R12c": 0,
+      "R12d": 0,
+      "R12e": 0,
+      "R12f": 0,
+      "R12g": 0,
+      "R12h": 0,
+      "R12i": 0
+     },
+     "R12_unreadable_cuts": [],
+     "R13_parts": null
+    },
+    "C": {
+     "result": "PASS",
+     "R0": "PASS",
+     "silver": "PASS",
+     "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -67792 ms)",
+     "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -67792 ms)",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS",
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "PASS",
+     "R14": "PASS",
+     "R12": "PASS",
+     "R12_parts": {
+      "R12a": 0,
+      "R12b": 0,
+      "R12c": 0,
+      "R12d": 0,
+      "R12e": 0,
+      "R12f": 0,
+      "R12g": 0,
+      "R12h": 0,
+      "R12i": 0
+     },
+     "R12_unreadable_cuts": [],
+     "R13_parts": null
+    }
+   },
+   "lake_after": {
+    "bronze": {
+     "version": 349,
+     "rows": 13179,
+     "live_files": 887,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "silver": {
+     "version": 298,
+     "rows": 12315,
+     "live_files": 43,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "late": {
+     "version": 77,
+     "rows": 238,
+     "live_files": 159,
+     "orphan_files_empty": 19,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    },
+    "control": {
+     "version": 319,
+     "rows": 314,
+     "live_files": 33,
+     "orphan_files_empty": 13,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    },
+    "dlq": {
+     "version": 15,
+     "rows": 708,
+     "live_files": 137,
+     "orphan_files_empty": 4,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "resolutions": {
+     "version": 9,
+     "rows": 327,
+     "live_files": 18,
+     "orphan_files_empty": 3,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "replays": {
+     "version": 20,
+     "rows": 18,
+     "live_files": 18,
+     "orphan_files_empty": 8,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    }
+   },
+   "delta": {
+    "bronze": {
+     "rows": 63,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "silver": {
+     "rows": 24,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "late": {
+     "rows": 15,
+     "orphan_files_empty": 1,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "control": {
+     "rows": 2,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "dlq": {
+     "rows": 12,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "resolutions": {
+     "rows": 0,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "replays": {
+     "rows": 0,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    }
+   },
+   "expected_rows_delta": {
+    "bronze": 63,
+    "silver": 24,
+    "late": 15,
+    "dlq": 12,
+    "resolutions": 0
+   },
+   "seconds": 1395.0,
+   "result": "PASS"
+  }
+ },
+ "order": [
+  "after_dlq"
+ ],
+ "lake_start": {
+  "bronze": {
+   "version": 347,
+   "rows": 13116,
+   "live_files": 883,
+   "orphan_files_empty": 0,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "silver": {
+   "version": 296,
+   "rows": 12291,
+   "live_files": 41,
+   "orphan_files_empty": 0,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "late": {
+   "version": 76,
+   "rows": 223,
+   "live_files": 153,
+   "orphan_files_empty": 18,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ]
+  },
+  "control": {
+   "version": 317,
+   "rows": 312,
+   "live_files": 31,
+   "orphan_files_empty": 13,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ]
+  },
+  "dlq": {
+   "version": 14,
+   "rows": 696,
+   "live_files": 131,
+   "orphan_files_empty": 4,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "resolutions": {
+   "version": 9,
+   "rows": 327,
+   "live_files": 18,
+   "orphan_files_empty": 3,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "replays": {
+   "version": 20,
+   "rows": 18,
+   "live_files": 18,
+   "orphan_files_empty": 8,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ]
+  }
+ },
+ "spark_left_running": true,
+ "result": "PASS",
+ "exit_code": 0
+}

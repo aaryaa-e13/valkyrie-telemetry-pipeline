@@ -1,0 +1,39 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-a0f8fdb60301 Creating 
+ Container valkyrie-spark-run-a0f8fdb60301 Created 
+.........................                                                [100%]
+==================================== PASSES ====================================
+__________ test_baseline_passes_every_rule_with_both_gates_checkable ___________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/16 07:47:45 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+=========================== short test summary info ============================
+PASSED tests/spark/test_verify_oracle.py::test_baseline_passes_every_rule_with_both_gates_checkable
+PASSED tests/spark/test_verify_oracle.py::test_r1_an_id_in_both_tables
+PASSED tests/spark/test_verify_oracle.py::test_r2_an_id_in_neither_table_also_breaks_r5
+PASSED tests/spark/test_verify_oracle.py::test_r3_a_second_copy_of_one_row[silver]
+PASSED tests/spark/test_verify_oracle.py::test_r3_a_second_copy_of_one_row[late]
+PASSED tests/spark/test_verify_oracle.py::test_r4_a_routed_event_the_manifest_calls_keep
+PASSED tests/spark/test_verify_oracle.py::test_r5_an_on_time_id_moved_from_silver_to_late
+PASSED tests/spark/test_verify_oracle.py::test_r6a_late_row_after_its_watermark
+PASSED tests/spark/test_verify_oracle.py::test_r6b_silver_row_at_its_batch_watermark
+PASSED tests/spark/test_verify_oracle.py::test_r6c_wm_not_from_the_formula
+PASSED tests/spark/test_verify_oracle.py::test_r6c_wm_goes_down
+PASSED tests/spark/test_verify_oracle.py::test_r6d_recorded_max_below_an_inserted_row
+PASSED tests/spark/test_verify_oracle.py::test_w_check_not_checkable[w-differs]
+PASSED tests/spark/test_verify_oracle.py::test_w_check_not_checkable[v2]
+PASSED tests/spark/test_verify_oracle.py::test_w_check_not_checkable[list-omitted]
+PASSED tests/spark/test_verify_oracle.py::test_isolation_uses_the_jobs_clamp[at-boundary]
+PASSED tests/spark/test_verify_oracle.py::test_isolation_uses_the_jobs_clamp[1ms-below]
+PASSED tests/spark/test_verify_oracle.py::test_isolation_uses_the_jobs_clamp[null-kafka-time]
+PASSED tests/spark/test_verify_oracle.py::test_isolation_uses_the_jobs_clamp[clamped-below]
+PASSED tests/spark/test_verify_oracle.py::test_isolation_uses_the_jobs_clamp[clamped-above]
+PASSED tests/spark/test_verify_oracle.py::test_isolation_uses_the_jobs_clamp[keyless]
+PASSED tests/spark/test_verify_oracle.py::test_isolation_uses_the_jobs_clamp[past-s1-tolerance]
+PASSED tests/spark/test_verify_oracle.py::test_r10a_a_good_event_pushed_to_the_dlq
+PASSED tests/spark/test_verify_oracle.py::test_r10b_a_keyless_row_at_the_runs_own_offset
+PASSED tests/spark/test_verify_oracle.py::test_r10_the_broken_test_message_outside_the_range_is_not_the_runs
+25 passed in 809.04s (0:13:29)

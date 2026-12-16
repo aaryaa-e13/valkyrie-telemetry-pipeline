@@ -116,7 +116,9 @@ services:
   # ---------------------------------------------------------------------------
   # Spark Structured Streaming: Kafka -> bronze Delta table (profile: spark).
   # Local mode inside one container: driver + executors share one JVM.
-  # Memory: 2g JVM heap + ~1g headroom (off-heap, metaspace, Python) = 3g limit.
+  # Memory: 1536m JVM heap + ~1.2g headroom (metaspace, JVM native, Python) = 3g limit.
+  # With 2g, G1 could grow the heap until the container hit its 3g limit (DECISIONS D3.6).
+  # Test containers set their own 2g (Makefile SPARK_TEST_DRIVER_MEMORY).
   # ---------------------------------------------------------------------------
   spark:
     profiles: ["spark"]
@@ -130,7 +132,7 @@ services:
         condition: service_healthy
     environment:
       SPARK_MASTER: ${SPARK_MASTER:-local[4]}
-      SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-2g}
+      SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-1536m}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       TOPIC_NAME: ${TOPIC_NAME:-game-events}
       TRIGGER_INTERVAL: ${TRIGGER_INTERVAL:-10 seconds}
@@ -210,7 +212,81 @@ services:
         read_only: true
         bind:
           create_host_path: false
-    mem_limit: ${SPARK_TOOLS_MEM_LIMIT:-1536m} # verify uses a 1g driver heap
+    # verify keeps a 1g driver heap; 2g (was 1536m) gives native memory room: slice 2
+    # verify reached 1.5 GiB once (D3.7 results; D3.8 Q1 A). Not a bigger JVM.
+    mem_limit: ${SPARK_TOOLS_MEM_LIMIT:-2g}
+    init: true
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # One-shot batch WRITER jobs (profile: batch), e.g. the DLQ replay (slice 3, D3.8):
+  #   docker compose --profile batch run --rm -T spark-batch python -m streaming.replay ...
+  # Same image as `spark`. ./data is READ-WRITE (it writes silver, late, resolutions,
+  # replays), so it runs only while the streaming job is stopped and the writer lease is
+  # held: `make replay` (e2e/replay_run.py) enforces both. Verify never runs here.
+  # ---------------------------------------------------------------------------
+  spark-batch:
+    profiles: ["batch"]
+    image: valkyrie-spark:dev                 # built by `make spark-build`
+    pull_policy: never                        # never try Docker Hub for a local image
+    environment:
+      SPARK_MASTER: local[2]
+      SPARK_DRIVER_MEMORY: ${SPARK_BATCH_DRIVER_MEMORY:-1g}
+      SPARK_LOCAL_DIRS: /tmp/spark-local
+      BRONZE_PATH: /data/lake/bronze/game_events
+      SILVER_PATH: /data/lake/silver/game_events
+      SILVER_CONTROL_PATH: /data/lake/_control/silver_batches
+      SILVER_LATE_PATH: /data/lake/silver/late_events
+      SILVER_CHECKPOINT_PATH: /data/checkpoints/silver
+      DELTA_SNAPSHOT_PARTITIONS: ${DELTA_SNAPSHOT_PARTITIONS-4}
+      LOG_LEVEL: ${SPARK_JOB_LOG_LEVEL:-INFO}
+    volumes:
+      - type: bind
+        source: ./data
+        target: /data
+        bind:
+          create_host_path: false
+    mem_limit: ${SPARK_BATCH_MEM_LIMIT:-2g}
+    init: true
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # The gold batch job (profile: batch; Phase 3 slice 4, D3.9):
+  #   docker compose --profile batch run --rm -T spark-gold python -m streaming.gold ...
+  # Same image and limits as spark-batch, but ./data is READ-ONLY and only
+  # ./data/lake/gold is mounted read-write on top of it: gold reads silver, late and
+  # the control tables and can write nothing but its own tables, even through a bug
+  # (pinned in slice 4 step 1: a write under /data fails with EROFS). It may run next
+  # to the streaming job (it reads pinned versions only). `make gold`
+  # (e2e/gold_run.py) holds data/lake/_control/gold.lease while it runs.
+  # ---------------------------------------------------------------------------
+  spark-gold:
+    profiles: ["batch"]
+    image: valkyrie-spark:dev                 # built by `make spark-build`
+    pull_policy: never                        # never try Docker Hub for a local image
+    environment:
+      SPARK_MASTER: local[2]
+      SPARK_DRIVER_MEMORY: ${SPARK_GOLD_DRIVER_MEMORY:-1g}
+      SPARK_LOCAL_DIRS: /tmp/spark-local
+      SILVER_PATH: /data/lake/silver/game_events
+      SILVER_CONTROL_PATH: /data/lake/_control/silver_batches
+      SILVER_LATE_PATH: /data/lake/silver/late_events
+      GOLD_PATH: /data/lake/gold
+      DELTA_SNAPSHOT_PARTITIONS: ${DELTA_SNAPSHOT_PARTITIONS-4}
+      LOG_LEVEL: ${SPARK_JOB_LOG_LEVEL:-INFO}
+    volumes:
+      - type: bind
+        source: ./data
+        target: /data
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./data/lake/gold
+        target: /data/lake/gold
+        bind:
+          create_host_path: false
+    mem_limit: ${SPARK_GOLD_MEM_LIMIT:-2g}
     init: true
     restart: "no"
 

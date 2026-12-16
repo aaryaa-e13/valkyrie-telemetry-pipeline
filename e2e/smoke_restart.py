@@ -63,6 +63,7 @@ from e2e.orchestrator import (
     Abort,
     Run,
     add_common_args,
+    rule_verdicts,
     say,
     send_run,
     summarize_verify,
@@ -272,6 +273,7 @@ def scenario(args: argparse.Namespace, run: Run, ev: dict[str, Any]) -> None:
         "result", "found_unique_ids", "silver_found_ids", "late_found_ids", "in_both_ids",
         "duplicate_rows", "duplicate_event_ids", "late_duplicate_event_ids", "notes")}
     ev["verify"]["silver"]["consistency"] = summarize_verify(report)["silver"]["consistency"]
+    ev["verify"]["rules"] = rule_verdicts(report)    # slice 6a S2: every rule, PASS or FAIL
 
 
 def check_and_report(ev: dict[str, Any]) -> tuple[int, list[restart.Check]]:

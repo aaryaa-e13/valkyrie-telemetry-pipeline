@@ -132,3 +132,45 @@ def run_verify(manifest_rel: str, extra: list[str] | None = None,
            "python", "-m", "streaming.verify_manifest", "--manifest", f"/app/{manifest_rel}",
            *(["--fail-on-duplicates"] if fail_on_duplicates else []), *(extra or [])]
     return run(cmd, timeout=600)
+
+
+def run_replay_job(replay_id: str, rules_version: int, reasons: Sequence[str]) -> Result:
+    """Run streaming.replay in the read-write spark-batch container (D3.8)."""
+    cmd = [*COMPOSE, "--profile", "batch", "run", "--rm", "-T", "spark-batch",
+           "python", "-m", "streaming.replay", "--replay-id", replay_id,
+           "--rules-version", str(rules_version), "--reasons", ",".join(reasons)]
+    return run(cmd, timeout=1200)
+
+
+def run_gold_job(token: str) -> Result:
+    """Run streaming.gold in the spark-gold container (./data read-only, gold read-write;
+    slice 4, D3.9)."""
+    cmd = [*COMPOSE, "--profile", "batch", "run", "--rm", "-T", "spark-gold",
+           "python", "-m", "streaming.gold", "--token", token]
+    return run(cmd, timeout=1200)
+
+
+def service_running(service: str, project: str = "valkyrie") -> bool:
+    """True if any running container belongs to this compose service (any name: `compose
+    run` gives `<project>-<service>-run-<id>`, smoke-faults `valkyrie-fault-*`; both carry
+    the service label, pinned in slice 5 step 1)."""
+    res = run(["docker", "ps", "--filter", f"label=com.docker.compose.project={project}",
+               "--filter", f"label=com.docker.compose.service={service}",
+               "--filter", "status=running", "--format", "{{.Names}}"], timeout=30)
+    if res.returncode != 0:
+        raise CommandError(f"docker ps failed: {res.stderr.strip()}")
+    return bool(res.stdout.split())
+
+
+def run_maintenance_job(op: str, tables: Sequence[str], lake: str, token: str,
+                        retain_hours: int, allowed: str | None = None) -> Result:
+    """Run streaming.maintenance in the read-write spark-batch container (slice 6a);
+    `allowed` is the real VACUUM's checked list (a path inside the container)."""
+    cmd = [*COMPOSE, "--profile", "batch", "run", "--rm", "-T", "spark-batch",
+           "python", "-m", "streaming.maintenance", "--op", op, "--lake", lake,
+           "--token", token, "--retain-hours", str(retain_hours)]
+    if tables:
+        cmd += ["--tables", ",".join(tables)]
+    if allowed:
+        cmd += ["--allowed", allowed]
+    return run(cmd, timeout=3600)

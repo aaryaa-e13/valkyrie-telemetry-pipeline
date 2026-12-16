@@ -1,0 +1,44 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-661d7361f8cc Creating 
+ Container valkyrie-spark-run-661d7361f8cc Created 
+.......                                                                  [100%]
+==================================== PASSES ====================================
+________ test_any_crash_point_then_rerun_equals_a_crash_free_run[plan] _________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/16 06:07:15 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.silver:silver.py:1096 valid copy stranded in DLQ (D3.1: fixed in Phase 4)
+WARNING  streaming.silver:silver.py:1096 valid copy stranded in DLQ (D3.1: fixed in Phase 4)
+______ test_any_crash_point_then_rerun_equals_a_crash_free_run[dlq write] ______
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.silver:silver.py:1096 valid copy stranded in DLQ (D3.1: fixed in Phase 4)
+WARNING  streaming.silver:silver.py:1096 valid copy stranded in DLQ (D3.1: fixed in Phase 4)
+_____ test_any_crash_point_then_rerun_equals_a_crash_free_run[late write] ______
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.silver:silver.py:1096 valid copy stranded in DLQ (D3.1: fixed in Phase 4)
+WARNING  streaming.silver:silver.py:1096 valid copy stranded in DLQ (D3.1: fixed in Phase 4)
+____ test_any_crash_point_then_rerun_equals_a_crash_free_run[silver write] _____
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.silver:silver.py:1096 valid copy stranded in DLQ (D3.1: fixed in Phase 4)
+WARNING  streaming.silver:silver.py:1096 valid copy stranded in DLQ (D3.1: fixed in Phase 4)
+_____ test_any_crash_point_then_rerun_equals_a_crash_free_run[control row] _____
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.silver:silver.py:1096 valid copy stranded in DLQ (D3.1: fixed in Phase 4)
+WARNING  streaming.silver:silver.py:1096 valid copy stranded in DLQ (D3.1: fixed in Phase 4)
+WARNING  streaming.silver:silver.py:1096 valid copy stranded in DLQ (D3.1: fixed in Phase 4)
+___________ test_a_missing_dlq_table_after_phase3_batches_is_refused ___________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.silver:silver.py:651 REBUILD: silver starting although checkpoint and tables disagree
+=========================== short test summary info ============================
+PASSED tests/spark/test_dlq_recovery.py::test_any_crash_point_then_rerun_equals_a_crash_free_run[plan]
+PASSED tests/spark/test_dlq_recovery.py::test_any_crash_point_then_rerun_equals_a_crash_free_run[dlq write]
+PASSED tests/spark/test_dlq_recovery.py::test_any_crash_point_then_rerun_equals_a_crash_free_run[late write]
+PASSED tests/spark/test_dlq_recovery.py::test_any_crash_point_then_rerun_equals_a_crash_free_run[silver write]
+PASSED tests/spark/test_dlq_recovery.py::test_any_crash_point_then_rerun_equals_a_crash_free_run[control row]
+PASSED tests/spark/test_dlq_recovery.py::test_rules_version_may_change_only_after_a_clean_stop
+PASSED tests/spark/test_dlq_recovery.py::test_a_missing_dlq_table_after_phase3_batches_is_refused
+7 passed in 653.63s (0:10:53)

@@ -428,3 +428,426 @@ None of this touches the pipeline.
   after each fetch (grep for the key in the repo and the logs folder) printed no files.
 - **Lesson:** type the key only at the hidden prompt; run the key scan after every fetch.
   The terminal log and shell history are outside the repo and were left to the operator.
+
+## Phase 3
+
+### My VACUUM probe "showed" VACUUM deleting a referenced file (Phase 3 slice 0, my probe)
+- **Symptom:** the first VACUUM probe on a toy table reported `referenced_old_file_kept:
+  false`, so VACUUM seemed to have deleted a file the table still used.
+- **Root cause:** the probe picked "a referenced file" by its name prefix (`part-0`). Delta
+  gives the 0-row orphan files the same kind of name, and the one it picked was an orphan.
+- **Fix:** take the path from the Delta log's live `add` actions. The re-run kept the file,
+  and the pin test does it this way (`tests/spark/test_phase3_pins.py`).
+- **Lesson:** identify Delta files through the log, never by their names. A surprising
+  result is checked again before it is believed.
+
+### VACUUM took 6 minutes on a 6-file test table (Phase 3 slice 0)
+- **Symptom:** the VACUUM pin test took 371 s; the Spark progress bar showed a stage of
+  10,000 tasks.
+- **Root cause:** VACUUM lists files with `spark.sql.sources.parallelPartitionDiscovery.
+  parallelism` tasks (10,000 by default). On `local[1]` each tiny task costs time.
+- **Fix:** a test fixture sets it to 2 and restores it afterwards: 25 s. `make vacuum`
+  (slice 6) sets it too.
+- **Lesson:** when something small is slow, look at the stage's task count first.
+
+### Delta's own output broke my probe's JSON on stdout (Phase 3 slice 0, my probe)
+- **Symptom:** reading the probe's JSON failed with "Expecting value: line 1 column 1".
+- **Root cause:** VACUUM prints `Deleted N files and directories ...` to stdout from the JVM
+  side, before the probe printed its JSON.
+- **Fix:** the probe output was read from its first `{` line. `make vacuum` (slice 6) will
+  write its report to a file, not rely on stdout.
+- **Lesson:** stdout is not only yours when a library runs in the same process.
+
+### The DLQ write failed with INCOMPATIBLE_COLUMN_TYPE (Phase 3 slice 1)
+- **Symptom:** the first Spark test of the DLQ write failed: "UNION can only be performed
+  on tables with compatible column types. The 4th column ... STRING ... ARRAY<STRING>".
+- **Root cause:** the rejected keyed rows were anti-joined with silver and late on
+  `event_id` (`join(other, "event_id", "left_anti")`). A join with a USING column puts that
+  column first, so the rejected rows no longer had the DLQ column order. `union` matches
+  columns by position, not by name.
+- **Fix:** `unionByName` in the DLQ write. Verify's run-row count unions only `dlq_key`.
+  The test that caught it (`tests/spark/test_dlq.py`, one batch with every rule) stays.
+- **Lesson:** after a join, never `union` by position. Phase 2 code was safe only because
+  it never unioned joined frames.
+
+### The Spark test JVM ran out of heap after ~120 tests (Phase 3 slice 1) — KNOWN LIMIT
+- **Symptom:** the full `make test-spark` (one pytest process, 147 tests) failed every
+  test from test 124 on (`test_verify_oracle.py`) with `SparkOutOfMemoryError:
+  [UNABLE_TO_ACQUIRE_MEMORY] Unable to acquire 262144 bytes of memory, got 0`. 7 tests
+  failed in one run, 24 in the next (3 more tests). The same tests pass alone
+  (`exp-isolated`: 2 tests, 6 min 40 s). No assertion failed: it was memory only.
+- **Numbers** (test container: 3 GiB limit = 3,221,225,472 bytes, `-Xmx2g`, `local[1]`;
+  live heap measured after a forced GC by a local pytest plugin):
+  - Full suite: live heap 127 MB after test 10, 823 MB after 40, 1,121 MB after 70,
+    1,259 MB after 100. The container reached its 3 GiB limit in every full run.
+  - What stays alive (JVM class histogram, after test 18 of `test_dlq.py`): 163 `DeltaLog`
+    objects (one per table path any test opened), 163 `Snapshot`, 153 `ShuffleDependency`
+    (153 shuffles still registered, never cleaned), 287 `QueryExecution`. The heap is
+    mostly Catalyst plan objects (`TreeNode` lambdas, `BestEffortLazyVal`: 225 MB at test
+    135 of the full run). About 5 MB of live heap per table path.
+- **Standard fixes tried, one at a time** (`test_dlq.py`, 19 tests; live heap after test
+  1 -> 13 -> 18, MB; reference run 75 -> 553 -> 819). None stopped the growth:
+  - Spark UI keeping 50 executions instead of 1000: 67 -> 503 -> 790.
+  - Spark UI off in the test session: 70 -> 544 -> 821.
+  - `DeltaLog.clearCache()` after every test: 67 -> 447 -> 540 (after test 16). Delta's
+    cached state RDDs went to 0, but the heap kept growing (about 28 MB per test instead
+    of about 44).
+  - Stop active streaming queries and `catalog.clearCache()` after each test: 74 -> 547
+    -> 818. There were already 0 active queries and 0 cache-manager entries after every
+    test, so there was nothing to release.
+  - Python `gc.collect()` after each test (Py4J proxies held by cycles): 64 -> 535 -> 805.
+    Live Py4J proxies stayed between 50 and 260 the whole time, so Python does not pin
+    the plans.
+- **Root cause: NOT FOUND (time-boxed).** Something inside the JVM keeps each opened
+  table path's DeltaLog, snapshot and their query plans (with their shuffles and
+  broadcasts) alive, and it is not Delta's `deltaLogCache`, the Spark UI, the cache
+  manager, active streams or Python. A heap-dump walk to the GC root was started and
+  stopped at the time box. Phase 3 crossed the 2 GB heap because each test lake now has 3
+  more tables (DLQ, resolutions, replays) and the suite has about 40 more tests (belief,
+  not measured).
+- **Fix (a workaround, not a root-cause fix):** `make test-spark` runs one pytest process,
+  so one JVM, per test file. Nothing piles up across files. `SPARK_TESTS=path` still runs
+  one process. The test session's Spark config is unchanged, and so are the job's and
+  verify's.
+- **Known limit, Phase 4 item:** the live job opens about 7 fixed paths, so the same
+  retention would be bounded there. That is a belief: its growth line was flat in slice 1's
+  baseline (+0.004 GiB between runs), but long runs were never measured. **Phase 4: watch
+  the live job's container and heap growth line on the long chaos runs** (D3.3's rule), and
+  reopen this if it grows.
+- **Test containers, after the split (D3.5):**
+  - Test containers get 4 GiB, and `make test-spark` refuses while the job runs.
+  - A test JVM with `-Xmx2g` holds more than its heap. In the m4g run, `test_verify_oracle.py`
+    held heap 2,048 MB, non-heap about 370 MB and about 700 MB that no JVM counter covers,
+    with 550-630 threads.
+  - That uncounted part grows into the room the container gives it, so a fixed
+    limit-minus-margin anon line was dropped as a test gate. The gate is now: all pass,
+    exit 0, 0 OOM kills and 0 swap per file.
+- **Phase 4 item (not now):** find the uncounted native memory with JVM Native Memory
+  Tracking (`-XX:NativeMemoryTracking=summary` on a test JVM), and watch thread counts per
+  file and in the live job.
+- **Lesson:** one long-lived test JVM is shared state too. Measure live heap per test
+  (after a GC) before reading an out-of-memory error as a code bug.
+
+### Silver addBatch over the slice 1 keep line after the heap change (Phase 3 slice 1) — KNOWN LIMIT
+- **What happened:**
+  - The job's heap went from 2g to 1536m (DECISIONS D3.6), and the after sequence ran
+    once.
+  - Memory and correctness passed: smoke-late peak 2.458 GiB, 0 OOM kills, 0 swap, all R
+    checks PASS.
+  - The median silver addBatch over smokes 4-7 was **16,755.5 ms**, over the 14,832 ms
+    keep line. smoke-late's median was 20,172 ms (15 batches, all over 10 s), against
+    10,623 ms in the 2g after runs and 7,884 ms in the Phase 2 baseline.
+- **What is known (VERIFIED, `docs/plans/s1/h1536*.`, `after*.`, `leak.jsonl`):**
+  - GC took only 0.27-0.58 % of the time, so the smaller heap did not turn into GC time.
+  - Every timed part of the silver batch was slower than in the 2g after runs, including
+    the plain control-table read. Medians over 4 smokes, 2g → 1536m:
+    - `wm_read_ms` 1,459 → 2,176;
+    - `d_open_read_ms` 708 → 1,162;
+    - `merge_ms` 2,645 → 3,103;
+    - `cut_ms` 2 → 4.5.
+  - The wm read rose to 3,903 ms in smoke 7, over D2.4's 3 s line.
+  - Two smokes still at 2g, a few hours earlier (part 4d), already took 19,374 and
+    15,817 ms.
+- **Root cause: NOT FOUND.** The evidence above points away from the heap size, toward
+  either the lake growing (more files and versions to read per batch) or laptop load. Both
+  are beliefs, not measured.
+- **Fix: none.** The rule fixed before the run (D3.6) said no more tuning after a FAIL.
+- **Next:** decided by the project owner. It belongs with D2.4's addBatch revisit and the
+  slice 6 OPTIMIZE item.
+
+
+### Bad rows moved the watermark by 2 minutes in backfill (Phase 3 slice 2, D3.7 condition 1)
+- **Symptom:** the condition 1 Spark test (`tests/spark/test_dlq_oracle.py`) failed in
+  backfill: with the run's `future_time` rows added, m_k and the watermark were up to 2 min
+  ahead of the same batches with good rows only. Realtime passed.
+- **Root cause:** a `future_time` row (+24 h, kept with flag S1) is keyed, so it counted in
+  m_k, clamped to its Kafka time. In backfill the Kafka time is the send time, after every
+  event of the run, so the clamped value became the batch's m_k. The clamp (D2.4) bounds a
+  future row by its Kafka time; that bound is only tight in realtime. `epoch_time` rows
+  were harmless (1970 is below every good row).
+- **Fix (project owner's decision):** a keyed row with `event_time > ingest_time + 5 min`
+  never counts in m_k, whatever its class (`streaming/silver.py` `beyond_future_tolerance`).
+  Verify's own recompute (`_clamped_us`, R6d and isolation) uses the same rule. Live bronze
+  had 0 such rows, so no recorded batch changes.
+- **Tests:** condition 1 now also checks the same good rows go to late; a boundary test at
+  +5 min / +5 min 1 ms for accepted, flagged and rejected rows.
+- **Lesson:** "the clamp bounds the effect" was an assumption, not a measurement. A test
+  that feeds the same good batches with and without bad rows found it.
+
+### Two Spark tests broke on the new watermark rule: hand-built rows had no ingest_time (Phase 3 slice 2, my test data)
+- **Symptom:** `test_silver.py`, 2 failed: `UNRESOLVED_COLUMN` `ingest_time` in
+  `batch_counts`.
+- **Root cause:** those two tests built their input frames by hand with only the columns
+  the old m_k read. Real bronze always has `ingest_time` (`streaming/bronze.py`).
+- **Fix:** the two frames gain `ingest_time` (= their Kafka time). Expected values unchanged.
+
+### The Spark image has no PyYAML or confluent-kafka (Phase 3 slice 2)
+- **Symptom:** `ImportError` collecting `test_dlq_oracle.py`: the Spark tests could not
+  import the simulator's config, generator or producer.
+- **Fix:** no image change. `tests/fixtures/build_bad_run.py` builds one real bad run on the
+  host with the real simulator code and checks in `tests/fixtures/bad_run.json`;
+  `tests/unit/test_bad_run_fixture.py` rebuilds it and fails on any difference.
+- **Then:** the first rebuild differed in `created_at` (the wall clock). The builder pins it
+  to the fixture's fixed NOW.
+
+### r10d_verdict crashed when there was no DLQ table (Phase 3 slice 2, my code)
+- **Symptom:** `KeyError` in `streaming/oracle_dlq.py` `r10d_verdict` on a report without
+  DLQ details.
+- **Fix:** it returns "not checkable" when the R10d section says `checkable: False`. Caught
+  before any live run.
+
+### R14 double-reported R9's finding (Phase 3 slice 2, my design)
+- **Symptom:** the tamper "a silver row for a DLQ id" also failed R14 (stranded DLQ copy).
+- **Root cause:** a DLQ row next to an accepted id is R9's finding (an id in both), not a
+  stranded copy.
+- **Fix:** R14 skips ids already in silver or late. Each tamper test now fails exactly its
+  expected set of rules.
+
+### Verify (spark-tools) reaches its 1.5 GiB limit on a bad-data run (Phase 3 slice 2) — KNOWN LIMIT
+- **What happened (VERIFIED, cgroup samples):** in smoke-bad run 2 the `spark-tools`
+  container's `memory.peak` was 1.500 GiB (its limit), anon 1.481 GiB, and it swapped 63 MB.
+  0 OOM kills. Runs 3 and 4: 1.420 and 1.397 GiB, swap 0. Run 1 was not sampled.
+- **Not known:** how much R11/R14 (new bronze reads in verify) add; `spark-tools` was never
+  sampled before slice 2.
+- **Fix: none.** The plan's line for `spark-tools` is 0 OOM kills, and it held. No tuning
+  without a decision.
+
+### Deleting `commits/1` alone did not make "a batch in flight" (Phase 3 slice 3, my test)
+- **Symptom:** in the test that makes P == C + 1 by deleting the checkpoint's `commits/1`
+  (the D2.2 technique), Spark refused to start the stream again: "Multiple streaming
+  queries are concurrently using …/commits".
+- **Root cause:** Spark keeps a checksum file `commits/.1.crc` next to `commits/1`. With
+  the commit gone and its checksum left behind, the folder looked like another query was
+  writing.
+- **Fix:** the test also deletes `commits/.1.crc` (`missing_ok`).
+  `tests/spark/test_replay.py`, only on the test's own temporary lake (pytest `tmp_path`,
+  inside a `run --rm` container with the repo read-only). The live lake is never touched.
+- **Note:** the plan named only `commits/N`. The `.crc` file was added during the build
+  without asking and reported later (slice 3 report, part 2).
+
+### `awaitTermination` raised the stream's exception instead of returning (Phase 3 slice 3, my test)
+- **Symptom:** the test of "a batch crashed before its control row" failed on the
+  exception it had planted.
+- **Root cause:** `StreamingQuery.awaitTermination()` re-raises the query's exception; it
+  does not return it.
+- **Fix:** the test expects it: `with pytest.raises(Exception, match="crash before the
+  control row")`.
+
+### Rule-name patterns stopped at R12d (Phase 3 slice 3, my test code, twice)
+- **Symptom 1:** tamper T8 (a control row whose cut is not ordered) found nothing in
+  `test_dlq_oracle.py`, though verify's notes said "R12i: 1 problems".
+- **Symptom 2:** `test_dlq_verify.py` failed in the step 7 run: its exact verdict dict
+  (slice 2) did not have `"R12": "PASS"`.
+- **Root cause:** both test helpers matched rule names with `R\d+[a-d]?`, written when the
+  sub-rules stopped at d. R12 has parts a-i. The job creates an empty replays table at
+  start-up, so R12 is PASS (not "not checkable") on every test lake.
+- **Fix:** `[a-i]` in both helpers; `"R12": "PASS"` in the expected dict. Only the failing
+  file was re-run.
+
+### smoke-replay run 3's last verify hit the 600 s timeout (Phase 3 slice 3)
+- **Symptom:** run 3 of `make smoke-replay` ended NOT CHECKABLE (exit 2): its third verify
+  (after "same replay id again") was stopped by `docker_ops.run_verify`'s 600 s timeout.
+  The verify times in the three runs grew from about 4 to more than 10 min.
+- **Measured (part 2):** the same verify on the unchanged lake, by hand, with the JVM's
+  GC log: 316 s, PASS (R12 all 9 parts), 2.7 % GC pause, no full GC, at most 476 MiB live
+  heap of 1 GiB. So it was not heap pressure, and not the lake. Why run 3 was slow is
+  UNVERIFIED (the machine at the time; Docker Desktop was restarted in between).
+- **Fix (your option b):** R12's time-travel parts (b, g, h) run only for the replays
+  newer than the last verified one (a state file the e2e host writes after a PASS), or
+  `--replay-id`; `--all-replays` is the full audit. The cheap parts (a, c, d, e, f, i)
+  stay lake-wide. With every replay already verified, R12 takes about 13 s per smoke.
+- **Trade-off, tested:** a tamper only R12b/g can see, made after a replay was verified,
+  is found by `--all-replays`, not by the default scope.
+
+### The job's native memory took one more step after the warm-up (Phase 3 slice 3) — KNOWN LIMIT
+- **What happened (VERIFIED, cgroup sampler and Spark REST):**
+  - Part B ran 5 × smoke on a fresh job. The container peak grew 1.747 → 1.993 GiB from
+    smoke 3 to smoke 4: +0.246 GiB against D3.3's 0.1 GiB line. STOP.
+  - The JVM heap peak stayed flat at 0.738 GiB from smoke 3 on. Spark's off-heap metric
+    grew only 0.005 GiB. So the step is native memory that Spark's metrics do not show.
+- **Rule set before the next runs:** 5 more smokes on the same job (no restart). If the
+  cgroup peak grows ≤ 0.1 GiB from smoke 5 to smoke 10, it is a plateau.
+- **Result:** cgroup peak 2.003 → 2.057 GiB from smoke 5 to smoke 10 (+0.054 GiB).
+  Plateau. Every absolute line held in all 10 smokes: peak ≤ 2.06 of 2.8, GC ≤ 0.3 %, 0 OOM,
+  0 swap.
+- **Fix: none.** Known limit: a native warm-up step after smoke 3. Where the native memory
+  goes (malloc arenas, thread stacks, direct buffers) is not known: measuring it needs the
+  JVM's Native Memory Tracking (a start-up flag), planned for Phase 4.
+
+### The job's recorded image ID was not the tag's image ID (Phase 3 slice 3-4)
+- **Symptom:** the streaming job recorded image `cf756a…`, but `valkyrie-spark:dev`
+  pointed at another ID (index `744f…`), with no source change in between.
+- **What was found (VERIFIED, slice 4 step 1):** `__pycache__` folders were in the build
+  context (no `.dockerignore`), so a host test run changed the context. But even after a
+  `.dockerignore`, 3 builds with no change gave 3 different image IDs; builds 2 and 3
+  share one linux/amd64 manifest (same content). Docker's containerd image store gives
+  every build a new top-level index ID, even a fully cached one.
+- **Fix:** `.dockerignore` (`**/__pycache__/`, `**/*.pyc`; 0 `.pyc` in the image after).
+  The ID difference itself is how this store works; an image ID is not a content check
+  here. Where `cf756a` came from exactly was not traced further (owner's decision).
+
+### The gold corpus had one wrong expected number (Phase 3 slice 4, my test data)
+- **Symptom:** the oracle's first run against `tests/gold_corpus.py`: `ch_a` 14.3
+  `games_with_flags` was 0 in the table, the oracle said 1.
+- **Root cause:** a typo in the hand-written table. The derivation written next to it
+  says "m08 blue W (flagged)", so 1 is right.
+- **Fix:** the table entry, not the code. The rule: the written derivation decides; an
+  expected value is only changed for a proven typo, and the change is recorded.
+
+### An empty append made no Delta version (Phase 3 slice 4, my test)
+- **Symptom:** tamper T4 needs a later DLQ version that no cut records. The test's own
+  precondition failed: the version did not move.
+- **Root cause:** appending an empty DataFrame writes no commit in Delta 4.4.1.
+- **Fix:** `ALTER TABLE ... SET TBLPROPERTIES` makes a metadata-only commit; the test
+  checks the rows are unchanged. Then R13 failed exactly part b, as planned.
+
+### README's 207 Spark tests was computed, and wrong (Phase 3 slice 3-4)
+- Slice 2's collect-only count plus slice 3's per-file counts gave 207; collect-only in slice 4 found 201 before slice 4 (228 with it), so the README now uses the collected number.
+
+### A lint error was committed because `| tail` hid ruff's exit code (Phase 3 slice 4)
+- A repeat of Phase 2's pytest pipe lesson (above): `ruff check . | tail -2 && git commit` committed one E501 (fixed in fc9d133); rule added to CLAUDE.md: `set -o pipefail`, gate on `make lint` / `make test-unit` exit codes.
+
+### "Re-run the same replay id" did not work through `make replay` (Phase 3 slice 3, found in slice 5 planning)
+- **Symptom (read in code, never hit live):** after a crashed replay, `e2e/replay_run.py`
+  said "lease kept (replay failed: re-run the same replay id)". But its step 4,
+  `lease.acquire`, refuses when any lease exists, also one held by that same replay id
+  (unit test `test_a_held_lease_refuses`). The only live recovery was `make
+  replay-unlock CONFIRM=1`, which D3.8 Q6 treats as an exception.
+- **Why the tests missed it:** the Spark crash-and-re-run tests call `run_replay`
+  directly, with the lease taken by the test, so the wrapper's acquire was never in
+  the path.
+- **Fix (D3.10):** `lease.take_over_stale`. A re-run of the same replay id takes the
+  lease over only when it is provably stale: the lease was written on this host, its pid
+  is dead, and no `spark-batch` container runs. The stale file is renamed aside (kept as
+  evidence), then the new lease is created with O_EXCL; WARNING. `make gold` got the
+  same rule for `gold.lease` (owner's change at approval). The unlock commands stay as
+  the operator's fallback. Proven live by the slice 5 kill points (report).
+
+### A graceful stop right after a start exited 143 (Phase 3 slice 5, live batch run 1)
+- **Symptom:** the slice 5 fault batch stopped at point 3 (`gold_after_first_table`)
+  with a setup error: "graceful stop failed: exited (exit code 143)". Points 1-2 had
+  passed. The replay point before it had restarted the job; the gold point stopped it
+  about 1 s later.
+- **Cause:** `streaming/pipeline.py` installs its SIGTERM handler only after both
+  queries have started (about 40-60 s after the process starts, after the start-up
+  guards). Before that, SIGTERM has Python's default action, so `docker stop` ends the
+  process with 143 instead of a clean 0. The new smoke-faults helper treated the silver
+  guard's `start-up state` line as "started", and that line is logged inside this window.
+- **Damage: none.** The killed start never reached `tables ready`, so no query ran and
+  nothing was written. The automatic restart found the same checkpoint (silver planned
+  241, committed 241) and resumed. No lease and no fault container was left.
+- **Fix (harness only, owner's choice):** `smoke_faults.startup_state` counts a start as
+  done only at `tables ready` plus a `query started` line for bronze and for silver,
+  then waits 2 s more (the handler follows the second `start()` at once). Unit tests.
+  The remaining 8 points re-ran in a new order (each gold point still after a replay).
+- **Known limit, not fixed:** a `docker stop` (`make spark-down`) in the job's start-up
+  window is not graceful: exit 143. On a lake that resumes it is safe for the data (no
+  query has started, so nothing is written; seen here). On a fresh lake, where start-up
+  creates the tables, a stop in this window was not tested (UNVERIFIED). Installing the
+  handler before start-up would close it; left for later.
+
+### Every control row left an empty file behind (Phase 3, found in slice 0, fixed in slice 6a)
+- **Symptom:** by slice 6 the live control table had 252 data files that no commit lists,
+  all empty (D3.2 P7).
+- **Cause:** the control row is a one-row DataFrame. On the job's `local[2]` it has two
+  partitions, and Spark writes one file per partition, also for the empty one. Delta's
+  commit lists only the file with the row.
+- **Fix (slice 6a step 1):** `.coalesce(1)` before the write. A test builds the
+  2-partition frame on purpose and asserts one file and one `add`. The old orphans
+  are left for VACUUM (with the owner's OK).
+
+### Delta refuses to read a recorded cut after an idle week (Phase 3 slice 6a, pin V6)
+- **Symptom (pin, then the live lake):** time travel to a version whose commit is older
+  than 7 days fails with `DELTA_..._BEYOND_DELETED_FILE_RETENTION`, unless it is the
+  newest version. It happens without any VACUUM. On the live lake 5 of 8 replays already
+  had cut versions in that state (read-only check); verify would have raised in R12.
+- **Cause:** Delta 4.4.1's default
+  `spark.databricks.delta.vacuum.enforceTimeTravelWithinDeletedFileRetentionDuration =
+  true`. The plan had assumed old cuts stay readable until a VACUUM.
+- **Fix (owner's decisions D1 A / D2 B, D3.11):** verify, gold and replay turn it off in
+  their own sessions and assert `spark.sql.files.ignoreMissingFiles` is false. The stream
+  does not need it (pin V7). Tests read 8-day-old cuts, and each first shows that the
+  plain read is refused.
+
+### R12 crashed verify when a replay's cut could not be read (Phase 3 slice 6a, pin V2)
+- **Symptom (pin):** with a replay's old files gone, `replay_section` raised, so verify
+  printed no report at all. R13 already caught the same case.
+- **Fix:** each replay's time-travel reads sit in a try. A replay that does not read is
+  listed in `unreadable_cuts`, and R12 says "not checkable" (verify exit 2, never a PASS).
+  The R12 state is not recorded.
+
+### A "does every version read" check that could not fail (Phase 3 slice 6a, my code)
+- **Symptom (caught by its own test):** `check-versions` first compared `count()` at
+  each version with the log's count. `count()` at a version is answered from the log's
+  statistics (pin V1), so it would pass with every data file deleted.
+- **Fix:** the check reads every file: it groups the rows by `input_file_name()`.
+  Spark first refused `count(when(input_file_name() ...))`
+  (`AGGREGATE_FUNCTION_WITH_NONDETERMINISTIC_EXPRESSION`); projecting the file name
+  first, then grouping, works. A test deletes a file and expects every version to fail.
+
+### Two wrapper bugs caught by unit tests before any live run (Phase 3 slice 6a)
+- `versions_before[t] or -1` turned version 0 into -1, so a VACUUM on a table at version
+  0 saw an extra commit and failed its check. Fixed with an explicit `None` test.
+- On a copy of the lake, the container path was computed before the "must be under
+  data/" check, so a wrong `LAKE=` crashed instead of being refused. The check now
+  comes first.
+
+### A plain smoke failed R4/R5 with nothing lost: its own rows made its own events late (Phase 3 slice 6a, after smoke 4)
+- **Symptom:** verify FAIL on R4 and R5. 3 events labelled on time were in `silver_late`,
+  not in silver. Every other rule passed, and nothing was lost or doubled (on time:
+  expected 12, silver 9, late 3). It was 1 of 41 measured plain smokes.
+- **Cause:** the run's 2 matches went to 2 Kafka partitions, and bronze took them in 2
+  batches about 6 s apart, so silver did too. Silver batch 285, match B alone, lifted the
+  watermark to its newest event minus 60 s. Match A's first 3 events were older than
+  that. A backfill timeline ends at "now", and the tiny config's matches last 60-120 s, so
+  one run spans up to 138 s: more than W. The job routed exactly as R6a says. What was
+  wrong was the manifest's labels for that split: **in backfill, the band labels hold only
+  if the run's span is below W.**
+- **Fix (S1 A, D3.11):** the plain smoke sends `config.smoke.yaml` (matches of 20-30 s, a
+  span of at most 48 s). Tests pin the bound and check it on 300 generated runs per config.
+- **Still open:** `make demo` (a backfill timeline of up to about 50 min) has the same
+  exposure whenever it is isolated (D3.11's list).
+
+### The smoke SUMMARY lost every rule's verdict exactly when verify failed (Phase 3 slice 6a, my code)
+- **Symptom:** after smoke 4's SUMMARY had no `rules`. Its verdicts had to come from a
+  re-run of verify.
+- **Cause:** `orchestrate()` called `verify()`, which raises on a FAIL, before
+  `summarize_verify`. Three other verifies (smoke-restart, smoke-replay's "same id again",
+  smoke-faults' `inside_bronze`) saved no per-rule verdicts at all.
+- **Fix (S2):** `verify()` fills the SUMMARY before it raises, and the three others save
+  `rule_verdicts`. A test: a failing report still yields every rule.
+
+### A pin test passed or failed depending on the test before it (Phase 3 slice 6a, my test)
+- **Symptom:** pin V5 (log cleanup) failed after step 6: its time travel to version 5 was
+  no longer refused.
+- **Cause:** all tests of one file share one Spark session. V2 now runs verify, and verify
+  turns Delta's 7-day check off in its session (D1 A). V5 ran after V2.
+- **Fix:** V5 first resets the check to Delta's default and asserts it is on, as V6 and V7
+  already did.
+
+### A test that passed by chance: it picked a file by its random name (Phase 3 slice 6a, my test)
+- **Symptom:** in the whole Spark suite at the 6b pre-gate commit,
+  `test_check_versions_reads_files_and_reports_a_deleted_one` failed: 2 versions could not
+  be read, and it expected 3. It had passed the only other time it ran.
+- **Cause:** the test meant to delete "a file every version lists", and took the first of
+  the table's file names, sorted. The names carry a random UUID, so that was the file of
+  version 0, 1 or 2, each with chance 1/3, and only version 0's is listed by every version.
+  It passed about 1 time in 3. `check-versions` itself was right: a scratch run deleted
+  each version's file in turn, and it reported exactly versions 0-2, 1-2 and 2.
+- **Fix:** the test takes the file that version 0's commit added and asserts which versions
+  fail, [0, 1, 2], not only how many; a second case deletes version 1's file and expects
+  [1, 2]. A grep of the tests found no other pick by sorted file name.
+
+### VACUUM's pinned-cut rule refused the live dry run, and its advice could not help (Phase 3 slice 6a, my rule)
+- **Symptom:** `make vacuum-dry BACKUP=pre-vacuum` exited 2: `pinned cuts before the newest
+  OPTIMIZE {'replay silver': (233, 269)}: run one smoke and make gold first`.
+- **Cause:** the rule was a proxy. Every pinned cut (control, replay, gold) had to be at or
+  after each cut table's newest OPTIMIZE, because an OPTIMIZE removes files that older
+  versions still list. Slice 5's last replay read silver v233, and the OPTIMIZE was v269.
+  A smoke and `make gold` move the control and gold cuts, never a replay's, so the advice
+  could not clear it. And with orphans only (Q3 A), that VACUUM could not delete a file
+  any version lists.
+- **Fix (owner decision):** the rule checks the files themselves: no file in the VACUUM list
+  may be listed by a version a pinned cut reads. The dry run reports it, and the real
+  VACUUM refuses. A unit test and a Spark test cover it; the Spark test makes Delta's own
+  VACUUM list the files an OPTIMIZE removed (D3.11).

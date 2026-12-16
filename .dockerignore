@@ -1,0 +1,7 @@
+# Keep the image build context free of Python bytecode (Phase 3 slice 4, D3.9).
+# Host runs of the 3.11 .venv (make test-unit, the e2e tools) write cpython-311.pyc files
+# next to the sources; without this file `COPY common/` and `COPY streaming/` baked them
+# into valkyrie-spark:dev, so every host test run made the next build a new image.
+# Docker matches these patterns from the context root, so `**/` is needed for subfolders.
+**/__pycache__/
+**/*.pyc
