@@ -1,0 +1,36 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-1773b458559f Creating 
+ Container valkyrie-spark-run-1773b458559f Created 
+................                                                         [100%]
+==================================== PASSES ====================================
+________________ test_complete_run_passes_for_v1_v2_and_v3[v1] _________________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/16 07:46:12 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+_____________ test_unusable_manifest_exits_2_before_starting_spark _____________
+----------------------------- Captured stderr call -----------------------------
+{"ts": "2026-12-16T07:47:23.345+00:00", "level": "ERROR", "logger": "streaming.verify_manifest", "msg": "unusable manifest", "component": "verify_manifest", "error": "/tmp/pytest-of-appuser/pytest-0/test_unusable_manifest_exits_20/run.json: manifest_version 99 not supported (supported: [1, 2, 3, 4])"}
+__________ test_main_refuses_a_v4_manifest_without_its_bad_event_list __________
+----------------------------- Captured stderr call -----------------------------
+{"ts": "2026-12-16T07:47:38.624+00:00", "level": "ERROR", "logger": "streaming.verify_manifest", "msg": "unusable manifest", "component": "verify_manifest", "error": "/tmp/pytest-of-appuser/pytest-0/test_main_refuses_a_v4_manifes0/run.json: bad events were sent but their list was left out (too_many_bad_events); bronze R1, R2, R10 and R11 need it"}
+=========================== short test summary info ============================
+PASSED tests/spark/test_verify_manifest.py::test_complete_run_passes_for_v1_v2_and_v3[v1]
+PASSED tests/spark/test_verify_manifest.py::test_complete_run_passes_for_v1_v2_and_v3[v2]
+PASSED tests/spark/test_verify_manifest.py::test_complete_run_passes_for_v1_v2_and_v3[v3]
+PASSED tests/spark/test_verify_manifest.py::test_duplicates_reported_but_fail_only_with_flag
+PASSED tests/spark/test_verify_manifest.py::test_duplicate_kafka_offset_always_fails_r0
+PASSED tests/spark/test_verify_manifest.py::test_null_kafka_offset_column_fails_r0[kafka_topic]
+PASSED tests/spark/test_verify_manifest.py::test_null_kafka_offset_column_fails_r0[kafka_partition]
+PASSED tests/spark/test_verify_manifest.py::test_null_kafka_offset_column_fails_r0[kafka_offset]
+PASSED tests/spark/test_verify_manifest.py::test_versions_report_time_travel_counts
+PASSED tests/spark/test_verify_manifest.py::test_missing_ids_always_fail
+PASSED tests/spark/test_verify_manifest.py::test_unusable_manifest_exits_2_before_starting_spark
+PASSED tests/spark/test_verify_manifest.py::test_real_manifest_fixtures_of_every_version_verify[v1]
+PASSED tests/spark/test_verify_manifest.py::test_real_manifest_fixtures_of_every_version_verify[v2_pre_e2]
+PASSED tests/spark/test_verify_manifest.py::test_real_manifest_fixtures_of_every_version_verify[v2_e2]
+PASSED tests/spark/test_verify_manifest.py::test_real_manifest_fixtures_of_every_version_verify[v3]
+PASSED tests/spark/test_verify_manifest.py::test_main_refuses_a_v4_manifest_without_its_bad_event_list
+16 passed in 89.11s (0:01:29)

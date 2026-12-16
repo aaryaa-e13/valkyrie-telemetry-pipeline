@@ -1,0 +1,27 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-fa2a389d1ff1 Creating 
+ Container valkyrie-spark-run-fa2a389d1ff1 Created 
+..........                                                               [100%]
+==================================== PASSES ====================================
+______________ test_every_rule_fires_only_on_its_own_condition[1] ______________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/16 05:33:53 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+__________ test_a_valid_copy_after_a_dlq_copy_is_stranded_and_counted __________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.silver:silver.py:1096 valid copy stranded in DLQ (D3.1: fixed in Phase 4)
+=========================== short test summary info ============================
+PASSED tests/spark/test_dlq.py::test_every_rule_fires_only_on_its_own_condition[1]
+PASSED tests/spark/test_dlq.py::test_every_rule_fires_only_on_its_own_condition[2]
+PASSED tests/spark/test_dlq.py::test_one_batch_routes_every_row_to_exactly_one_place
+PASSED tests/spark/test_dlq.py::test_good_data_writes_no_dlq_commit
+PASSED tests/spark/test_dlq.py::test_dedupe_prefers_a_valid_copy_then_the_lowest_offset[True]
+PASSED tests/spark/test_dlq.py::test_dedupe_prefers_a_valid_copy_then_the_lowest_offset[False]
+PASSED tests/spark/test_dlq.py::test_a_valid_copy_after_a_dlq_copy_is_stranded_and_counted
+PASSED tests/spark/test_dlq.py::test_a_bad_copy_of_an_accepted_id_is_not_dead_lettered
+PASSED tests/spark/test_dlq.py::test_a_keyless_entry_with_an_event_id_does_not_block_that_id
+PASSED tests/spark/test_dlq.py::test_an_insert_if_absent_merge_with_nothing_new_commits_nothing
+10 passed in 246.71s (0:04:06)

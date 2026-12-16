@@ -1,0 +1,12 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-534180b58227 Creating 
+ Container valkyrie-spark-run-534180b58227 Created 
+..                                                                       [100%]
+==================================== PASSES ====================================
+_______________________ test_real_lock_matches_real_jars _______________________
+----------------------------- Captured stdout call -----------------------------
+jar lock OK: 13 added jars match jars.sha256 (sha256)
+=========================== short test summary info ============================
+PASSED tests/spark/test_jars_lock_image.py::test_real_lock_matches_real_jars
+PASSED tests/spark/test_jars_lock_image.py::test_one_broken_hash_fails
+2 passed in 0.45s

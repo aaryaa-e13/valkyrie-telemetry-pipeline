@@ -1,0 +1,30 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-4547125c9681 Creating 
+ Container valkyrie-spark-run-4547125c9681 Created 
+............                                                             [100%]
+==================================== PASSES ====================================
+_________ test_batch_counts_per_reason_and_bounds_from_keyed_rows_only _________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/16 07:23:20 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+__________ test_origin_and_replay_id_columns_new_and_upgraded_tables ___________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.silver:silver.py:423 upgrade: silver columns added (Phase 3 / slice 3 replay)
+WARNING  streaming.silver:silver.py:423 upgrade: late columns added (Phase 3 / slice 3 replay)
+=========================== short test summary info ============================
+PASSED tests/spark/test_silver.py::test_batch_counts_per_reason_and_bounds_from_keyed_rows_only
+PASSED tests/spark/test_silver.py::test_non_keyed_copy_with_lower_offset_does_not_hide_the_keyed_copy
+PASSED tests/spark/test_silver.py::test_dedupe_keeps_lowest_offset_copy
+PASSED tests/spark/test_silver.py::test_process_batch_inserts_once_and_replay_writes_nothing
+PASSED tests/spark/test_silver.py::test_origin_and_replay_id_columns_new_and_upgraded_tables
+PASSED tests/spark/test_silver.py::test_cross_batch_duplicate_is_not_inserted_again
+PASSED tests/spark/test_silver.py::test_all_keyless_batch_skips_merge_but_writes_control_row
+PASSED tests/spark/test_silver.py::test_zero_row_batch_writes_control_row
+PASSED tests/spark/test_silver.py::test_missing_bound_with_keyed_rows_fails_the_batch
+PASSED tests/spark/test_silver.py::test_null_bound_hazard_really_duplicates
+PASSED tests/spark/test_silver.py::test_restamped_duplicate_beyond_horizon_is_inserted_twice
+PASSED tests/spark/test_silver.py::test_merge_prunes_target_partitions
+12 passed in 334.40s (0:05:34)

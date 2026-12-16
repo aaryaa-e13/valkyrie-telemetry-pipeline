@@ -1,0 +1,137 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-5142949a01cf Creating 
+ Container valkyrie-spark-run-5142949a01cf Created 
+...............................                                          [100%]
+==================================== PASSES ====================================
+____________ test_three_way_part2_the_jobs_gates_on_corrupted_bytes ____________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/16 05:38:04 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+____ test_dlq_and_flagged_rows_do_not_change_m_k_or_the_watermark[backfill] ____
+----------------------------- Captured stdout call -----------------------------
+[
+ {
+  "batch": 1,
+  "bad": [
+   "future_time"
+  ],
+  "m_k good": "2026-11-28 11:58:01.930000+00:00",
+  "m_k mixed": "2026-11-28 11:58:01.930000+00:00",
+  "wm good": null,
+  "wm mixed": null,
+  "late good": 0,
+  "late mixed": 0
+ },
+ {
+  "batch": 2,
+  "bad": [
+   "epoch_time",
+   "epoch_time",
+   "future_time"
+  ],
+  "m_k good": "2026-11-28 11:58:39.602000+00:00",
+  "m_k mixed": "2026-11-28 11:58:39.602000+00:00",
+  "wm good": "2026-11-28 11:57:01.930000+00:00",
+  "wm mixed": "2026-11-28 11:57:01.930000+00:00",
+  "late good": 0,
+  "late mixed": 0
+ },
+ {
+  "batch": 3,
+  "bad": [
+   "epoch_time",
+   "future_time"
+  ],
+  "m_k good": "2026-11-28 11:59:55.952000+00:00",
+  "m_k mixed": "2026-11-28 11:59:55.952000+00:00",
+  "wm good": "2026-11-28 11:57:39.602000+00:00",
+  "wm mixed": "2026-11-28 11:57:39.602000+00:00",
+  "late good": 0,
+  "late mixed": 0
+ }
+]
+____ test_dlq_and_flagged_rows_do_not_change_m_k_or_the_watermark[realtime] ____
+----------------------------- Captured stdout call -----------------------------
+[
+ {
+  "batch": 1,
+  "bad": [
+   "future_time"
+  ],
+  "m_k good": "2026-11-28 11:58:01.930000+00:00",
+  "m_k mixed": "2026-11-28 11:58:01.930000+00:00",
+  "wm good": null,
+  "wm mixed": null,
+  "late good": 0,
+  "late mixed": 0
+ },
+ {
+  "batch": 2,
+  "bad": [
+   "epoch_time",
+   "epoch_time",
+   "future_time"
+  ],
+  "m_k good": "2026-11-28 11:58:39.602000+00:00",
+  "m_k mixed": "2026-11-28 11:58:39.602000+00:00",
+  "wm good": "2026-11-28 11:57:01.930000+00:00",
+  "wm mixed": "2026-11-28 11:57:01.930000+00:00",
+  "late good": 0,
+  "late mixed": 0
+ },
+ {
+  "batch": 3,
+  "bad": [
+   "epoch_time",
+   "future_time"
+  ],
+  "m_k good": "2026-11-28 11:59:55.952000+00:00",
+  "m_k mixed": "2026-11-28 11:59:55.952000+00:00",
+  "wm good": "2026-11-28 11:57:39.602000+00:00",
+  "wm mixed": "2026-11-28 11:57:39.602000+00:00",
+  "late good": 0,
+  "late mixed": 0
+ }
+]
+_______________ test_r14_real_path_a_valid_copy_after_a_dlq_copy _______________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.silver:silver.py:1096 valid copy stranded in DLQ (D3.1: fixed in Phase 4)
+_________ test_r14_tamper_a_valid_copy_of_a_dlq_id_appended_to_bronze __________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.silver:silver.py:1096 valid copy stranded in DLQ (D3.1: fixed in Phase 4)
+=========================== short test summary info ============================
+PASSED tests/spark/test_dlq_oracle.py::test_three_way_part2_the_jobs_gates_on_corrupted_bytes
+PASSED tests/spark/test_dlq_oracle.py::test_dlq_and_flagged_rows_do_not_change_m_k_or_the_watermark[backfill]
+PASSED tests/spark/test_dlq_oracle.py::test_dlq_and_flagged_rows_do_not_change_m_k_or_the_watermark[realtime]
+PASSED tests/spark/test_dlq_oracle.py::test_a_row_past_the_s1_tolerance_never_feeds_m_k[accepted-at-tolerance]
+PASSED tests/spark/test_dlq_oracle.py::test_a_row_past_the_s1_tolerance_never_feeds_m_k[accepted-1ms-past]
+PASSED tests/spark/test_dlq_oracle.py::test_a_row_past_the_s1_tolerance_never_feeds_m_k[flagged-other-at-tolerance]
+PASSED tests/spark/test_dlq_oracle.py::test_a_row_past_the_s1_tolerance_never_feeds_m_k[flagged-other-1ms-past]
+PASSED tests/spark/test_dlq_oracle.py::test_a_row_past_the_s1_tolerance_never_feeds_m_k[rejected-at-tolerance]
+PASSED tests/spark/test_dlq_oracle.py::test_a_row_past_the_s1_tolerance_never_feeds_m_k[rejected-1ms-past]
+PASSED tests/spark/test_dlq_oracle.py::test_the_v4_lake_passes_every_rule_with_exact_evidence
+PASSED tests/spark/test_dlq_oracle.py::test_bronze_r1_misses_a_bad_message_that_is_not_at_its_offset
+PASSED tests/spark/test_dlq_oracle.py::test_tamper_delete_one_keyed_dlq_row
+PASSED tests/spark/test_dlq_oracle.py::test_tamper_change_one_reason_code
+PASSED tests/spark/test_dlq_oracle.py::test_tamper_a_dlq_row_for_a_good_event_in_silver
+PASSED tests/spark/test_dlq_oracle.py::test_tamper_a_silver_row_for_a_dlq_id
+PASSED tests/spark/test_dlq_oracle.py::test_tamper_break_one_control_count
+PASSED tests/spark/test_dlq_oracle.py::test_tamper_drop_one_flag
+PASSED tests/spark/test_dlq_oracle.py::test_r14_real_path_a_valid_copy_after_a_dlq_copy
+PASSED tests/spark/test_dlq_oracle.py::test_r14_tamper_a_valid_copy_of_a_dlq_id_appended_to_bronze
+PASSED tests/spark/test_dlq_oracle.py::test_after_a_real_replay_every_rule_passes
+PASSED tests/spark/test_dlq_oracle.py::test_t1_drop_the_completed_row
+PASSED tests/spark/test_dlq_oracle.py::test_t2_flip_one_resolved_to
+PASSED tests/spark/test_dlq_oracle.py::test_t3_move_one_replayed_on_time_row_to_late
+PASSED tests/spark/test_dlq_oracle.py::test_t4_resolve_a_still_failing_row_and_insert_it
+PASSED tests/spark/test_dlq_oracle.py::test_t5_remove_one_resolution_and_its_row
+PASSED tests/spark/test_dlq_oracle.py::test_t6_edit_the_completed_after_counts
+PASSED tests/spark/test_dlq_oracle.py::test_t7_another_writer_commits_to_silver_between_the_cuts
+PASSED tests/spark/test_dlq_oracle.py::test_t8_a_control_row_whose_cut_is_not_ordered
+PASSED tests/spark/test_dlq_oracle.py::test_scope_the_state_skips_b_g_h_and_the_lake_wide_parts_still_run
+PASSED tests/spark/test_dlq_oracle.py::test_scope_t5_after_the_state_is_only_found_by_all_replays
+PASSED tests/spark/test_dlq_oracle.py::test_scope_a_foreign_state_or_unknown_replay_id
+31 passed in 1744.68s (0:29:04)

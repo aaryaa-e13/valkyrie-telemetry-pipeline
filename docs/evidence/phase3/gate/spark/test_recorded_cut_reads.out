@@ -1,0 +1,17 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-ee11909e4198 Creating 
+ Container valkyrie-spark-run-ee11909e4198 Created 
+...                                                                      [100%]
+==================================== PASSES ====================================
+_______________ test_verify_reads_8_day_old_replay_and_gold_cuts _______________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/16 07:08:12 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+=========================== short test summary info ============================
+PASSED tests/spark/test_recorded_cut_reads.py::test_verify_reads_8_day_old_replay_and_gold_cuts
+PASSED tests/spark/test_recorded_cut_reads.py::test_gold_resumed_at_an_8_day_old_cut
+PASSED tests/spark/test_recorded_cut_reads.py::test_replay_resumed_at_an_8_day_old_cut
+3 passed in 344.83s (0:05:44)

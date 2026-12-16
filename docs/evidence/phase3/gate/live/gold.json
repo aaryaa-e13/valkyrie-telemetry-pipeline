@@ -1,0 +1,26 @@
+{
+ "exit_code": 0,
+ "gold": {
+  "component": "gold",
+  "cut": {
+   "dlq": 15,
+   "late": 77,
+   "resolutions": 9,
+   "silver": 298
+  },
+  "cut_source": "control 667ca428-1dfa-4d72-8d6e-211c69b2ec94/313",
+  "duration_ms": 22223,
+  "jvm_heap_peak_bytes": 323064896,
+  "level": "INFO",
+  "logger": "streaming.gold",
+  "msg": "gold up to date",
+  "run_id": 13,
+  "status": "up_to_date",
+  "ts": "2026-12-16T09:14:59.268+00:00"
+ },
+ "gold_exit": 0,
+ "lease": "released",
+ "refused": null,
+ "takeover": null,
+ "token": "gold-20261216T091426Z-320904"
+}

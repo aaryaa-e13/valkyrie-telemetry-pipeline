@@ -1,0 +1,17 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-efe94d78097d Creating 
+ Container valkyrie-spark-run-efe94d78097d Created 
+...                                                                      [100%]
+==================================== PASSES ====================================
+_______ test_g1_an_overwrite_with_txn_records_its_txn_in_its_own_commit ________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/16 07:34:40 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+=========================== short test summary info ============================
+PASSED tests/spark/test_slice4_pins.py::test_g1_an_overwrite_with_txn_records_its_txn_in_its_own_commit
+PASSED tests/spark/test_slice4_pins.py::test_g2_a_coalesced_overwrite_writes_one_file_and_no_orphan[1]
+PASSED tests/spark/test_slice4_pins.py::test_g2_a_coalesced_overwrite_writes_one_file_and_no_orphan[4]
+3 passed in 37.30s

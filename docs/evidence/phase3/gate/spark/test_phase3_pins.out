@@ -1,0 +1,31 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-4c805ca18cb5 Creating 
+ Container valkyrie-spark-run-4c805ca18cb5 Created 
+..............                                                           [100%]
+==================================== PASSES ====================================
+____________________ test_p1_absent_and_null_parse_the_same ____________________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/16 07:06:28 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+______________ test_p5_vacuum_deletes_only_old_unreferenced_files ______________
+----------------------------- Captured stdout call -----------------------------
+Deleted 1 files and directories in a total of 1 directories.
+=========================== short test summary info ============================
+PASSED tests/spark/test_phase3_pins.py::test_p1_absent_and_null_parse_the_same
+PASSED tests/spark/test_phase3_pins.py::test_p1_blank_event_ids_pass_parse_ok
+PASSED tests/spark/test_phase3_pins.py::test_p1_one_bad_field_type_nulls_only_that_field
+PASSED tests/spark/test_phase3_pins.py::test_p1_event_time_format_is_strict
+PASSED tests/spark/test_phase3_pins.py::test_p1_unknown_keys_are_dropped
+PASSED tests/spark/test_phase3_pins.py::test_p1_not_a_json_object
+PASSED tests/spark/test_phase3_pins.py::test_p2_add_array_and_map_columns_on_append_only
+PASSED tests/spark/test_phase3_pins.py::test_p3_idle_stop_leaves_p_equal_c
+PASSED tests/spark/test_phase3_pins.py::test_p3_stop_during_a_batch_leaves_it_in_flight
+PASSED tests/spark/test_phase3_pins.py::test_p4_overwrite_with_a_present_txn_is_skipped
+PASSED tests/spark/test_phase3_pins.py::test_p5_vacuum_deletes_only_old_unreferenced_files
+PASSED tests/spark/test_phase3_pins.py::test_p5_vacuum_below_default_retention_is_refused
+PASSED tests/spark/test_phase3_pins.py::test_p7_an_empty_partition_of_an_append_leaves_a_0_row_orphan
+PASSED tests/spark/test_phase3_pins.py::test_p7_a_merge_that_inserts_nothing_leaves_a_0_row_orphan
+14 passed in 74.16s (0:01:14)
