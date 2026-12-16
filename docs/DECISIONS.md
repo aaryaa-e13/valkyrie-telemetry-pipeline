@@ -2458,3 +2458,35 @@ pause commit (`62504b0`) failed one test. Decisions (project owner):
   (any failure: STOP). All 11 passed: 115 tests, every file exit 0, 0 OOM kills, 0 swap;
   the highest anon peak 3.101 GiB (`test_verify_oracle.py`), none flagged; 4,227 s. The
   fixes then commit as X'; 6b's gate runs at X'.
+
+**The VACUUM hardening and the live VACUUM (2026-12-16).** The 12 Dec list was not approved
+in time, so it was 4 days old. Decisions (project owner):
+- **Hardening first** (`4c008e4`):
+  - **The approved list's age:** the real VACUUM refuses a dry-run file older than 24
+    hours, or without its `saved_at` time (the dry run now writes it).
+  - **The checked list:** under both leases, every file VACUUM may delete in the next hour
+    (the independent list at now + 1 h) must be in the approved list or be an orphan with
+    0 rows (one that aged since the dry run; each is named). A removed file is never
+    allowed (Q3 A), and neither is an orphan with rows. The look-ahead covers files that
+    age between this check and the VACUUM.
+  - **Delta's own DRY RUN right before the VACUUM:** the job gets that list with
+    `valid_until` (now + 1 h) and runs Delta's DRY RUN of every named table right before its
+    VACUUMs. Any listed file not in the checked list refuses the run (exit 2, nothing
+    deleted). No VACUUM starts after `valid_until`.
+  - **After the VACUUM:** every deleted file must be in the checked list.
+  - Tests: 10 unit tests and one Spark test on a real Delta table (a file outside the list
+    refuses, and both orphans stay; with both allowed, VACUUM deletes exactly them and
+    every version still reads).
+- **Pre-approval:** the VACUUM was pre-approved only if a fresh dry run's list equalled the
+  12 Dec list (control 239, late 42, replays 10, gold_runs 10), plus at most aged orphans
+  with 0 rows in those 4 tables, each named, and rule #6 had no conflict. Otherwise STOP.
+- **Results (VERIFIED, `docs/plans/phase3-slice6a-report.md`):**
+  - **The fresh dry run** (copy #3 first) listed the same files as on 12 Dec, file for
+    file, with 0 new. Rule #6: no conflict. The pre-approval held.
+  - **The VACUUM** deleted 301 files (1,074,942 bytes) from control, late, replays and
+    gold_runs: exactly the approved list. Delta's DRY RUN right before it listed the same
+    239, 42, 10 and 10, and 0 orphans had aged since. Each table got only `VACUUM START`
+    and `VACUUM END`; every file a version lists is on disk; check-versions read every
+    version with 0 mismatches.
+  - **After it:** `make verify LAYER=gold` gave R13 PASS (all 7 parts 0, 0 behind the
+    newest cut), and one `make smoke` (12 events) passed every rule.
