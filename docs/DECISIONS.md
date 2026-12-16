@@ -2490,3 +2490,32 @@ in time, so it was 4 days old. Decisions (project owner):
     version with 0 mismatches.
   - **After it:** `make verify LAYER=gold` gave R13 PASS (all 7 parts 0, 0 behind the
     newest cut), and one `make smoke` (12 events) passed every rule.
+
+### D3.12 Slice 6b: the final Phase 3 gate (2026-12-16)
+Plan `docs/plans/phase3-slice6-plan.md` section 11, run at **`393f6b6`** with a clean
+`git status`, after `make spark-stop && make down && make up`. Outputs:
+`docs/evidence/phase3/gate/` (`fb57cf6`).
+- **Results (VERIFIED):** lint and unit tests exit 0 (1006 passed), also in a fresh clone;
+  248 Spark tests in 22 files, one JVM each, all passed, 0 OOM kills, 0 swap (highest anon
+  3.595 GiB of 4 GiB), 9,027 s; the live batch (smoke, smoke-bad, smoke-replay, smoke-late,
+  the `after_dlq` kill point, gold) all PASS, 787 Kafka events; the final verify
+  (`LAYER=all --gold --all-replays` on smoke-late's manifest) PASS with R12 all 9 parts 0
+  over all 9 replays and R13 all 7 parts 0; the job's memory lines clean (peak 2.417 GiB);
+  `make faults-config-check` printed 0. Every gate rule of plan 11.1 held.
+- **Ruling 4.1 A (project owner): R4/R5 for the gate are smoke-late's own verdicts** (PASS,
+  isolated, margin 1,018 s), per D2.5. The final verify said "not checkable" for R4/R5
+  (margin -651,476 ms): the `after_dlq` runs, sent after smoke-late in the plan's order, put
+  events inside smoke-late's window. Plan 11.2 was wrong to say the final verify judges
+  R0-R14 in one call; with any run after smoke-late it cannot judge R4/R5. The README and
+  the tag message say where the gate's R4/R5 come from.
+- **Ruling on Delta's log cleanup (project owner):** the `read_commits` gap check (it raises
+  when commit 0 is missing or a version is skipped, so the log readers fail loudly instead
+  of under-counting) lands **right after the merge, as Phase 4's first commit, by
+  2026-12-18**. It is not in this gate.
+- **Observed, not a gate rule:** during the kill-point run the WSL VM's clock lost about
+  754 s against the wall clock (the laptop most likely slept; cause UNVERIFIED). The run's
+  own times are from a monotonic clock and leave the pause out; its checks all passed.
+- **README (11.3):** a Phase 3 section in the Phase 2 shape. Every number in it is traced in
+  `docs/plans/s6/readme-trace.md`. Three numbers without a traced source were removed
+  ("about 1-2 min" for `make replay`, "about 1 min" for `make gold`, the "2.2" of
+  vacuum-dry's "2.2-2.3 min"), and ranges were widened by the gate's runs.
