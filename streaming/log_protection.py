@@ -28,6 +28,10 @@ PROPERTY = "delta.enableExpiredLogCleanup"
 PROTECTED = "false"
 OPERATION = "SET TBLPROPERTIES"
 COMMIT_RE = re.compile(r"^(\d{20})\.json$")
+# A write's temp file and its Hadoop checksum, left when the write was interrupted before
+# its rename, e.g. `.00000000000000000016.crc.<uuid>.tmp` and `..00000000000000000016.crc.
+# <uuid>.tmp.crc` (the rehearsal's kill, slice 1 report 4.3). Delta reads neither.
+TEMP_RE = re.compile(r"^\..*\.tmp(\.crc)?$")
 
 
 class LogProtectionError(ValueError):
@@ -158,8 +162,19 @@ def problems_after(table: Path | str, version: int) -> list[str]:
     return out
 
 
+def temp_files(table: Path | str) -> list[str]:
+    """Temp files in the table's `_delta_log` (TEMP_RE): left by an interrupted write, or
+    a write in progress. `make log-check` reports them and never fails on them (owner,
+    2026-12-18)."""
+    log = _log(table)
+    if not log.is_dir():
+        return []
+    return sorted(f.name for f in log.iterdir() if TEMP_RE.match(f.name))
+
+
 def table_report(table: Path | str) -> dict[str, Any]:
-    """`make log-check` for one table: newest version, completeness, the property."""
+    """`make log-check` for one table: newest version, completeness, the property, and the
+    temp files in its log (reported only)."""
     versions = log_versions(table)
     rep: dict[str, Any] = {"newest": versions[-1] if versions else None,
                            "json_commits": len(versions),
@@ -171,4 +186,5 @@ def table_report(table: Path | str) -> dict[str, Any]:
         rep["property"], rep["problem"] = None, rep["problem"] or str(exc)
     rep["protected"] = rep["property"] == PROTECTED
     rep["protect_commits"] = protect_commits(table) if rep["complete"] else None
+    rep["temp_files"] = temp_files(table)
     return rep

@@ -75,8 +75,9 @@ that lacks it, so Delta never deletes a commit file of ours. Steps 1-4, then the
 On a copy (`--lake <folder>/lake` under data/, with the copy's `checkpoints/` beside it,
 plan M1) every step runs against the copy, its own leases included (M2), except the
 backup. `--op log-check` (`make log-check`): read-only, no lease, no Spark; per table the
-newest version, completeness and the property. Exit 0 only when every table is complete
-and protected.
+newest version, completeness and the property, and the temp files an interrupted write
+left in the log (reported, never a failure). Exit 0 only when every table is complete and
+protected.
 
     .venv/bin/python -m e2e.maintenance_run --op vacuum-dry --backup pre-vacuum
     .venv/bin/python -m e2e.maintenance_run --op log-protect --confirm --backup pre-log-protect
@@ -746,13 +747,17 @@ def log_paths(lake: Path | None, live: Paths | None = None) -> tuple[Paths, str,
 
 def log_check(paths: Paths, tables: Sequence[str]) -> tuple[dict[str, Any], int]:
     """`make log-check`: per table its newest version, completeness and the property, read
-    from the JSON log only. Exit 0 only when every table is complete and protected."""
+    from the JSON log only. Exit 0 only when every table is complete and protected. Temp
+    files in a log (an interrupted write's) are listed and counted, never a failure (owner,
+    2026-12-18)."""
     rep = {t: lp.table_report(paths.table(t)) for t in tables}
     ok = all(r["complete"] and r["protected"] for r in rep.values())
+    temp = {t: r["temp_files"] for t, r in rep.items() if r["temp_files"]}
     return {"lake": str(paths.lake), "tables": rep,
             "complete": sum(1 for r in rep.values() if r["complete"]),
             "protected": sum(1 for r in rep.values() if r["protected"]),
-            "of": len(rep)}, EXIT_OK if ok else EXIT_FAILED
+            "of": len(rep), "temp_files": sum(len(v) for v in temp.values()),
+            "temp_files_by_table": temp}, EXIT_OK if ok else EXIT_FAILED
 
 
 def check_log_protect(paths: Paths, tables: Sequence[str], todo: Sequence[str],

@@ -346,6 +346,26 @@ def test_log_check_and_main(tmp_path: Path, capsys: pytest.CaptureFixture[str],
     assert mr.main(["--op", "log-check", "--tables", "nope"]) == 2
 
 
+def test_log_check_reports_temp_files_and_never_fails_on_them(tmp_path: Path) -> None:
+    paths = protect_lake(tmp_path)
+    for t in mr.TABLES:
+        alter(paths.table(t))
+    log = paths.table("dlq") / "_delta_log"
+    temp = [".00000000000000000001.crc.86f89829.tmp",        # the rehearsal's kill left
+            "..00000000000000000001.crc.86f89829.tmp.crc"]   # these two (report 4.3)
+    for name in [*temp, ".00000000000000000001.json.crc"]:   # the last: Hadoop's normal .crc
+        (log / name).write_bytes(b"x")
+    rep, code = mr.log_check(paths, list(mr.TABLES))
+    assert (code, rep["protected"], rep["temp_files"]) == (0, 10, 2)
+    assert rep["temp_files_by_table"] == {"dlq": sorted(temp)}
+    assert rep["tables"]["dlq"]["temp_files"] == sorted(temp)
+    assert rep["tables"]["silver"]["temp_files"] == []
+    assert lp.temp_files(tmp_path / "no-table") == []
+    (paths.table("bronze") / "_delta_log" / f"{1:020d}.json").unlink()   # a real failure
+    rep, code = mr.log_check(paths, list(mr.TABLES))
+    assert (code, rep["complete"], rep["temp_files"]) == (1, 9, 2)
+
+
 # --- the job's side (no Spark) ----------------------------------------------------------------
 
 def test_the_job_side_of_log_protect(tmp_path: Path) -> None:
