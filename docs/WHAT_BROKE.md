@@ -854,3 +854,31 @@ None of this touches the pipeline.
 
 ### The Delta log reader would have under-counted after Delta's log cleanup (Phase 3 slice 6a, found in review; fixed in Phase 4)
 - Never hit live: `common/delta_log.read_commits` returned whatever JSON commits were left, so once Delta's log cleanup deleted the oldest ones (its 30-day default reaches our oldest commits on 2026-12-19), the readers that replay the log (live files, row counts, txn lookups) would have counted only what was left, with no error; it now raises `DeltaLogError` when commit 0 is missing or a version is skipped (Phase 4's first commit, D3.12).
+
+### Delta's log cleanup would have deleted our oldest commit files from 2026-12-20 (Phase 3 design, found in review; fixed in Phase 4 slice 1)
+- **Symptom:** none live. Reading Delta 4.4.1's code showed that from 2026-12-20 00:00 UTC
+  the next checkpoint written on bronze, silver or the control table would delete their
+  commit files 0-9, and more each day after. The other tables would follow: late from
+  12-21, replays and gold `_runs` from 2027-01-04, DLQ and the gold result tables from
+  2027-01-11, resolutions at its checkpoint 20 (plan 5.3).
+- **Cause:** Delta's default for `delta.enableExpiredLogCleanup` is true: right after it
+  writes a checkpoint, Delta deletes JSON commits and checkpoints older than 30 days by file
+  time (the cutoff moved back to the start of that UTC day). Our oldest commits date from
+  2026-11-19. A checkpoint cannot give a commit file back, and verify, gold's resume,
+  VACUUM's independent list and the maintenance checks read every commit from version 0.
+- **Fix (D4.1):** the property set to false on the 10 live tables on 2026-12-18, one ALTER
+  each, rehearsed first on a copy with a kill and a re-run; a session default gives it to
+  every new table; the job, gold and replay refuse to start on a table without it. Pin L1
+  shows the cleanup firing on a test table, L2 shows the property stopping it.
+
+### Pin V5 could not see Delta's log cleanup (Phase 3 slice 6a, my test; cause found in Phase 4 slice 1)
+- **Symptom:** V5 aged log files by 40 days and saw no commit file deleted, even where the
+  cleanup boundary was an aged checkpoint. Its cause was left UNVERIFIED, and V5 pinned
+  "nothing deleted".
+- **Cause:** V5 gave every aged file the same file time. Delta treats a file whose time is
+  not after the previous version's as 1 ms newer than it and keeps it with its group, so
+  with equal times no aged group is deleted. Pin L1b reproduced it (equal times: nothing
+  deleted); L1, with increasing times like real commits, deleted JSON 0-19.
+- **Fix:** V5's docstring cites the cause, and L1 is the pin that shows the cleanup firing.
+  V5 keeps its numbers. It now creates its tables with cleanup on: the new session default
+  turns cleanup off, and V5 would then pass without testing anything.

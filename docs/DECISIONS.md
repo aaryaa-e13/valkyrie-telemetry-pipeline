@@ -2512,7 +2512,7 @@ Plan `docs/plans/phase3-slice6-plan.md` section 11, run at **`393f6b6`** with a 
   when commit 0 is missing or a version is skipped, so the log readers fail loudly instead
   of under-counting) lands **right after the merge, as Phase 4's first commit, by
   2026-12-18**. It is not in this gate.
-- **Landed (Phase 4's first commit, 2026-12-18):** `read_commits` raises `DeltaLogError` when the log has no JSON commit 0 (an empty log too) or skips a version; `DeltaLogError` is now a `ValueError`, so `maintenance_run`'s rule #6 and checked list, which refuse on `ValueError`, still refuse cleanly. Tradeoff: after a cleanup, readers that need only recent commits (`operations_after`, `data_change_commits`, `last_operation`, `gold.version_of_txn`) stop too, and the smoke's MERGE scan evidence raises instead of reporting "not measured", until checkpoint-aware reads (6a report section 8, fix 2).
+- **Landed (Phase 4's first commit, 2026-12-18):** `read_commits` raises `DeltaLogError` when the log has no JSON commit 0 (an empty log too) or skips a version; `DeltaLogError` is now a `ValueError`, so `maintenance_run`'s rule #6 and checked list, which refuse on `ValueError`, still refuse cleanly. Tradeoff: after a cleanup, readers that need only recent commits (`operations_after`, `data_change_commits`, `last_operation`, `gold.version_of_txn`) stop too, and the smoke's MERGE scan evidence raises instead of reporting "not measured", until checkpoint-aware reads (6a report section 8, fix 2). Superseded by D4.1: Delta's log cleanup is off on every table, so no commit file of ours is deleted, and checkpoint-aware reads are not built.
 - **Phase 4 commit 2 (2026-12-18, owner's ruling: option A, narrowed):** `e2e/silver_checks.merge_scan_evidence` catches `DeltaLogError` from `read_commits`, by name, and returns `measured: false` with its message, so `make smoke` reports the MERGE scan as not measured after a log cleanup instead of ending in a traceback; any other error from `read_commits` (a plain `ValueError`, a missing `_delta_log`) still raises. Tradeoff: catching `ValueError` would be shorter, but since `DeltaLogError` is a `ValueError` it would also hide a malformed commit.
 - **Observed, not a gate rule:** during the kill-point run the WSL VM's clock lost about
   754 s against the wall clock (the laptop most likely slept; cause UNVERIFIED). The run's
@@ -2576,3 +2576,74 @@ rules fixed before any measurement.
   them, and the native-memory measurement before the long runs it should watch.
 - **Tradeoff:** the order delays the R4/R5 fix, so `make demo` can still FAIL R4/R5 with
   nothing lost (the known limit of D3.11) until slice 2 lands.
+
+### D4.1 Delta's log cleanup is off on every table: the live ALTER, a session default, start-up checks (2026-12-18)
+Plan `docs/plans/phase4-plan.md` section 5 (slice 1); the owner's decisions D1 and D2 (D4.0).
+- **The guard is one table property,** `delta.enableExpiredLogCleanup = false`. Delta 4.4.1
+  cleans a table's log only right after it writes a checkpoint, and only while that property
+  is true, its default (plan 5.2, read from the jar). With it false, Delta never deletes a JSON
+  commit or a checkpoint of ours, so every reader that needs the log from version 0 keeps
+  working: verify's R12h, R13f and R13g, time travel to recorded cuts, VACUUM's independent
+  list, gold's resume, the maintenance checks (plan 5.4).
+- **Three parts:**
+  1. **The 10 live tables,** one `ALTER TABLE ... SET TBLPROPERTIES` each (a commit that
+     changes only the metadata), by `make log-protect CONFIRM=1 BACKUP=pre-log-protect` on
+     2026-12-18, 12:10:59-12:12:07 UTC, exit 0, after a dated, sha256-checked copy
+     (`data/backup/20261218T121103Z-pre-log-protect/`). `make log-check`: 10 of 10 protected,
+     every JSON commit 0..N. Rehearsed first on a fresh copy of the live lake: run 1 was
+     killed after 4 tables, run 2 took over its own stale leases and did the other 6, run 3
+     did nothing.
+  2. **New tables:** `DELTA_CONF` (`streaming/spark_session.py`) sets the session default
+     `spark.databricks.delta.properties.defaults.enableExpiredLogCleanup = false`, so every
+     session of ours (the job, gold, replay, maintenance, verify, the Spark tests) creates
+     tables with the property.
+  3. **Start-up checks:** the job, gold and replay refuse to start (exit 2, not overridable)
+     while a table they write exists without the property in its JSON log
+     (`streaming/log_protection.unprotected`), before any write. The job checks bronze and its
+     6 silver tables (silver, control, late, DLQ, resolutions, replays); gold its 3 tables;
+     replay silver, late, resolutions and replays. A table that does not exist yet is created
+     by the process's own session, with the property.
+- **Pins** (`tests/spark/test_phase4_log_pins.py`, temporary tables, log files aged by
+  setting their file times back):
+  - L1: cleanup fires. Checkpoint 30 deleted JSON 0-19 and checkpoint 10 of a table aged
+    40 days with increasing file times; time travel to version 5 failed; `read_commits`
+    refused the log.
+  - L1b: one file time for every aged file: nothing deleted (V5's cause, below).
+  - L1c: the cutoff is the start of the UTC day 30 days back.
+  - L2: the property false before the aging: nothing deleted.
+  - L2b: the ALTER's own commit on checkpoint version 30, groups already expired: nothing
+    deleted.
+  - L4: the default reaches every create path of ours, read from version 0's JSON
+    (createIfNotExists for bronze, the silver job's 6 tables and gold `_runs`; gold's
+    DataFrame overwrite for its result tables); a property set at creation wins; an existing
+    table does not get it; gold's overwrite of an existing protected table keeps it, with
+    the default unset and with it "true" (owner, 2026-12-18).
+  - L5a, L5b: a stream through an ALTER of its source, and the job's own silver query
+    through the ALTER of all 7 tables of its lake: no row re-read or skipped, verify's rules
+    PASS, metadata unchanged except the property.
+  - L6: our readers on a log Delta itself cleaned: `read_commits` raises, rule #6 reports
+    "not checkable" and the real VACUUM refuses, the MERGE scan evidence is "not measured",
+    `latest_txn_in_commits` says incomplete, `table_state` raises, `make log-check` says
+    incomplete and not protected, and the start-up check refuses.
+  - The start-up checks: each refuses a table it writes before any write (versions
+    unchanged), names each table, also refuses a value "true", and passes after the ALTER.
+- **D3.12's "until checkpoint-aware reads"** no longer applies: with the property on every
+  table, no commit file of ours is deleted, so `read_commits` never meets a cleaned log.
+  Checkpoint-aware reads are not built (D1). They would matter only if cleanup were turned
+  back on.
+- **Pin V5 (D3.11), its cause VERIFIED:** V5 gave every aged file one file time, and Delta
+  then deletes nothing (L1b). V5 keeps its numbers and now creates its tables with cleanup
+  on (C2), since the session default would otherwise turn it off.
+- **`make log-check`** also lists the temp files an interrupted write left in a log (the
+  rehearsal's kill left `.00000000000000000016.crc.<uuid>.tmp` and its Hadoop `.crc` in the
+  DLQ's log); reported, never a failure (owner, 2026-12-18).
+- **Tradeoffs and limits:**
+  - the logs grow without bound (bronze's is 20 MB at 351 commits);
+  - each live table took one metadata-only commit; on the gold result tables it fails R13g
+    until the next `make gold` (plan 5.8 steps 3-4);
+  - the start-up check reads JSON commits back to the newest metadata action, so its cost
+    grows with the commits since then (not measured);
+  - OPTIMIZE and VACUUM do not check the property. Every table has it, and the job refuses
+    a table made outside our sessions at its next start;
+  - production would keep cleanup on with a retention sized to its audits, and keep audit
+    facts in tables (plan 5.10).
