@@ -1,7 +1,7 @@
 """Unit tests for common.delta_log's append counter (hand-written _delta_log folders).
 
-`read_commits` / `reconcile` / `txn_actions` (moved from the slice 1 gate) are
-tested in test_delta_compat_helpers.py.
+`reconcile` / `txn_actions` (moved from the slice 1 gate) are tested in
+test_delta_compat_helpers.py; `read_commits`' refusal of an incomplete log is here.
 """
 
 from __future__ import annotations
@@ -104,6 +104,55 @@ def test_gap_and_backwards_range_fail(tmp_path: Path) -> None:
         appended_between(t, 2, 1)
     with pytest.raises(DeltaLogError):
         read_commit(t, 99)
+
+
+# --- read_commits: every commit from version 0, or an error (Phase 4, D3.12 ruling) ------
+
+
+def test_read_commits_clean_log(tmp_path: Path) -> None:
+    t = _table(tmp_path)
+    log = t / "_delta_log"
+    (log / f"{2:020d}.checkpoint.parquet").write_text("x")      # none of these is a commit
+    (log / "_last_checkpoint").write_text("{}")
+    (log / f"{2:020d}.crc").write_text("{}")                      # Delta's version checksum
+    (log / f".{2:020d}.json.crc").write_text("{}")                # the local file system's
+    (log / f".{3:020d}.json.0a1b.tmp").write_text("{}")          # a commit being written
+    (log / "_staged_commits").mkdir()
+    (log / "_staged_commits" / f"{3:020d}.uuid.json").write_text("{}")
+    commits = read_commits(t)
+    assert [v for v, _ in commits] == [0, 1, 2]
+    assert commits[2][1] == [{"commitInfo": {}}, _txn("q", 1), _add("c", 4)]
+    assert read_commits(str(t)) == commits                        # a str path works too
+
+
+def test_read_commits_refuses_a_log_without_commit_0(tmp_path: Path) -> None:
+    t = _table(tmp_path)
+    (t / "_delta_log" / f"{2:020d}.checkpoint.parquet").write_text("x")
+    (t / "_delta_log" / f"{0:020d}.json").unlink()                # what Delta's log cleanup does
+    with pytest.raises(DeltaLogError, match=r"JSON commit 0 is missing \(the oldest JSON commit "
+                                            r"left is version 1\)"):
+        read_commits(t)
+    for v in (1, 2):                                              # only the checkpoint is left
+        (t / "_delta_log" / f"{v:020d}.json").unlink()
+    with pytest.raises(DeltaLogError, match=r"JSON commit 0 is missing \(the log has no JSON "
+                                            r"commit\)"):
+        read_commits(t)
+    # A ValueError too: e2e.maintenance_run refuses on ValueError (rule #6, checked list).
+    with pytest.raises(ValueError, match="commit 0"):
+        read_commits(t)
+
+
+def test_read_commits_refuses_a_skipped_version(tmp_path: Path) -> None:
+    t = _table(tmp_path)
+    _commit(t, 4, [_add("z", 1)])                                 # version 3 is missing
+    with pytest.raises(DeltaLogError, match=r"1 version\(s\) skipped between 0 and 4: "
+                                            r"no JSON commit for 3\."):
+        read_commits(t)
+    _commit(t, 20, [_add("y", 1)])                                # versions 3, 5-19 missing
+    with pytest.raises(DeltaLogError, match=r"16 version\(s\) skipped between 0 and 20: no "
+                                            r"JSON commit for 3, 5, 6, 7, 8, 9, 10, 11, 12, "
+                                            r"13, \.\.\."):
+        read_commits(t)
 
 
 def test_latest_txn_in_commits(tmp_path: Path) -> None:

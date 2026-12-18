@@ -851,3 +851,6 @@ None of this touches the pipeline.
   may be listed by a version a pinned cut reads. The dry run reports it, and the real
   VACUUM refuses. A unit test and a Spark test cover it; the Spark test makes Delta's own
   VACUUM list the files an OPTIMIZE removed (D3.11).
+
+### The Delta log reader would have under-counted after Delta's log cleanup (Phase 3 slice 6a, found in review; fixed in Phase 4)
+- Never hit live: `common/delta_log.read_commits` returned whatever JSON commits were left, so once Delta's log cleanup deleted the oldest ones (its 30-day default reaches our oldest commits on 2026-12-19), the readers that replay the log (live files, row counts, txn lookups) would have counted only what was left, with no error; it now raises `DeltaLogError` when commit 0 is missing or a version is skipped (Phase 4's first commit, D3.12).

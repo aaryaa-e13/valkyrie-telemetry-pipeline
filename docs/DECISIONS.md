@@ -2512,6 +2512,7 @@ Plan `docs/plans/phase3-slice6-plan.md` section 11, run at **`393f6b6`** with a 
   when commit 0 is missing or a version is skipped, so the log readers fail loudly instead
   of under-counting) lands **right after the merge, as Phase 4's first commit, by
   2026-12-18**. It is not in this gate.
+- **Landed (Phase 4's first commit, 2026-12-18):** `read_commits` raises `DeltaLogError` when the log has no JSON commit 0 (an empty log too) or skips a version; `DeltaLogError` is now a `ValueError`, so `maintenance_run`'s rule #6 and checked list, which refuse on `ValueError`, still refuse cleanly. Tradeoff: after a cleanup, readers that need only recent commits (`operations_after`, `data_change_commits`, `last_operation`, `gold.version_of_txn`) stop too, and the smoke's MERGE scan evidence raises instead of reporting "not measured", until checkpoint-aware reads (6a report section 8, fix 2).
 - **Observed, not a gate rule:** during the kill-point run the WSL VM's clock lost about
   754 s against the wall clock (the laptop most likely slept; cause UNVERIFIED). The run's
   own times are from a monotonic clock and leave the pause out; its checks all passed.
