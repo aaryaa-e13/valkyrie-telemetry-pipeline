@@ -366,6 +366,48 @@ def test_log_check_reports_temp_files_and_never_fails_on_them(tmp_path: Path) ->
     assert (code, rep["complete"], rep["temp_files"]) == (1, 9, 2)
 
 
+# --- the start-up check of the job, gold and replay (D4.1) ------------------------------------
+
+def test_unprotected_lists_each_existing_table_whose_log_does_not_say_false(
+        tmp_path: Path) -> None:
+    names = ("absent", "empty_log", "unset", "true", "false", "no_json", "no_metadata")
+    t = {n: tmp_path / n for n in names}
+    (t["empty_log"] / "_delta_log").mkdir(parents=True)      # no Delta file yet: absent
+    write(t["unset"], 0, [{"metaData": meta()}])
+    write(t["true"], 0, [{"metaData": meta(**{PROP: "true"})}])
+    write(t["false"], 0, [{"metaData": meta()}])
+    alter(t["false"])
+    (t["no_json"] / "_delta_log").mkdir(parents=True)        # only a checkpoint is left
+    (t["no_json"] / "_delta_log" / f"{10:020d}.checkpoint.parquet").write_bytes(b"x")
+    write(t["no_metadata"], 0, [{"metaData": meta()}])
+    write(t["no_metadata"], 1, [{"commitInfo": {"operation": "WRITE"}}])
+    (t["no_metadata"] / "_delta_log" / f"{0:020d}.json").unlink()   # what the cleanup does
+    assert [n for n in names if lp.has_log(t[n])] == ["unset", "true", "false", "no_json",
+                                                      "no_metadata"]
+    got = lp.unprotected(t)
+    assert sorted(got) == ["no_json", "no_metadata", "true", "unset"]
+    assert got["unset"] == f"{PROP} is not set"
+    assert got["true"] == f"{PROP} is 'true'"
+    assert "no JSON commit" in got["no_json"] and "no metaData" in got["no_metadata"]
+    assert lp.unprotected({"false": t["false"], "absent": t["absent"]}) == {}
+    msg = lp.refusal("gold", {"match_results": got["unset"], "gold_runs": got["true"]})
+    assert msg.startswith("gold refuses to start: Delta's log cleanup is not turned off on "
+                          "2 table(s) it writes (gold_runs: ")
+    assert f"match_results: {PROP} is not set" in msg
+    assert "make log-protect CONFIRM=1" in msg and "D4.1" in msg
+
+
+def test_gold_checks_the_tables_it_writes_by_log_checks_names() -> None:
+    """Silver's and replay's lists import pyspark: tests/spark/test_phase4_log_pins.py."""
+    from streaming import gold
+    from streaming.config import GoldJobConfig
+
+    live = {name: f"/data/lake/{rel}" for name, rel in mr.TABLES.items()}
+    g = gold.log_protected_tables(GoldJobConfig())
+    assert sorted(g) == ["champion_patch_stats", "gold_runs", "match_results"]
+    assert {n: live[n] for n in g} == g
+
+
 # --- the job's side (no Spark) ----------------------------------------------------------------
 
 def test_the_job_side_of_log_protect(tmp_path: Path) -> None:

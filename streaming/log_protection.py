@@ -12,6 +12,11 @@ property through one `ALTER TABLE ... SET TBLPROPERTIES` (a metadata-only commit
 counts as protected only when the newest metaData action in its JSON log has the value
 "false"; a log without any metaData action left (version 0 already cleaned up) is not.
 
+New tables get the property from the session default in `streaming/spark_session.py`
+(pin L4). The streaming job, gold and replay refuse to start while a table they write
+exists without it (`unprotected`, `refusal`; D4.1): a checkpoint they write could
+otherwise delete old commit files.
+
 Kept apart from `common.delta_log` on purpose (plan M5): 14 Spark test files import that
 module, and D3.5's gate runs every Spark file that imports a changed module.
 """
@@ -28,6 +33,7 @@ PROPERTY = "delta.enableExpiredLogCleanup"
 PROTECTED = "false"
 OPERATION = "SET TBLPROPERTIES"
 COMMIT_RE = re.compile(r"^(\d{20})\.json$")
+VERSIONED_RE = re.compile(r"^\d{20}\.")       # a commit, checkpoint or checksum file
 # A write's temp file and its Hadoop checksum, left when the write was interrupted before
 # its rename, e.g. `.00000000000000000016.crc.<uuid>.tmp` and `..00000000000000000016.crc.
 # <uuid>.tmp.crc` (the rehearsal's kill, slice 1 report 4.3). Delta reads neither.
@@ -188,3 +194,41 @@ def table_report(table: Path | str) -> dict[str, Any]:
     rep["protect_commits"] = protect_commits(table) if rep["complete"] else None
     rep["temp_files"] = temp_files(table)
     return rep
+
+
+# --- the start-up check of the job, gold and replay (D4.1) --------------------------------------
+
+def has_log(table: Path | str) -> bool:
+    """True when the table's `_delta_log` holds a commit, checkpoint or checksum file."""
+    log = _log(table)
+    return log.is_dir() and any(VERSIONED_RE.match(f.name) for f in log.iterdir())
+
+
+def unprotected(tables: Mapping[str, Path | str]) -> dict[str, str]:
+    """{name: why} for each table that exists (`has_log`) but whose JSON log does not say
+    the property is "false": its newest metaData sets another value or none, or cannot be
+    read (no JSON commit left, or no metaData action in the JSON commits). A table that does
+    not exist yet is not listed: the process's own session creates it with the property
+    (the session default, pin L4). Reads JSON files only."""
+    out: dict[str, str] = {}
+    for name, table in tables.items():
+        if not has_log(table):
+            continue
+        try:
+            value = table_properties(table).get(PROPERTY)
+        except LogProtectionError as exc:
+            out[name] = str(exc)
+            continue
+        if value != PROTECTED:
+            out[name] = (f"{PROPERTY} is not set" if value is None
+                         else f"{PROPERTY} is {value!r}")
+    return out
+
+
+def refusal(who: str, problems: Mapping[str, str]) -> str:
+    """The start-up refusal of the job, gold and replay when `unprotected` found tables."""
+    listed = "; ".join(f"{name}: {why}" for name, why in sorted(problems.items()))
+    return (f"{who} refuses to start: Delta's log cleanup is not turned off on "
+            f"{len(problems)} table(s) it writes ({listed}). A checkpoint it writes could "
+            f"delete old commit files that verify, gold and maintenance read (D4.1). With "
+            f"the job stopped, run `make log-protect CONFIRM=1`, then `make log-check`")

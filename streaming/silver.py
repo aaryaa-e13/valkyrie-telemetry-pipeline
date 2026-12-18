@@ -50,6 +50,11 @@ Phase 3 (slice 1; plan docs/plans/phase3-plan.md, D3.1-D3.3):
     not inserted; a rejected copy of an accepted id is rejected_dup_of_accepted.
   * the control row records the versions of silver, late, DLQ and resolutions read
     after the batch's writes: a consistent cut for gold and verify (addendum B).
+
+Phase 4 slice 1 (D4.1): start-up refuses (exit 2, not overridable) while a table this job
+creates or writes (silver, control, late, DLQ, resolutions, replays) exists without
+delta.enableExpiredLogCleanup = false in its JSON log; new tables get it from the session
+default (streaming/spark_session.py).
 """
 
 from __future__ import annotations
@@ -79,6 +84,7 @@ from pyspark.sql.types import (
 
 from common import delta_log
 from streaming import dlq, faults, gates
+from streaming import log_protection as lp
 from streaming.bronze import table_has_data, table_txn_version
 from streaming.config import SilverJobConfig
 from streaming.schemas import EVENT_JSON_SCHEMA
@@ -653,12 +659,23 @@ def check_silver_guard(spark: SparkSession, cfg: SilverJobConfig) -> str:
     return "rebuild"
 
 
+def log_protected_tables(cfg: SilverJobConfig) -> dict[str, str]:
+    """The tables the silver job creates or writes, by log-check's names (D4.1)."""
+    return {"silver": cfg.table_path, "control": cfg.control_path, "late": cfg.late_path,
+            "dlq": cfg.dlq_path, "resolutions": cfg.resolutions_path,
+            "replays": cfg.replays_path}
+
+
 def prepare_silver(spark: SparkSession, cfg: SilverJobConfig) -> str:
-    """Guard first (it must see the tables as they were), then create/check tables."""
+    """Log cleanup off on every existing table of the job (D4.1; JSON logs, before any
+    write), then the guard (it must see the tables as they were), then create/check
+    tables (a new one gets the property from the session default)."""
     from delta.tables import DeltaTable
 
     if not DeltaTable.isDeltaTable(spark, cfg.bronze_path):
         raise SilverStartupError(f"bronze table {cfg.bronze_path} does not exist")
+    if problems := lp.unprotected(log_protected_tables(cfg)):
+        raise SilverStartupError(lp.refusal("silver", problems))
     mode = check_silver_guard(spark, cfg)
     ensure_silver_tables(spark, cfg)
     return mode

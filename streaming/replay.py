@@ -5,8 +5,10 @@ laptop wrapper `e2e/replay_run.py` (`make replay`), which first stops nothing an
 nothing itself: it refuses while the streaming job runs, lets the job finish a batch in
 flight, and takes the writer lease (streaming/lease.py). Slice 3 plan, section 4:
 
-    1. checks: the lease names this replay id; P == C == T (no silver batch in flight,
-       the newest batch fully recorded); silver/late have origin + replay_id;
+    1. checks: the lease names this replay id; silver, late, resolutions and replays
+       have Delta's log cleanup off in their JSON logs (D4.1); P == C == T (no silver
+       batch in flight, the newest batch fully recorded); silver/late have origin +
+       replay_id;
     2. the before cut (4 Delta versions) and the before counts;
     3. the selection: D_open rows (keyed, no resolution) at the before cut with
        reason_code in REASONS and rules_version < target; keyless rows are only counted;
@@ -48,6 +50,7 @@ from typing import TYPE_CHECKING, Any
 
 from common.logging_setup import setup_logging
 from streaming import dlq, faults, gates, lease
+from streaming import log_protection as lp
 from streaming.config import SilverJobConfig, delta_snapshot_partitions_from_env
 from streaming.start_guard import read_checkpoint_state
 
@@ -124,6 +127,12 @@ def check_quiescent(spark: SparkSession, cfg: SilverJobConfig) -> Quiescent:
                             f"{st.last_planned}, committed (C) {st.last_committed}, control "
                             f"txn (T) {txn}; a replay needs P == C == T. {hint}")
     return Quiescent(st.query_id, st.last_committed)
+
+
+def log_protected_tables(cfg: SilverJobConfig) -> dict[str, str]:
+    """The tables a replay writes, by log-check's names (D4.1). It creates none."""
+    return {"silver": cfg.table_path, "late": cfg.late_path,
+            "resolutions": cfg.resolutions_path, "replays": cfg.replays_path}
 
 
 def check_replay_columns(spark: SparkSession, cfg: SilverJobConfig) -> None:
@@ -329,6 +338,8 @@ def run_replay(spark: SparkSession, cfg: SilverJobConfig, req: ReplayRequest, *,
         lease.check_held_by(cfg.lease_path, req.replay_id)
     except lease.LeaseError as exc:
         raise ReplayRefused(str(exc)) from None
+    if problems := lp.unprotected(log_protected_tables(cfg)):
+        raise ReplayRefused(lp.refusal("replay", problems))
     q = check_quiescent(spark, cfg)
     check_replay_columns(spark, cfg)
     existing = replay_rows(spark, cfg, req.replay_id)

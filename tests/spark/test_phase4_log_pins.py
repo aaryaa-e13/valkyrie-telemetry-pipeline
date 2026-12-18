@@ -1,4 +1,4 @@
-"""Phase 4 slice 1: pins on Delta 4.4.1's log cleanup, taken before the live change.
+"""Phase 4 slice 1: pins on Delta 4.4.1's log cleanup, and tests of our protection.
 
 Plan `docs/plans/phase4-plan.md` section 5.7 (changes C1, C2, M6 of section 0). Every table
 lives in pytest's tmp_path; nothing touches the live lake. "40 days later" is simulated by
@@ -20,10 +20,19 @@ version 0, not from Spark. The appends are then versions 1, 2, ...
          expired: REPORTED (it decides the plan's late-ALTER rule).
     L5a  a stream with the job's source options through an ALTER of its source.
     L5b  the job's own silver query through the ALTER of every table of its lake, judged by
-         verify's rules (mine, M6).
+         verify's rules (mine, M6). Every table is created without the property, as the
+         live ones were (the session default kept out of those creates).
 
-L4 (the creation default) and L6 (our readers after a real cleanup) land the day after the
-live change, with the session default.
+Taken after the live change (S1.1), with the session default in DELTA_CONF:
+    L4   the default reaches every create path of ours (createIfNotExists of bronze, the
+         silver job's 6 tables and gold `_runs`; gold's DataFrame overwrite for its result
+         tables), read from version 0's JSON metaData; a property set at creation wins; an
+         existing table does not get it; gold's overwrite of an existing protected table
+         keeps it (owner, 2026-12-18).
+    L6   our readers on a log Delta itself cleaned (L1's layout), not on a hand-made gap.
+    The start-up checks of the job, gold and replay (D4.1): each refuses a table it writes
+    while that table exists without the property, before any write, and passes after the
+    ALTER.
 """
 
 from __future__ import annotations
@@ -45,8 +54,24 @@ pytest.importorskip("pyspark")
 from pyspark.sql import SparkSession  # noqa: E402
 
 from common import delta_log as dl  # noqa: E402
-from streaming.bronze import bronze_schema, ensure_bronze_table  # noqa: E402
-from streaming.start_guard import committed_source_offset, read_checkpoint_state  # noqa: E402
+from common.spark_rest import MergeScan  # noqa: E402
+from e2e import faults_check as fc  # noqa: E402
+from e2e import maintenance_run as mr  # noqa: E402
+from e2e import silver_checks  # noqa: E402
+from streaming import gold as gd  # noqa: E402
+from streaming import lease  # noqa: E402
+from streaming import log_protection as lp  # noqa: E402
+from streaming import replay as rp  # noqa: E402
+from streaming.bronze import bronze_schema, ensure_bronze_table, prepare_bronze  # noqa: E402
+from streaming.config import BronzeJobConfig, GoldJobConfig, SilverJobConfig  # noqa: E402
+from streaming.silver import SilverStartupError, ensure_silver_tables, prepare_silver  # noqa: E402
+from streaming.silver import log_protected_tables as silver_tables  # noqa: E402
+from streaming.spark_session import DELTA_CONF, LOG_CLEANUP_DEFAULT_CONF  # noqa: E402
+from streaming.start_guard import (  # noqa: E402
+    BronzeStartupError,
+    committed_source_offset,
+    read_checkpoint_state,
+)
 from tests.spark.dlq_helpers import KAFKA_SCHEMA, _cfg  # noqa: E402
 from tests.spark.test_dlq_oracle import FIXTURE, MESSAGES, _append, check, fixture_df  # noqa: E402
 from tests.spark.test_slice6_pins import PARTS, _stream  # noqa: E402
@@ -379,13 +404,13 @@ def test_l5b_the_jobs_silver_query_through_the_alter_of_every_table(spark: Spark
     s = _cfg(tmp_path / "lake")
     manifest = tmp_path / "run.json"
     manifest.write_text(json.dumps(FIXTURE["manifest"]), encoding="utf-8")
-    with _session_conf(spark, DEFAULT_KEY, None):
-        _append(spark, s, fixture_df(spark, PARTS[0]))        # creates bronze
-    assert PROP not in _config_at(s.bronze_path, 0)
-    mode0 = _stream(spark, s)
+    with _session_conf(spark, DEFAULT_KEY, None):             # every table made as the live
+        _append(spark, s, fixture_df(spark, PARTS[0]))        # ones were: bronze here, and
+        mode0 = _stream(spark, s)                             # the silver job's 6 tables
     state0 = read_checkpoint_state(s.checkpoint_path)
     off0 = _newest_offset(s.checkpoint_path)
     tables = sorted(str(p.parent) for p in (tmp_path / "lake").rglob("_delta_log"))
+    assert len(tables) == 7 and not any(PROP in _config_at(t, 0) for t in tables), tables
     before = {t: _newest_meta_version(t) for t in tables}
     for t in tables:
         _alter_off(spark, t)
@@ -413,3 +438,211 @@ def test_l5b_the_jobs_silver_query_through_the_alter_of_every_table(spark: Spark
     assert rules == set(), rules
     assert not any(changed.values()), changed
     assert all(_config_at(t, after[t])[PROP] == "false" for t in tables)
+
+
+# --- L4 --------------------------------------------------------------------------------------
+
+def _rows(spark: SparkSession, n: int) -> Any:
+    """A small frame in the shape of a gold result table's write."""
+    return spark.createDataFrame([(i, f"m-{i}") for i in range(n)], "match_id BIGINT, label STRING")
+
+
+def _spark_prop(spark: SparkSession, t: str) -> str | None:
+    return (spark.sql(f"DESCRIBE DETAIL delta.`{t}`").first()["properties"] or {}).get(PROP)
+
+
+def test_l4_the_session_default_reaches_every_create_path_and_an_overwrite_keeps_it(
+        spark: SparkSession, tmp_path: Path) -> None:
+    assert DEFAULT_KEY == LOG_CLEANUP_DEFAULT_CONF and DELTA_CONF[DEFAULT_KEY] == "false"
+    assert spark.conf.get(DEFAULT_KEY) == "false"            # conftest builds from DELTA_CONF
+    s = _cfg(tmp_path / "lake")
+    g = GoldJobConfig(s)
+    # every create path of ours, as the job, gold and replay run it
+    kafka = spark.createDataFrame([], KAFKA_SCHEMA)
+    ensure_bronze_table(spark, s.bronze_path, bronze_schema(kafka))   # createIfNotExists
+    ensure_silver_tables(spark, s)                           # createIfNotExists, 6 tables
+    gd._ensure_runs_table(spark, g)                          # createIfNotExists
+    gd._overwrite(_rows(spark, 3), g.match_results_path, 1)  # a DataFrame overwrite creates
+    gd._overwrite(_rows(spark, 3), g.champion_patch_stats_path, 1)   # gold's result tables
+    made = {"bronze": s.bronze_path, **silver_tables(s), **gd.log_protected_tables(g)}
+    assert sorted(made) == sorted(mr.TABLES)                 # the 10 tables of log-check
+    v0 = {n: _config_at(t, 0).get(PROP) for n, t in made.items()}
+    by_spark = {n: _spark_prop(spark, t) for n, t in made.items()}
+    report = {n: lp.table_report(t)["protected"] for n, t in made.items()}
+    # a property set at creation wins over the default (C2: the pins that need cleanup on)
+    explicit = str(tmp_path / "explicit")
+    _create(spark, explicit, "true")                         # asserts version 0 says "true"
+    # an existing table does not get the default: made without it, then appended to
+    old = str(tmp_path / "old")
+    with _session_conf(spark, DEFAULT_KEY, None):
+        _put(spark, old, 0)
+    _put(spark, old, 1)
+    old_props = {"v0": _config_at(old, 0).get(PROP), "json_log": lp.table_properties(old).get(PROP),
+                 "spark": _spark_prop(spark, old), "unprotected": lp.unprotected({"old": old})}
+    # gold's overwrite of an existing protected table (owner, 2026-12-18): a table made as
+    # the live gold tables were (no property), protected by the ALTER as in S1.1, then
+    # overwritten by gold's own _overwrite with the default unset and with it "true", so
+    # the value can only come from the table itself
+    gl = str(tmp_path / "gold_like")
+    with _session_conf(spark, DEFAULT_KEY, None):
+        gd._overwrite(_rows(spark, 3), gl, 1)                # version 0
+    gl_v0 = _config_at(gl, 0).get(PROP)
+    _alter_off(spark, gl)                                    # version 1
+    runs: dict[str, Any] = {}
+    for run_id, default, n in ((2, None, 2), (3, "true", 4)):
+        with _session_conf(spark, DEFAULT_KEY, default):
+            gd._overwrite(_rows(spark, n), gl, run_id)
+        v = dl.current_version(gl)
+        runs[f"run {run_id}, default {default}"] = {
+            "version": v, "txn_version": gd.version_of_txn(gl, run_id),
+            "commit_has_metadata": _metadata(gl, v) is not None,
+            "operation": [a["commitInfo"]["operation"] for a in _actions(gl, v)
+                          if "commitInfo" in a],
+            "json_log": lp.table_properties(gl).get(PROP), "spark": _spark_prop(spark, gl),
+            "rows": spark.read.format("delta").load(gl).count()}
+    with _session_conf(spark, DEFAULT_KEY, "true"):          # a table the default created
+        gd._overwrite(_rows(spark, 5), g.match_results_path, 2)
+    mr_after = {"json_log": lp.table_properties(g.match_results_path).get(PROP),
+                "spark": _spark_prop(spark, g.match_results_path),
+                "rows": spark.read.format("delta").load(g.match_results_path).count()}
+    print("L4", {"version_0": v0, "spark": by_spark, "protected_by_log_check": report,
+                 "explicit_v0": _config_at(explicit, 0).get(PROP), "existing_table": old_props,
+                 "gold_like_v0": gl_v0, "gold_like_overwrites": runs,
+                 "match_results_overwrite_2": mr_after})
+    assert v0 == dict.fromkeys(made, "false"), v0
+    assert by_spark == dict.fromkeys(made, "false"), by_spark
+    assert all(report.values()), report
+    assert old_props == {"v0": None, "json_log": None, "spark": None,
+                         "unprotected": {"old": f"{PROP} is not set"}}, old_props
+    assert gl_v0 is None
+    for name, r in runs.items():
+        assert (r["json_log"], r["spark"], r["operation"]) == ("false", "false", ["WRITE"]), name
+        assert r["txn_version"] == r["version"]
+    assert [r["rows"] for r in runs.values()] == [2, 4]      # each overwrite replaced the rows
+    assert mr_after == {"json_log": "false", "spark": "false", "rows": 5}, mr_after
+
+
+# --- L6 --------------------------------------------------------------------------------------
+
+def test_l6_our_readers_after_a_real_cleanup(spark: SparkSession, tmp_path: Path,
+                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    """L1's table, at silver's place in a lake (rule #6 reads tables by name): Delta itself
+    deleted JSON 0-19 and checkpoint 10. Until now these readers saw hand-made gaps only."""
+    paths = mr.Paths(tmp_path / "data")
+    t = str(paths.table("silver"))
+    base = time.time() - 40 * DAY
+    obs = _aged_table(spark, t, lambda v: base + v)          # cleanup on at creation (C2)
+    assert obs["after"]["json"] == list(range(20, 31)), obs["after"]
+    assert obs["after"]["checkpoint"] == [20, 30], obs["after"]
+    monkeypatch.setattr(silver_checks.spark_rest, "newest_merge_scan",   # as the unit tests:
+                        lambda ui: MergeScan(7, "MERGE", 1, 1))       # a scan, so it reads the log
+    record = {"batch_id": 30, "merge_skipped": False, "inserted_this_attempt": 0,
+              "merge_lo": "2026-11-01", "merge_hi": "2026-11-02"}
+    pinned, listed = {"silver": {"control": 25}}, {"silver": ["part-x.snappy.parquet"]}
+    approved = {"tables": {"silver": {"paths": listed["silver"]}}}
+    out = {
+        "read_commits": _outcome(lambda: dl.read_commits(Path(t))),
+        "rule6_check_pinned": _outcome(lambda: mr.check_pinned(paths, paths.lake, pinned,
+                                                               listed)),
+        "rule6_before_a_real_vacuum": _outcome(lambda: mr.vacuum_rule6(
+            paths, ["silver"], approved, pinned, time.time())),
+        "merge_scan_evidence": _outcome(lambda: silver_checks.merge_scan_evidence(
+            "http://ui", Path(t), [record])),
+        "latest_txn_in_commits": _outcome(lambda: dl.latest_txn_in_commits(t, "q-1")),
+        "table_state": _outcome(lambda: fc.table_state(Path(t))),
+        "log_check": _outcome(lambda: lp.table_report(t)),
+        "start_up_check": _outcome(lambda: lp.unprotected({"silver": t})),
+    }
+    print("L6", out)
+    assert out["read_commits"][0] == "DeltaLogError", out["read_commits"]
+    assert "JSON commit 0 is missing" in out["read_commits"][1]
+    report, conflicts = mr.check_pinned(paths, paths.lake, pinned, listed)
+    assert list(report["silver"]["conflicts"]) == ["not checkable"], report
+    assert conflicts and conflicts[0].startswith("silver: not checkable:"), conflicts
+    assert out["rule6_before_a_real_vacuum"][0] == "Refused", out
+    assert "rule #6: silver:" in out["rule6_before_a_real_vacuum"][1]
+    ev = out["merge_scan_evidence"]
+    assert ev[0] == "ok" and ev[1]["measured"] is False, ev
+    assert "JSON commit 0 is missing" in ev[1]["reason"], ev
+    assert out["latest_txn_in_commits"] == ("ok", (None, False)), out
+    with pytest.raises(ValueError, match="JSON commit 0 is missing"):
+        fc.table_state(Path(t))
+    rep = out["log_check"][1]
+    assert (rep["complete"], rep["protected"], rep["newest"]) == (False, False, 30), rep
+    assert "no metaData" in out["start_up_check"][1]["silver"], out
+
+
+# --- the start-up checks of the job, gold and replay (D4.1) ---------------------------------------
+
+def test_startup_checks_refuse_an_unprotected_table_before_any_write(
+        spark: SparkSession, tmp_path: Path) -> None:
+    live = {n: f"/data/lake/{rel}" for n, rel in mr.TABLES.items()}
+    for got in (silver_tables(SilverJobConfig()), rp.log_protected_tables(SilverJobConfig())):
+        assert {n: live[n] for n in got} == got              # log-check's names and paths
+    s = _cfg(tmp_path / "lake")
+    g = GoldJobConfig(s)
+    kafka = spark.createDataFrame([], KAFKA_SCHEMA)
+    b = BronzeJobConfig(table_path=s.bronze_path, checkpoint_path=str(tmp_path / "cp_bronze"),
+                        status_path="")
+    with _session_conf(spark, DEFAULT_KEY, None):            # made as the live tables were
+        ensure_bronze_table(spark, s.bronze_path, bronze_schema(kafka))
+        ensure_silver_tables(spark, s)
+        gd._ensure_runs_table(spark, g)
+        gd._overwrite(_rows(spark, 2), g.match_results_path, 1)   # champion_patch_stats: none
+    tables = {"bronze": s.bronze_path, **silver_tables(s), **gd.log_protected_tables(g)}
+
+    def versions() -> dict[str, int | None]:
+        return {n: (lp.log_versions(t) or [None])[-1] for n, t in tables.items()}
+
+    before = versions()
+    req = rp.ReplayRequest("rp-l4", 2, ("bad_enum",))
+    errors: dict[str, str] = {}
+    with pytest.raises(BronzeStartupError, match="^bronze refuses to start") as e:
+        prepare_bronze(spark, b, kafka)
+    errors["bronze"] = str(e.value)
+    with pytest.raises(SilverStartupError, match="^silver refuses to start") as e:
+        prepare_silver(spark, s)
+    errors["silver"] = str(e.value)
+    with pytest.raises(gd.GoldRefused, match="^gold refuses to start") as e:
+        gd.run_gold(spark, g, None)
+    errors["gold"] = str(e.value)
+    lease.acquire(s.lease_path, req.replay_id)
+    try:
+        with pytest.raises(rp.ReplayRefused, match="^replay refuses to start") as e:
+            rp.run_replay(spark, s, req)
+        errors["replay"] = str(e.value)
+    finally:
+        lease.release(s.lease_path, req.replay_id)
+    after_refusals = versions()
+    # then as make log-protect does, except one table set to "true": still refused
+    for t in tables.values():
+        if lp.has_log(t):
+            _alter_off(spark, t)
+    spark.sql(f"ALTER TABLE delta.`{s.dlq_path}` SET TBLPROPERTIES ('{PROP}' = 'true')").collect()
+    with pytest.raises(SilverStartupError) as e:
+        prepare_silver(spark, s)
+    errors["silver, dlq true"] = str(e.value)
+    _alter_off(spark, s.dlq_path)
+    passed = {"bronze": _outcome(lambda: prepare_bronze(spark, b, kafka)),
+              "silver": _outcome(lambda: prepare_silver(spark, s)),
+              "gold": _outcome(lambda: gd.run_gold(spark, g, None))}
+    lease.acquire(s.lease_path, req.replay_id)
+    try:
+        passed["replay"] = _outcome(lambda: rp.run_replay(spark, s, req))
+    finally:
+        lease.release(s.lease_path, req.replay_id)
+    print("startup checks", {"versions": before, "refusals": errors, "after_alter": passed})
+    assert after_refusals == before, (before, after_refusals)       # nothing written
+    assert before["champion_patch_stats"] is None
+    assert f"(bronze: {PROP} is not set)" in errors["bronze"]
+    assert "on 6 table(s)" in errors["silver"]
+    assert all(f"{n}: {PROP} is not set" in errors["silver"] for n in silver_tables(s))
+    assert "on 2 table(s)" in errors["gold"] and "champion_patch_stats" not in errors["gold"]
+    assert all(f"{n}: {PROP} is not set" in errors["gold"] for n in ("gold_runs",
+                                                                     "match_results"))
+    assert "on 4 table(s)" in errors["replay"]
+    assert all(f"{n}: {PROP} is not set" in errors["replay"] for n in rp.log_protected_tables(s))
+    assert f"on 1 table(s) it writes (dlq: {PROP} is 'true')" in errors["silver, dlq true"]
+    assert passed["bronze"][0] == "ok" and passed["silver"][0] == "ok", passed
+    assert passed["gold"][0] == "GoldRefused" and "no recorded cut" in passed["gold"][1]
+    assert passed["replay"][0] == "ReplayRefused" and "no committed batch" in passed["replay"][1]

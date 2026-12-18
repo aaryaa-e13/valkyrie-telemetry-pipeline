@@ -4,7 +4,8 @@ Phase 3 slice 4 plan, sections 2-4. A batch job in the `spark-gold` container (`
 read-only, `./data/lake/gold` read-write), started by the laptop wrapper
 `e2e/gold_run.py` (`make gold`), which holds `gold.lease`. Steps:
 
-    1. checks: gold.lease names this token; writer.lease is absent; no replay has a
+    1. checks: gold.lease names this token; every existing gold table has Delta's log
+       cleanup off in its JSON log (D4.1); writer.lease is absent; no replay has a
        `started` row without a `completed` row (Q1 A: refuse while a replay is
        incomplete; its partial writes are beyond every recorded cut anyway);
     2. the runs table: resume an incomplete run at ITS recorded cut, or compare the newest
@@ -51,6 +52,7 @@ from typing import TYPE_CHECKING, Any
 from common import delta_log
 from common.logging_setup import setup_logging
 from streaming import faults, lease
+from streaming import log_protection as lp
 from streaming.config import GoldJobConfig, delta_snapshot_partitions_from_env
 
 if TYPE_CHECKING:
@@ -393,6 +395,13 @@ def _runs_row(spark: SparkSession, cfg: GoldJobConfig, row: dict[str, Any]) -> i
     return int(r["num_inserted_rows"]) if r is not None else 0
 
 
+def log_protected_tables(cfg: GoldJobConfig) -> dict[str, str]:
+    """The tables gold writes, by log-check's names (D4.1). A result table that does not
+    exist yet is created by `_overwrite` with the session default's property (pin L4)."""
+    return {"gold_runs": cfg.runs_path, "match_results": cfg.match_results_path,
+            "champion_patch_stats": cfg.champion_patch_stats_path}
+
+
 def _overwrite(df: DataFrame, path: str, run_id: int) -> None:
     (df.coalesce(1).write.format("delta").mode("overwrite")
      .option("txnAppId", APP_ID).option("txnVersion", run_id).save(path))
@@ -427,6 +436,8 @@ def run_gold(spark: SparkSession, cfg: GoldJobConfig, token: str | None, *,
         if held.holder != token:
             raise GoldRefused(f"gold lease {cfg.gold_lease_path} is held by "
                               f"{held.describe()}, not by {token}")
+    if problems := lp.unprotected(log_protected_tables(cfg)):
+        raise GoldRefused(lp.refusal("gold", problems))
     check_no_incomplete_replay(spark, cfg)
     runs = _runs(spark, cfg)
     cuts = recorded_cuts(spark, cfg)

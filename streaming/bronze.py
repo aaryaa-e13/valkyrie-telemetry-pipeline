@@ -14,6 +14,9 @@ What it guarantees (Phase 2 slice 2, DECISIONS D2.2):
       checkpoint's query id must match the checkpoint's last committed batch
       (or be one ahead after a crash). Otherwise exit 2 unless
       BRONZE_ALLOW_REBUILD=1 (streaming/start_guard.py, DECISIONS D2.2).
+    * Delta's log cleanup is off (delta.enableExpiredLogCleanup = false): an
+      existing table without it is refused at start-up, exit 2, not overridable
+      (D4.1); a new table gets it from the session default.
 
 What it does NOT do (slice 3+): deduplicate events, handle late data with
 watermarks, or MERGE. Duplicate events in Kafka produce duplicate rows here
@@ -40,6 +43,7 @@ from pyspark.sql.types import StructField, StructType
 
 from common.delta_log import latest_txn_in_commits, newest_checkpoint_files
 from common.logging_setup import setup_logging
+from streaming import log_protection as lp
 from streaming.config import BronzeJobConfig, delta_snapshot_partitions_from_env
 from streaming.progress import ProgressLogger
 from streaming.schemas import EVENT_JSON_SCHEMA, EVENT_TIME_FORMAT, REQUIRED_FIELDS
@@ -213,8 +217,12 @@ def ensure_bronze_table(spark: SparkSession, table_path: str, schema: StructType
 
 
 def prepare_bronze(spark: SparkSession, cfg: BronzeJobConfig, source_df: DataFrame) -> str:
-    """Start-up checks: the guard first (it must see the table as it was), then
-    create/check the table. Returns the guard's mode. Raises BronzeStartupError."""
+    """Start-up checks: an existing bronze table must have Delta's log cleanup off (D4.1;
+    read from its JSON log, before any write), then the guard (it must see the table as it
+    was), then create/check the table (a new one gets the property from the session
+    default). Returns the guard's mode. Raises BronzeStartupError."""
+    if problems := lp.unprotected({"bronze": cfg.table_path}):
+        raise BronzeStartupError(lp.refusal("bronze", problems))
     mode = check_checkpoint_guard(spark, cfg.table_path, cfg.checkpoint_path,
                                   cfg.allow_rebuild)
     ensure_bronze_table(spark, cfg.table_path, bronze_schema(source_df))

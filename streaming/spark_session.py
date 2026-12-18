@@ -3,7 +3,8 @@
 Delta's SQL extension and catalog are *static* settings: they must be set
 before the session starts and cannot be added later. Keeping them here means
 the streaming job, verify and the Spark tests cannot drift apart
-(tests/spark/conftest.py imports DELTA_CONF). The Delta jars themselves are
+(tests/spark/conftest.py imports DELTA_CONF). DELTA_CONF also turns Delta's log
+cleanup off for every new table (D4.1). The Delta jars themselves are
 baked into the image at build time (DECISIONS D2.1); nothing is downloaded.
 
 The slice 1 gate (streaming/delta_compat_check.py) keeps its own session on
@@ -17,10 +18,19 @@ from collections.abc import Mapping
 from pyspark.sql import SparkSession
 
 SNAPSHOT_PARTITIONS_CONF = "spark.databricks.delta.snapshotPartitions"
+# Every table a session of ours creates gets delta.enableExpiredLogCleanup = false, so Delta
+# never deletes its old commit files (Phase 4 slice 1, D4.0 D1, D4.1). Delta merges
+# `spark.databricks.delta.properties.defaults.<key without "delta.">` into a NEW table's
+# properties (DeltaConfigs.mergeGlobalConfigs); a property set at creation wins over it,
+# and an existing table keeps its own (pin L4, tests/spark/test_phase4_log_pins.py). The
+# 10 live tables got the property by ALTER (make log-protect); the job, gold and replay
+# refuse a table without it (streaming/log_protection.py).
+LOG_CLEANUP_DEFAULT_CONF = "spark.databricks.delta.properties.defaults.enableExpiredLogCleanup"
 
 DELTA_CONF: dict[str, str] = {
     "spark.sql.extensions": "io.delta.sql.DeltaSparkSessionExtension",
     "spark.sql.catalog.spark_catalog": "org.apache.spark.sql.delta.catalog.DeltaCatalog",
+    LOG_CLEANUP_DEFAULT_CONF: "false",
 }
 
 
