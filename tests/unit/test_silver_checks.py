@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from common.delta_log import DeltaLogError, read_commits
 from common.spark_rest import MergeScan
 from e2e import silver_checks
 
@@ -52,6 +53,58 @@ def test_scan_evidence_uses_version_before_the_merge(tmp_path: Path,
     assert ev["matches_log"] is True
     none = silver_checks.merge_scan_evidence("http://ui", t, [])
     assert none["measured"] is False
+
+
+def _evidence_after_scan(t: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
+    """merge_scan_evidence with a MERGE batch and a scan in the UI, so it reaches the log."""
+    monkeypatch.setattr(silver_checks.spark_rest, "newest_merge_scan",
+                        lambda ui: MergeScan(7, "MERGE", 1, 1))
+    return silver_checks.merge_scan_evidence("http://ui", t, silver_checks.silver_batch_records(
+        [_rec(4, 300)]))
+
+
+def _merge(d: str) -> list[dict]:
+    return [{"commitInfo": {"operation": "MERGE"}},
+            {"add": {"path": d, "partitionValues": {"event_date": d}}}]
+
+
+def test_scan_evidence_without_commit_zero_is_not_measured(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    t = tmp_path / "silver"
+    _commit(t, 1, _merge("2026-11-09"))   # commit 0 removed, as Delta's log cleanup does
+    _commit(t, 2, _merge("2026-11-10"))
+    with pytest.raises(DeltaLogError) as refused:
+        read_commits(t)
+    ev = _evidence_after_scan(t, monkeypatch)
+    assert ev == {"measured": False, "reason": str(refused.value)}
+    assert "JSON commit 0 is missing (the oldest JSON commit left is version 1)" in ev["reason"]
+
+
+def test_scan_evidence_with_a_skipped_version_is_not_measured(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    t = tmp_path / "silver"
+    _commit(t, 0, [{"metaData": {"id": "s"}}])
+    _commit(t, 2, _merge("2026-11-09"))   # versions 1 and 3 have no commit file
+    _commit(t, 4, _merge("2026-11-10"))
+    with pytest.raises(DeltaLogError) as refused:
+        read_commits(t)
+    ev = _evidence_after_scan(t, monkeypatch)
+    assert ev == {"measured": False, "reason": str(refused.value)}
+    assert "2 version(s) skipped between 0 and 4: no JSON commit for 1, 3" in ev["reason"]
+
+
+@pytest.mark.parametrize("error", [ValueError("not a DeltaLogError"),
+                                   FileNotFoundError("no _delta_log")],
+                         ids=["plain-ValueError", "FileNotFoundError"])
+def test_scan_evidence_other_read_commits_errors_still_raise(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    def fail(table: Path) -> None:
+        raise error
+
+    monkeypatch.setattr(silver_checks, "read_commits", fail)
+    with pytest.raises(type(error)) as raised:
+        _evidence_after_scan(tmp_path / "silver", monkeypatch)
+    assert raised.value is error
 
 
 def test_late_summary_sums_attempts_and_reports_snapshot_batches() -> None:
