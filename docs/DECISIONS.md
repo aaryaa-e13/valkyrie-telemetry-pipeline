@@ -2521,3 +2521,58 @@ Plan `docs/plans/phase3-slice6-plan.md` section 11, run at **`393f6b6`** with a 
   `docs/plans/s6/readme-trace.md`. Three numbers without a traced source were removed
   ("about 1-2 min" for `make replay`, "about 1 min" for `make gold`, the "2.2" of
   vacuum-dry's "2.2-2.3 min"), and ranges were widened by the gate's runs.
+
+---
+
+## Phase 4: correctness under failure
+
+### D4.0 Phase 4's order and decision rules (2026-12-18)
+Plan `docs/plans/phase4-plan.md`, approved by the project owner on 2026-12-18 with decisions
+D1-D5 and changes C1-C7 (its section 0). This entry records the order of the work and the
+rules fixed before any measurement.
+- **Log protection goes first,** before the exact R4/R5 gate that D3.11 called "Phase 4's
+  first item":
+  - Delta's log cleanup is a dated loss that cannot be undone. From 2026-12-20 00:00 UTC, the
+    next checkpoint written on bronze, silver or the control table deletes their oldest
+    commit files. (Delta 4.4.1 cleans up right after it writes a checkpoint, files older than
+    30 days by file time, the cutoff moved back to the start of that UTC day; plan 5.2-5.3.)
+  - A checkpoint cannot give a commit file back: it keeps no commitInfo, no older txn and no
+    files of older versions. Verify's R12h, R13f and R13g, time travel to recorded cuts,
+    VACUUM's independent list and gold's resume need every commit (plan 5.4).
+  - Bronze's next commit (v350) and control's (v320) write a checkpoint.
+  - The R4/R5 gate fixes a false FAIL on runs where nothing is lost. It can wait two days.
+- **The owner's decisions (2026-12-18):**
+  - D1: cleanup off on every table (`delta.enableExpiredLogCleanup=false` on the 10 live
+    tables, and on new tables through a session default); the strict readers of `bbdfa60`
+    stay; no checkpoint-aware reads. This replaces fix 2 of the slice 6a report (section 8).
+  - D2: no long `delta.logRetentionDuration` as a second guard.
+  - D3: R4/R5 are judged under condition (c), "kept up": each keep row's batch started less
+    than W after the row's event time. Whether (c) also makes isolation redundant is checked
+    first, and adopted only with a proof and a test.
+  - D4: Kafka's topic ID and topic recreation are in Phase 4 (slice 8b). D1.16 deferred them.
+  - D5: a Spark test container near its 4 GiB limit is REPORTED, not a STOP; only an OOM kill
+    stops. For Phase 4 this replaces D3.5's "a split test file still over 3.8 GiB is a STOP".
+- **Decision rules for all of Phase 4** (plan 4b), fixed before any measurement. A STOP
+  halts the slice; the report goes to the owner and nothing more runs until they decide. A
+  STOP is never re-run to make it go away. STOP on:
+  1. a lost event (verify's count rules R0-R3 and R7, R10c, R14, R15);
+  2. a duplicate (R9; a Kafka offset twice in bronze, R0; two control rows for one batch;
+     gold counting twice, R13);
+  3. a failed test, pin or harness check; a judged oracle FAIL; a guard that refuses a start
+     it should accept;
+  4. the live job's memory lines (D2.5, D3.3, D3.6): container peak > 2.8 GiB; growth
+     > 0.1 GiB between back-to-back runs after 3 warm-up runs; heap > 1.6 GiB; GC > 10 %;
+  5. an OOM kill of any container;
+  6. less than 10 GB free on C: (`Get-PSDrive C`), checked before every long run. WSL's
+     `df` shows the size of WSL's virtual disk, not the space left on C:.
+
+  REPORTED, never a stop: "not checkable" verdicts and their reasons, timings, where each
+  kill landed, NMT numbers, thread counts, test containers' anon peaks, orphan files of killed
+  writes, producer retries, the restarts a harness had to do, C:'s free space.
+- **Slice order:** 1 log protection; 2 the exact R4/R5 gate; 3 smoke-faults' computed wait;
+  4 the start-up SIGTERM gap; 5a duplicates, shuffle and bad copies (manifest v5); 5b a valid
+  copy resolves its DLQ entry (D3.1); 6 NMT; 7 random-moment kills; 8 broker restarts; 8b
+  topic ID and recreation; then the final gate. Fixes come before the chaos runs that test
+  them, and the native-memory measurement before the long runs it should watch.
+- **Tradeoff:** the order delays the R4/R5 fix, so `make demo` can still FAIL R4/R5 with
+  nothing lost (the known limit of D3.11) until slice 2 lands.
