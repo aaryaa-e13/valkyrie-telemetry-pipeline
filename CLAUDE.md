@@ -46,6 +46,9 @@ dashboard/ tests/chaos/ docs/ docker/ Makefile README.md
 - Commit small and often.
 - Never pipe a gate command (lint, tests, verify) without `set -o pipefail`;
   gate on the exit codes of `make lint` and `make test-unit` themselves.
+- If Claude Code's permission check blocks a command, STOP and tell the owner.
+  Never run it again to get past the block, even when the command is within an
+  approval: a block is a STOP.
 
 ## Phases
 1 Simulator + Kafka + Spark job writing Parquet
