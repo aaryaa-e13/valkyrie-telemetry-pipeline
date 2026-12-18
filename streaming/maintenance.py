@@ -22,6 +22,11 @@ Operations (one JSON log line `maintenance table` per table, then `maintenance d
                     the stats answer of count()) == the Delta log's count (stdlib
                     `reconcile` of the commits up to it); reads old versions, so the
                     session allows recorded-cut reads (D1 A)
+    log-protect     (Phase 4 slice 1, D4.0 D1) per table: if its JSON log does not already
+                    say delta.enableExpiredLogCleanup = false, one ALTER TABLE ... SET
+                    TBLPROPERTIES setting it (a metadata-only commit); a protected table
+                    is skipped, so a re-run after a kill never ALTERs a table twice. Both
+                    leases are checked in ANY lake for this op, a copy's too (plan M2)
 
 Retention is never below 168 hours (refused here, and by Delta itself, P5). The listing
 parallelism is 2 (P5: Delta's default of 10,000 tasks made a 6-file table take 371 s).
@@ -47,6 +52,7 @@ from urllib.parse import unquote, urlparse
 from common import delta_log
 from common.logging_setup import setup_logging
 from streaming import lease
+from streaming import log_protection as lp
 
 log = logging.getLogger("streaming.maintenance")
 
@@ -54,7 +60,7 @@ EXIT_OK, EXIT_FAILED, EXIT_REFUSED = 0, 1, 2
 LIVE_LAKE = "/data/lake"
 MIN_RETAIN_HOURS = 168
 LISTING_PARALLELISM = "spark.sql.sources.parallelPartitionDiscovery.parallelism"
-OPS = ("optimize", "vacuum-dry", "vacuum", "check-versions")
+OPS = ("optimize", "vacuum-dry", "vacuum", "check-versions", "log-protect")
 
 TABLES: dict[str, str] = {
     "bronze": "bronze/game_events",
@@ -74,6 +80,7 @@ DEFAULT_TABLES = {
     "vacuum-dry": tuple(TABLES),
     "vacuum": (),                                             # always named explicitly
     "check-versions": (),
+    "log-protect": tuple(TABLES),                             # every table (D4.0, D1)
 }
 WRITER_LEASE = "_control/writer.lease"
 GOLD_LEASE = "_control/gold.lease"
@@ -106,9 +113,10 @@ def check_retain(hours: int) -> int:
     return hours
 
 
-def check_leases(lake: str, token: str) -> None:
-    """On the live lake both leases must be held by this run's token."""
-    if os.path.realpath(lake) != os.path.realpath(LIVE_LAKE):
+def check_leases(lake: str, token: str, any_lake: bool = False) -> None:
+    """On the live lake (with `any_lake`, on any lake) both leases must be held by this
+    run's token."""
+    if not any_lake and os.path.realpath(lake) != os.path.realpath(LIVE_LAKE):
         return
     for name in (WRITER_LEASE, GOLD_LEASE):
         try:
@@ -225,6 +233,12 @@ def run_table(spark: Any, op: str, name: str, table: str, retain_hours: int) -> 
         out["files"] = sorted(relative_to_table(table, r[0]) for r in rows)
     elif op == "vacuum":
         spark.sql(f"VACUUM delta.`{table}` RETAIN {retain_hours} HOURS").collect()
+    elif op == "log-protect":
+        if lp.is_protected(table):
+            out["skipped"] = "already protected"
+        else:
+            spark.sql(lp.alter_statement(table)).collect()
+        out["protected_after"] = lp.is_protected(table)
     elif op == "check-versions":
         expected = log_counts_by_version(table)
         bad = []
@@ -251,6 +265,11 @@ def table_failed(op: str, rec: dict[str, Any]) -> str | None:
         return f"{rec['table']}: {rec['mismatch_count']} versions read != the log's count"
     if op == "vacuum-dry" and rec.get("version_after") != rec.get("version_before"):
         return f"{rec['table']}: the dry run changed the version"
+    if op == "log-protect":
+        added = int(rec.get("version_after", -1)) - int(rec.get("version_before", -1))
+        if not rec.get("protected_after") or added != (0 if rec.get("skipped") else 1):
+            return (f"{rec['table']}: after log-protect the property reads "
+                    f"protected={rec.get('protected_after')} with {added} new commit(s)")
     return None
 
 
@@ -270,7 +289,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         names = parse_tables(a.op, a.tables)
         retain = check_retain(a.retain_hours)
-        check_leases(a.lake, a.token)
+        check_leases(a.lake, a.token, any_lake=a.op == "log-protect")
         if a.op == "vacuum":
             allowed, valid_until = load_allowed(a.allowed, a.token, names)
     except Refused as exc:

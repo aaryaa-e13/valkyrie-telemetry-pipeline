@@ -25,7 +25,7 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 .PHONY: help env up down ps logs topics describe-topic venv sim-dry sim-local sim-tiny sim \
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
 	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes e2e-images smoke-restart smoke-late smoke-bad smoke-faults faults-config-check replay replay-unlock smoke-replay \
-	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup \
+	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
 	delta-compat jars-lock
 
 help: ## List available targets
@@ -168,6 +168,19 @@ vacuum: dirs spark-image ## VACUUM RETAIN 168 HOURS (CONFIRM=1 APPROVED=data/sta
 	@test -n "$(CONFIRM)" -a -n "$(APPROVED)" -a -n "$(TABLES)" || \
 		(echo "usage: make vacuum CONFIRM=1 APPROVED=data/status/vacuum-dry-X.json TABLES=a,b" && exit 2)
 	$(MAINT) --op vacuum --confirm --approved $(APPROVED)
+
+# Log protection (Phase 4 slice 1, D4.0 D1): delta.enableExpiredLogCleanup=false on every table,
+# one ALTER per table that lacks it, in spark-batch, with the maintenance wrapper's rules (job
+# stopped, both leases, preconditions, BACKUP=label first, checks after). A failed or killed run
+# is finished by the same command: it takes over its own stale leases. LAKE=data/.../lake runs
+# on a copy, with the copy's checkpoints/ beside its lake. log-check reads the JSON logs only.
+log-protect: dirs spark-image ## Turn Delta's log cleanup off on every table (job stopped; CONFIRM=1 [BACKUP=label] [LAKE=copy])
+	@test -n "$(CONFIRM)" || \
+		(echo "usage: make log-protect CONFIRM=1 [BACKUP=pre-log-protect] [LAKE=data/scratch/X/lake]" && exit 2)
+	$(MAINT) --op log-protect --confirm
+
+log-check: ## Read-only: every table's JSON commits 0..N and its cleanup property ([LAKE=copy])
+	$(PY) -m e2e.maintenance_run --op log-check $(if $(LAKE),--lake $(LAKE),) $(if $(TABLES),--tables $(TABLES),)
 
 # One pytest process (one JVM) per Spark test file: a single JVM keeps every Delta table
 # path it opened (DeltaLog + plans, ~5 MB each) and ran out of its 2 GB heap after ~120
