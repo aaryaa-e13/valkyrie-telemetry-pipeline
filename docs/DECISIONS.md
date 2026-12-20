@@ -2733,3 +2733,15 @@ owner's decision D3 (D4.0). It fixes the known limit of D3.11: `make demo` could
   1065 passed; the 14 Spark files that import `streaming.oracle` or
   `streaming.verify_manifest` (D3.5, one container each) all PASS, 191 tests, among them
   `test_verify_labels` 14 passed and `test_verify_oracle` 25 passed; 0 OOM kills, 0 swap.
+- **Landed (live runs S2.1-S2.5, 2026-12-20, HEAD `b0a665b`; evidence with each run's whole
+  verify JSON):** every run exit 0, verify PASS, 0 missing, 0 duplicate rows, R6a-d PASS.
+  `make smoke`: (a) and (b) held (1 batch, own margin 27.3 s), R4/R5 PASS.
+  `make smoke-restart`: (a), PASS (own span over W: margin -43.0 s). `make smoke-late`: (c),
+  26 batches, longest keep wait 52.2 s (7.8 s under W), 240 events, PASS.
+  `make smoke-faults` inside_bronze: (a), PASS. `make demo` (1228 events, sent right after
+  the others): (a) held, but not isolated (margin -2481 s), so R4/R5 "not checkable", counts
+  1215 and 1215: the earlier runs had moved the watermark and the job routed 1215 events
+  late, as R6a requires; all 1228 found. The several-batch demo case of D3.11 did not
+  occur live; the smoke-4 Spark test covers it. Job peak 2.502 GiB, heap 1.197 GiB;
+  0 OOM; the demo's verify container reached its 2 GiB limit and swapped 7.0 MiB (Phase 3
+  saw 45 and 15 MiB, slices 4 and 5).
