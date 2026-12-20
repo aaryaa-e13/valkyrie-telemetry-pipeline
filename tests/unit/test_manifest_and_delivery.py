@@ -79,7 +79,8 @@ def _manifest(include_ids: bool = True, drop: int = 0) -> tuple[dict, list]:
 def test_manifest_counts_and_ids_match_events() -> None:
     m, events = _manifest()
     assert m["totals"] == {"matches": 3, "events_generated": len(events),
-                           "events_delivered": len(events), "events_failed": 0}
+                           "events_delivered": len(events), "events_failed": 0,
+                           "messages_delivered": len(events)}     # v5: no copies here
     assert sum(x["events_delivered"] for x in m["matches"].values()) == len(events)
     all_ids = [i for x in m["matches"].values() for i in x["event_ids"]]
     assert sorted(all_ids) == sorted(e.event_id for e in events)
@@ -138,7 +139,8 @@ def test_manifest_writes_offsets_with_string_partition_keys() -> None:
         partitions_by_match=tracker.partitions_by_match,
         offsets_by_partition=tracker.offsets_by_partition,
     )
-    assert m["manifest_version"] == 4   # v4 since slice 2 (bad_data null when off)
+    assert m["manifest_version"] == 5   # v5 since Phase 4 slice 5a (copies null when off)
+    assert (m["duplicates"], m["shuffle"], m["bad_copies"]) == (None, None, None)
     assert set(m["kafka_offsets"]) == {"0", "1"}
     assert sum(o["count"] for o in m["kafka_offsets"].values()) == len(events)
     assert m["kafka_offsets"]["0"]["min"] == 100
@@ -174,7 +176,7 @@ def _v3(
 def test_v3_pacing_section_records_settings_bands_and_measurements() -> None:
     m, plan = _v3(pace="realtime", time_scale=10.0, late_too_late_share=0.5,
                   assumed_watermark_s=20.0)
-    assert m["manifest_version"] == 4
+    assert m["manifest_version"] == 5
     assert m["pacing"] == {
         "mode": "realtime",
         "time_scale": 10.0,

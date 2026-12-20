@@ -21,6 +21,7 @@ Exit codes:
 Usage:
     python -m e2e.orchestrator --mode smoke
     python -m e2e.orchestrator --mode demo --matches 20
+    python -m e2e.orchestrator --mode mixed                    # copies + shuffle (5a)
     python -m e2e.orchestrator --mode smoke --timeout 2        # force a timeout
 """
 
@@ -66,6 +67,9 @@ MODES: dict[str, dict[str, Any]] = {
     "late": {"config": "simulator/config.late.yaml", "timeout": 180.0, "matches": None},
     # Used by e2e.smoke_bad (backfill, about 240 events with about 20 % bad, D3.7).
     "bad": {"config": "simulator/config.bad.yaml", "timeout": 120.0, "matches": None},
+    # make smoke-mixed (Phase 4 slice 5a, D4.4): the smoke's short timeline with 30 %
+    # duplicates and a 5 s shuffle (manifest v5); unique in == rows out.
+    "mixed": {"config": "simulator/config.mixed.yaml", "timeout": 90.0, "matches": None},
 }
 
 
@@ -121,7 +125,7 @@ def add_common_args(p: argparse.ArgumentParser) -> None:
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="VALKYRIE end-to-end run")
-    p.add_argument("--mode", choices=["demo", "smoke"], default="smoke")
+    p.add_argument("--mode", choices=["demo", "smoke", "mixed"], default="smoke")
     add_common_args(p)
     return p.parse_args(argv)
 
@@ -369,10 +373,24 @@ def record_r12_state(report: dict[str, Any], manifest: str,
     return st
 
 
+def copies_summary(manifest: Manifest, key: str = "") -> dict[str, Any]:
+    """Manifest v5 numbers for the SUMMARY line (REPORTED, slice 5a): messages sent
+    (copies included), copies per kind, events the shuffle moved. {} before v5."""
+    if manifest.messages_delivered is None:
+        return {}
+    d, sh, bc = manifest.duplicates, manifest.shuffle, manifest.bad_copies
+    return {f"{key}messages": manifest.messages_delivered,
+            f"{key}copies": {"dup": d.copies_delivered if d else 0,
+                             "bad_copy": bc.copies_delivered if bc else 0},
+            f"{key}shuffle": ({"window_s": sh.window_s, "moved": sh.moved,
+                              "max_shift_ms": sh.max_shift_ms} if sh else None)}
+
+
 def summarize_verify(report: dict[str, Any]) -> dict[str, Any]:
     """The verify keys that go into the SUMMARY line (bronze top level + silver)."""
     out = {k: report.get(k) for k in (
-        "result", "expected_unique_ids", "found_unique_ids", "missing_ids", "duplicate_rows")}
+        "result", "expected_unique_ids", "found_unique_ids", "missing_ids", "duplicate_rows",
+        "run_rows", "messages_delivered", "expected_copy_rows")}           # v5 (slice 5a)
     sv = report.get("silver") or {}
     out["silver"] = {k: sv.get(k) for k in (
         "result", "found_unique_ids", "silver_found_ids", "late_found_ids", "in_both_ids",
@@ -435,7 +453,9 @@ def rule_verdicts(report: dict[str, Any]) -> dict[str, Any]:
     r0 = None
     if "duplicate_kafka_offsets" in report:
         r0 = ("FAIL" if report.get("duplicate_kafka_offsets")
-              or report.get("null_kafka_offset_rows") else "PASS")
+              or report.get("null_kafka_offset_rows")
+              or ("run_rows" in report and report["run_rows"] != report.get("messages_delivered"))
+              else "PASS")
     out: dict[str, Any] = {"result": report.get("result"), "R0": r0,
                            "silver": sv.get("result")}
     out.update((sv.get("oracle") or {}).get("verdicts") or {})
@@ -505,10 +525,13 @@ def send_and_wait(run: Run, args: argparse.Namespace, timeout: float, verbose: b
     assert manifest.kafka_offsets is not None and manifest.topic is not None
     run.summary.update({f"{key}run_id": manifest.run_id, f"{key}manifest": str(manifest.path),
                         f"{key}events": manifest.events_delivered,
+                        **copies_summary(manifest, key),
                         f"{key}partitions": {str(p): [r.min, r.max] for p, r in
                                              sorted(manifest.kafka_offsets.items())}})
     say(f"      {manifest.events_delivered} events, offsets "
         + ", ".join(f"p{p} {r.min}..{r.max}" for p, r in sorted(manifest.kafka_offsets.items())))
+    if manifest.copy_messages:
+        say(f"      + {manifest.copy_messages} copies: {manifest.messages_delivered} messages")
 
     say("[5/7] contiguity + freshness checks, then waiting for bronze "
         f"(timeout {timeout:.0f}s)")

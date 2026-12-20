@@ -24,7 +24,7 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 
 .PHONY: help env up down ps logs topics describe-topic venv sim-dry sim-local sim-tiny sim \
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
-	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop faults-config-check replay replay-unlock smoke-replay \
+	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes smoke-mixed e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop faults-config-check replay replay-unlock smoke-replay \
 	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
 	delta-compat jars-lock
 
@@ -260,6 +260,9 @@ smoke: dirs up e2e-images ## Quick end-to-end check (tiny run), one JSON SUMMARY
 
 smoke-dupes: dirs up e2e-images ## Same seed sent twice: bronze 2 rows/id, silver 1 (first send)
 	$(PY) -m e2e.smoke_dupes $(E2E_ARGS)
+
+smoke-mixed: dirs up e2e-images ## Smoke with 30 % duplicates and a 5 s shuffle: bronze rows == messages, unique in == rows out (D4.4)
+	$(PY) -m e2e.orchestrator --mode mixed $(E2E_ARGS)
 
 smoke-restart: dirs up e2e-images ## Graceful stop/restart: no re-read, no skip (~3-7 min)
 	$(PY) -m e2e.smoke_restart $(E2E_ARGS)

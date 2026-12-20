@@ -1,5 +1,6 @@
 {
  "manifest": {
+  "bad_copies": null,
   "bad_data": {
    "bad_counts": {
     "bad_patch": 5,
@@ -1236,10 +1237,13 @@
   },
   "config": {
    "assumed_watermark_s": 60.0,
+   "bad_copy_fraction": 0.0,
+   "bad_copy_order": "bad_first",
    "bad_fraction": 0.2,
    "bad_kinds": [],
    "bootstrap_servers": "localhost:9092",
    "client_id": "valkyrie-simulator",
+   "dup_fraction": 0.0,
    "flush_timeout_s": 30.0,
    "items_per_player_max": 4,
    "items_per_player_min": 1,
@@ -1266,6 +1270,7 @@
     "BR"
    ],
    "seed": 157,
+   "shuffle_window_s": 0.0,
    "start_time": null,
    "time_scale": 1.0,
    "topic": "game-events"
@@ -1275,6 +1280,7 @@
    "algorithm": "sha256(sorted event_ids joined by newline)",
    "value": "2eca4cc918fab1e4b781d618bba3f954c0b71eff069376afd47d94dce1d7ce64"
   },
+  "duplicates": null,
   "failed_event_ids": [],
   "interrupted": false,
   "kafka_offsets": {
@@ -1290,7 +1296,7 @@
   },
   "late_events": [],
   "late_events_omitted_reason": null,
-  "manifest_version": 4,
+  "manifest_version": 5,
   "matches": {
    "0799fb3e-0434-4f08-a91d-9a1c398c8574": {
     "event_ids": [
@@ -1643,13 +1649,15 @@
   },
   "run_id": "fixture-bad-run",
   "seed": 157,
+  "shuffle": null,
   "start_time": "2026-11-28T11:57:12.423000+00:00",
   "topic": "game-events",
   "totals": {
    "events_delivered": 239,
    "events_failed": 0,
    "events_generated": 239,
-   "matches": 8
+   "matches": 8,
+   "messages_delivered": 239
   }
  },
  "messages": [

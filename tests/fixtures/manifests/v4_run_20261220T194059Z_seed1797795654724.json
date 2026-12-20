@@ -1,0 +1,140 @@
+{
+  "manifest_version": 4,
+  "run_id": "20261220T194059Z_seed1797795654724",
+  "created_at": "2026-12-20T19:40:59.701+00:00",
+  "interrupted": false,
+  "seed": 1797795654724,
+  "start_time": "2026-12-20T19:40:21.075000+00:00",
+  "topic": "game-events",
+  "config": {
+    "seed": 1797795654724,
+    "num_matches": 2,
+    "players_per_team": 1,
+    "player_pool_size": 5000,
+    "kills_per_match_min": 1,
+    "kills_per_match_max": 2,
+    "items_per_player_min": 0,
+    "items_per_player_max": 1,
+    "match_duration_s_min": 20,
+    "match_duration_s_max": 30,
+    "match_interval_s": 5,
+    "patch_version": "14.3",
+    "regions": [
+      "EUW",
+      "NA",
+      "KR",
+      "BR"
+    ],
+    "start_time": null,
+    "bootstrap_servers": "kafka:29092",
+    "topic": "game-events",
+    "client_id": "valkyrie-simulator",
+    "flush_timeout_s": 30.0,
+    "rate_per_s": 0.0,
+    "pace": "backfill",
+    "time_scale": 1.0,
+    "late_fraction": 0.0,
+    "late_too_late_share": 0.2,
+    "assumed_watermark_s": 60.0,
+    "bad_fraction": 0.0,
+    "bad_kinds": [],
+    "manifest_dir": "manifests",
+    "manifest_include_event_ids": true,
+    "log_level": "INFO"
+  },
+  "totals": {
+    "matches": 2,
+    "events_generated": 14,
+    "events_delivered": 14,
+    "events_failed": 0
+  },
+  "delivered_checksum": {
+    "algorithm": "sha256(sorted event_ids joined by newline)",
+    "value": "6db59d8f5e0069592b319eade4c8dc51f94003d69b042f0a1b0742845202c789"
+  },
+  "kafka_offsets": {
+    "2": {
+      "min": 2765,
+      "max": 2771,
+      "count": 7
+    },
+    "5": {
+      "min": 2503,
+      "max": 2509,
+      "count": 7
+    }
+  },
+  "pacing": {
+    "mode": "backfill",
+    "time_scale": 1.0,
+    "assumed_watermark_s": 60.0,
+    "late_fraction": 0.0,
+    "late_too_late_share": 0.2,
+    "bands": {
+      "slight": {
+        "min_x_watermark": 0.1,
+        "max_x_watermark": 0.5,
+        "min_delay_ms": 6000,
+        "max_delay_ms": 30000,
+        "expected": "keep"
+      },
+      "very": {
+        "min_x_watermark": 2.0,
+        "max_x_watermark": 3.0,
+        "min_delay_ms": 120000,
+        "max_delay_ms": 180000,
+        "expected": "may_drop"
+      }
+    },
+    "measured": {
+      "sent": 14,
+      "future_events": 0,
+      "max_ahead_ms": -4,
+      "max_behind_ms": null
+    }
+  },
+  "late_counts": {
+    "slight": 0,
+    "very": 0
+  },
+  "late_events_omitted_reason": null,
+  "late_events": [],
+  "bad_data": null,
+  "matches": {
+    "25a265fc-c72b-491a-8188-1b8833fdc7cc": {
+      "events_generated": 7,
+      "events_delivered": 7,
+      "max_match_seq": 7,
+      "partitions": [
+        2
+      ],
+      "event_ids": [
+        "fd2d7a70-c88e-5bb0-af81-dbccc2ac877d",
+        "a44e3021-fc06-54df-8f73-7ad86fc7b19a",
+        "527c6a6c-fb03-58dc-ace6-dede21630c02",
+        "724b17c5-a148-5eef-ac44-6ded00377aac",
+        "2d4e0809-af06-59cb-a2c6-ac385487d364",
+        "ef12037f-6406-54d6-bebc-8b296b8b91a5",
+        "29f98432-695c-55ad-9c12-9062264cad7b"
+      ]
+    },
+    "27a4bd11-40ee-45c1-986b-c6d8e2a531bb": {
+      "events_generated": 7,
+      "events_delivered": 7,
+      "max_match_seq": 7,
+      "partitions": [
+        5
+      ],
+      "event_ids": [
+        "ef75d5ca-4689-508f-87de-a1d4d0b5b61b",
+        "f8105362-b299-5a90-a208-19b2d3db4ce8",
+        "9e6aae39-23d1-56e0-943d-50e8fd4c3d7e",
+        "8533b43c-de3e-5d2c-9713-24593cb50736",
+        "5e5b4976-6214-53f5-977d-852da4d2c8fc",
+        "6f5230ea-79e9-59da-affb-795c55f03bde",
+        "4ef93f6e-fe1d-5c9b-a412-018386105f6b"
+      ]
+    }
+  },
+  "failed_event_ids": []
+}

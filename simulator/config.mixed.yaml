@@ -1,0 +1,24 @@
+# make smoke-mixed (Phase 4 slice 5a, DECISIONS D4.4): the plain smoke's short timeline
+# (config.smoke.yaml: 2 matches of 20-30 s, about 10-14 events, span at most 48 s < W) plus
+#   * dup_fraction 0.3: about 3 in 10 events are sent twice, an exact byte copy, anywhere
+#     later in the send order (backfill). Bronze keeps both messages (2 offsets); silver
+#     keeps one row per id.
+#   * shuffle_window_s 5: each event is sent up to 5 s later than planned, so the send
+#     order is permuted inside 5 s windows (deterministic by seed). event_time never moves.
+# Backfill: the run's own span stays under W, so its band labels hold by condition (b)
+# whatever the order (tests/unit/test_mix_v5.py pins it). No bad copies here: a bad_first
+# copy needs slice 5b's two-phase send. Manifest v5 records messages_delivered, the copies'
+# ids and what the shuffle moved; verify checks the run's bronze rows == messages delivered
+# and unique ids in == rows out.
+seed: 42
+num_matches: 2
+players_per_team: 1
+kills_per_match_min: 1
+kills_per_match_max: 2
+items_per_player_min: 0
+items_per_player_max: 1
+match_duration_s_min: 20
+match_duration_s_max: 30
+match_interval_s: 5
+dup_fraction: 0.3
+shuffle_window_s: 5.0

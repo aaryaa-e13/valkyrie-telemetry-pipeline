@@ -7,6 +7,7 @@ Examples:
     python -m simulator.main --config simulator/config.tiny.yaml --pace realtime --time-scale 10
     python -m simulator.main --config simulator/config.tiny.yaml --pace realtime \
         --time-scale 10 --late-fraction 0.3
+    python -m simulator.main --config simulator/config.mixed.yaml     # copies + shuffle
 
 Pace (see docs/DECISIONS.md D1.17):
     backfill (default)  send as fast as possible; the timeline is placed so its
@@ -33,7 +34,14 @@ from simulator.events import GameEvent
 from simulator.generator import generate_events
 from simulator.manifest import build_manifest, find_manifests_for_seed, write_manifest
 from simulator.producer import EventProducer
-from simulator.schedule import PlannedSend, backfill_start, build_schedule, retime
+from simulator.schedule import (
+    BAD_COPY_ORDERS,
+    COPY_BAD,
+    PlannedSend,
+    backfill_start,
+    build_schedule,
+    retime,
+)
 from simulator.sender import SendStats, send_backfill, send_realtime
 
 log = logging.getLogger("simulator")
@@ -64,6 +72,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="assumed Phase 2 watermark in seconds; delays are multiples of it")
     p.add_argument("--bad-fraction", dest="bad_fraction", type=float,
                    help="share of events that get one deliberate fault (0..1, default 0)")
+    p.add_argument("--dup-fraction", dest="dup_fraction", type=float,
+                   help="share of events sent twice, an exact copy (0..1, default 0)")
+    p.add_argument("--shuffle-window-s", dest="shuffle_window_s", type=float,
+                   help="send each event up to this many seconds later (default 0)")
+    p.add_argument("--bad-copy-fraction", dest="bad_copy_fraction", type=float,
+                   help="share of events with an extra keyed-bad copy (0..1, default 0)")
+    p.add_argument("--bad-copy-order", dest="bad_copy_order",
+                   choices=list(BAD_COPY_ORDERS), help="bad_first (default) or valid_first")
     p.add_argument("--bootstrap-servers", dest="bootstrap_servers")
     p.add_argument("--topic")
     p.add_argument("--rate", dest="rate_per_s", type=float,
@@ -95,7 +111,8 @@ def prepare_run(
         dry_run: Nothing will be sent, so the two start_time checks are skipped.
 
     Returns:
-        (start_time, plan): the timeline start and the planned sends in order.
+        (start_time, plan): the timeline start and the planned sends in order (with
+        the extra copies of slice 5a, when configured).
 
     Raises:
         ValueError: A start_time that cannot work with the chosen pace.
@@ -125,7 +142,7 @@ def prepare_run(
                 f"start_time {explicit.isoformat()} puts the last event at {last.isoformat()}, "
                 f"which is in the future (now is {now.isoformat()}). Use an earlier "
                 "start_time, or omit it so the timeline ends now")
-    return start, build_schedule(events, cfg.seed, cfg.lateness())
+    return start, build_schedule(events, cfg.seed, cfg.lateness(), cfg.mix(events))
 
 
 def _timing_fields(
@@ -138,7 +155,7 @@ def _timing_fields(
     if plan:
         first = min(p.event.event_time for p in plan)
         last = max(p.event.event_time for p in plan)
-        bands = Counter(p.band for p in plan if p.band is not None)
+        bands = Counter(p.band for p in plan if p.band is not None and p.copy is None)
         fields.update({
             "wall_clock": now.isoformat(timespec="milliseconds"),
             "first_event_time": first.isoformat(timespec="milliseconds"),
@@ -158,6 +175,12 @@ def bad_events(cfg: SimulatorConfig, events: list[GameEvent]) -> dict[str, corru
     touched: realtime waits use the real event_time, so a future-time event is not held
     back."""
     return corrupt.corrupt_run(events, cfg.seed, cfg.bad_fraction, cfg.enabled_bad_kinds())
+
+
+def bad_copies(cfg: SimulatorConfig, events: list[GameEvent],
+               bad: dict[str, corrupt.BadEvent]) -> dict[str, corrupt.BadEvent]:
+    """The run's bad copies (slice 5a; {} when off): same ids as cfg.mix() chose."""
+    return corrupt.bad_copy_run(events, cfg.seed, cfg.bad_copy_fraction, exclude=bad)
 
 
 def _utc_now() -> datetime:
@@ -180,9 +203,11 @@ def run(
         except ValueError as exc:
             log.error("invalid configuration", extra={"fields": {"error": str(exc)}})
             return 2
-        bad = bad_events(cfg, [p.event for p in plan])
-        for planned in plan:  # printed in planned send order (bad events as sent)
-            b = bad.get(planned.event.event_id)
+        events = [p.event for p in plan if p.copy is None]
+        bad = bad_events(cfg, events)
+        copies = bad_copies(cfg, events, bad)
+        for planned in plan:  # printed in planned send order (bad events and copies as sent)
+            b = (copies if planned.copy == COPY_BAD else bad).get(planned.event.event_id)
             value = planned.event.to_json_bytes() if b is None else b.value
             sys.stdout.write(value.decode("utf-8") + "\n")
         return 0
@@ -217,24 +242,36 @@ def run(
     except ValueError as exc:
         log.error("invalid configuration", extra={"fields": {"error": str(exc)}})
         return 2
-    events = [p.event for p in plan]
+    events = [p.event for p in plan if p.copy is None]
     timing = _timing_fields(cfg, start_time, plan, now)
     log.info("generated events", extra={"fields": {
-        "events": len(events), "matches": cfg.num_matches, "seed": cfg.seed, **timing}})
+        "events": len(events), "messages": len(plan), "matches": cfg.num_matches,
+        "seed": cfg.seed, **timing}})
 
     bad = bad_events(cfg, events)
     if bad:
         log.info("bad-data mode", extra={"fields": {
             "bad_events": len(bad), "bad_fraction": cfg.bad_fraction,
             "kinds": dict(Counter(b.kind for b in bad.values()))}})
+    copies = bad_copies(cfg, events, bad)
+    if copies or cfg.dup_fraction > 0:
+        log.info("copies", extra={"fields": {
+            "messages": len(plan), "dup_copies": sum(1 for p in plan if p.copy == "dup"),
+            "bad_copies": len(copies), "bad_copy_order": cfg.bad_copy_order,
+            "shuffle_window_s": cfg.shuffle_window_s}})
     producer.tracker.offsets_for = frozenset(bad)
 
-    def send(event: GameEvent) -> None:
-        b = bad.get(event.event_id)
-        if b is None:
-            producer.send(event)
+    def send(planned: PlannedSend) -> None:
+        event = planned.event
+        if planned.copy == COPY_BAD:
+            producer.send(event, copies[event.event_id].value, copy=COPY_BAD)
+            return
+        b = bad.get(event.event_id)            # a duplicate is never of a v4 bad event
+        args = (event,) if b is None else (event, b.value)
+        if planned.copy is None:
+            producer.send(*args)                 # the original send: as before slice 5a
         else:
-            producer.send(event, b.value)
+            producer.send(*args, copy=planned.copy)
 
     stats = SendStats()
     interrupted = False
@@ -267,6 +304,9 @@ def run(
         stats=stats,
         bad=bad if cfg.bad_fraction > 0 else None,
         bad_offsets=tracker.message_offsets,
+        copies_delivered=tracker.copies_delivered,
+        bad_copies=copies if cfg.bad_copy_fraction > 0 else None,
+        bad_copy_offsets=tracker.copy_offsets,
     )
     path = write_manifest(manifest, cfg.manifest_dir)
 
@@ -275,6 +315,9 @@ def run(
         "generated": len(events),
         "delivered": len(tracker.delivered_ids),
         "failed": len(tracker.failed_ids),
+        "messages_delivered": tracker.messages_delivered,
+        "copies_delivered": {k: len(v) for k, v in sorted(tracker.copies_delivered.items())},
+        "copies_failed": {k: len(v) for k, v in sorted(tracker.copies_failed.items()) if v},
         "undelivered_after_flush": remaining,
         "manifest": str(path),
         "partition_by_match": {m: sorted(p) for m, p in tracker.partitions_by_match.items()},
@@ -288,7 +331,7 @@ def run(
     if interrupted:
         log.warning("run interrupted", extra={"fields": summary})
         return 130
-    if tracker.failed_ids or remaining:
+    if tracker.failed_ids or any(tracker.copies_failed.values()) or remaining:
         log.error("run finished with delivery failures", extra={"fields": summary})
         return 1
     log.info("run complete", extra={"fields": summary})

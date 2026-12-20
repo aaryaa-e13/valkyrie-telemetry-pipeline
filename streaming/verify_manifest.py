@@ -19,6 +19,12 @@ and, for the whole table, rule R0 (DECISIONS D2.2):
                              message has all three, so this must be 0 too: such
                              a row cannot be tied to one message, and SQL
                              DISTINCT would silently treat NULLs as equal.
+    run_rows                 (manifest v5, Phase 4 slice 5a, D4.4) the run's bronze rows:
+                             rows inside the manifest's Kafka offset ranges that carry a
+                             run id, plus the bad messages found by offset. Must equal
+                             messages_delivered (copies included): one row per message.
+                             The copies' rows are then expected duplicates: only
+                             duplicates beyond them count for --fail-on-duplicates.
 
 The table is read through Delta at one pinned version (`table_version` in the
 report), so every number comes from the same snapshot. Only committed data is
@@ -41,6 +47,8 @@ Oracle rules R4-R6 (slice 5, D2.5; pure parts in streaming/oracle.py):
        started less than W after it) and isolation (no foreign bronze row could
        have moved a watermark past one of the run's events). Otherwise "not
        checkable". Their counts are reported whenever the W check holds.
+       C6 (D4.2, adopted 2026-12-20, switched on in Phase 4 slice 5a): when the
+       labels hold by (c), isolation no longer decides (ISOLATION_DECIDES_UNDER_C).
     R6a-d the job against its own control table, for every slice-4 batch:
        late rows at or behind their batch's wm, silver rows ahead of it, the wm
        formula and its order, recorded m_k >= the clamped times it inserted.
@@ -101,7 +109,14 @@ R10c, R10d, R11 and R14 run for every manifest version (a good-data run expects 
 row and no flag). A v4 manifest whose bad_events list was left out is refused (exit 2).
 The key check follows the job's (C3): a blank event_id is no key.
 
-Accepts manifest v1-v4 (see common/manifest_reader.py).
+Phase 4 slice 5a (manifest v5 copies, D4.4): R0 above counts the run's bronze rows. R10a
+and R10b leave out the DLQ keys of the manifest's bad copies (`id:<event_id>`), and R10c
+judges them: a bad_first copy must have its keyed DLQ row with the expected reason_code;
+a valid_first copy must have none (the job counts it as rejected_dup_of_accepted;
+reported). A run with bad copies is a bad-data run for R4/R5 (oracle.w_gate). R11 is not
+checkable for a run with copies (an id with more than one bronze copy), as before.
+
+Accepts manifest v1-v5 (see common/manifest_reader.py).
 
 Duplicate event ids are always *reported*. They only cause FAIL with
 --fail-on-duplicates: bronze deliberately keeps duplicates (same seed sent
@@ -169,6 +184,8 @@ OFFSET_KEY = ("kafka_topic", "kafka_partition", "kafka_offset")
 EPOCH_UTC = datetime(1970, 1, 1, tzinfo=UTC)
 LAYERS = ("bronze", "silver", "all", "gold")
 DEFAULT_GOLD = "/data/lake/gold"
+# C6 (plan section 6, D4.2): adopted by the owner 2026-12-20, switched on in slice 5a.
+ISOLATION_DECIDES_UNDER_C = False
 
 
 def evaluate(report: dict[str, Any], fail_on_duplicates: bool) -> tuple[str, list[str]]:
@@ -176,9 +193,15 @@ def evaluate(report: dict[str, Any], fail_on_duplicates: bool) -> tuple[str, lis
 
     Missing ids and duplicate Kafka offsets (R0) always fail. Duplicate event
     ids fail only if `fail_on_duplicates`.
+    Manifest v5 (slice 5a): R0 also fails when the run's bronze rows != the messages
+    delivered, and only duplicates beyond the manifest's copies count as duplicates.
     """
     notes: list[str] = []
     failed = False
+    if "run_rows" in report and report["run_rows"] != report["messages_delivered"]:
+        failed = True
+        notes.append(f"R0: the run's bronze rows {report['run_rows']} != messages delivered "
+                     f"{report['messages_delivered']} (copies included; manifest v5)")
     if report["missing_ids"] > 0:
         failed = True
         notes.append(f"{report['missing_ids']} event ids are missing (data loss)")
@@ -190,10 +213,15 @@ def evaluate(report: dict[str, Any], fail_on_duplicates: bool) -> tuple[str, lis
         failed = True
         notes.append(f"R0: {report['null_kafka_offset_rows']} rows have a NULL Kafka topic, "
                      "partition or offset: they cannot be tied to one message")
-    if report["duplicate_rows"] > 0:
+    copies = int(report.get("expected_copy_rows") or 0)
+    if report["duplicate_rows"] > 0 and copies and report["duplicate_rows"] <= copies:
+        notes.append(f"{report['duplicate_rows']} duplicate rows: the manifest's "
+                     f"{copies} copies (v5), not failing")
+    elif report["duplicate_rows"] > 0:
         if fail_on_duplicates:
             failed = True
-            notes.append(f"{report['duplicate_rows']} duplicate rows (--fail-on-duplicates)")
+            notes.append(f"{report['duplicate_rows']} duplicate rows (--fail-on-duplicates)"
+                         + (f", the manifest has {copies} copies" if copies else ""))
         else:
             notes.append(
                 f"{report['duplicate_rows']} duplicate rows reported, not failing "
@@ -216,7 +244,7 @@ def count_at(spark: SparkSession, table_path: str, version: int) -> int:
 
 def verify(spark: SparkSession, manifest_path: Path, table_path: str,
            versions: list[int] | None = None) -> dict[str, Any]:
-    """Compute the comparison report for one manifest (v1, v2 or v3)."""
+    """Compute the comparison report for one manifest (v1-v5)."""
     allow_recorded_cut_reads(spark)          # reads recorded cuts (D3.11 D1 A / D2 B)
     manifest = load_manifest(manifest_path)
     # v4: a bad message whose id is not readable is found by offset (slice 2).
@@ -287,6 +315,16 @@ def verify(spark: SparkSession, manifest_path: Path, table_path: str,
         "duplicate_kafka_offsets": total - int(table["null_offsets"]) - distinct_offsets,
         "null_kafka_offset_rows": int(table["null_offsets"]),
     }
+    if manifest.messages_delivered is not None and manifest.kafka_offsets and manifest.topic:
+        # v5: one bronze row per message of the run, copies included (R0, slice 5a)
+        in_send = reduce(lambda x, y: x | y, [
+            (F.col("kafka_partition") == p) & F.col("kafka_offset").between(r.min, r.max)
+            for p, r in manifest.kafka_offsets.items()])
+        by_id_in_send = (rows.where((F.col("kafka_topic") == manifest.topic) & in_send)
+                         .join(expected.select("event_id"), "event_id", "left_semi").count())
+        report.update(messages_delivered=manifest.messages_delivered,
+                      run_rows=by_id_in_send + found_by_offset,
+                      expected_copy_rows=manifest.copy_messages)
     if versions:
         report["version_counts"] = {str(v): count_at(spark, table_path, v) for v in versions}
     return report
@@ -499,11 +537,15 @@ def r10_counts(manifest: Manifest, expected: DataFrame, dlq: DataFrame) -> dict[
     into the run's own ranges (count == max - min + 1) and shared ones.
     v4 (slice 2): `expected` holds only the ids NOT expected in the DLQ, and the rows the
     manifest expects (their dlq_key) are left out of the offset count: R10c judges them.
+    v5 (Phase 4 slice 5a): the bad copies' keys (`id:<event_id>`, either order) are left
+    out the same way; R10c judges them too.
     """
+    keys: list[str] = []
     if manifest.bad_data is not None and manifest.topic:
-        keys = [b.dlq_key(manifest.topic) for b in manifest.bad_data.dlq_events()]
-        if keys:
-            dlq = dlq.where(~F.col("dlq_key").isin(keys))
+        keys += [k for b in manifest.bad_data.dlq_events() if (k := b.dlq_key(manifest.topic))]
+    keys += [c.dlq_key for c in manifest.bad_copy_entries]
+    if keys:
+        dlq = dlq.where(~F.col("dlq_key").isin(keys))
     by_id = dlq.join(expected, "event_id", "left_semi").select("dlq_key").distinct()
     out: dict[str, Any] = {
         "ids_listed": len(manifest.event_pairs),
@@ -733,14 +775,25 @@ def slice2_section(spark: SparkSession, manifest: Manifest, bronze: DataFrame,
             examples.append(f"{key} ({b.kind}): reason {r.reason_code} != {b.expected_code}")
         else:
             found_by_reason[b.expected_code] = found_by_reason.get(b.expected_code, 0) + 1
-    expected_keys = {b.dlq_key(topic) for b in expected_dlq}
+    # v5 bad copies (slice 5a): bad_first -> its keyed row; valid_first -> no row.
+    copies = odl.r10c_bad_copies(
+        [(c.dlq_key, c.expected_reason, c.expects_dlq_row) for c in manifest.bad_copy_entries],
+        {r.dlq_key: r.reason_code for r in act_dlq})
+    missing += copies["missing"]
+    wrong_reason += copies["wrong_reason"]
+    examples += copies["examples"]
+    expected_keys = {b.dlq_key(topic) for b in expected_dlq} | {
+        c.dlq_key for c in manifest.bad_copy_entries}
     extra_by_reason: dict[str, int] = {}
     for r in act_dlq:
         if r.dlq_key not in expected_keys:
             extra_by_reason[r.reason_code] = extra_by_reason.get(r.reason_code, 0) + 1
-    out["r10c"] = {"checkable": True, "expected": len(expected_dlq), "missing": missing,
-                   "wrong_reason": wrong_reason, "wrong_key_kind": wrong_kind,
+    out["r10c"] = {"checkable": True, "expected": len(expected_dlq) + copies["expect_row"],
+                   "missing": missing, "wrong_reason": wrong_reason, "wrong_key_kind": wrong_kind,
+                   "unexpected": copies["unexpected"],
                    "found_by_reason": found_by_reason, "extra_by_reason": extra_by_reason,
+                   "bad_copies": {k: copies[k] for k in ("listed", "expect_row", "expect_none",
+                                                         "found", "unexpected")},
                    "examples": examples[:odl.MAX_EXAMPLES]}
 
     # --- R10d: expected flags == the run's S ∪ L flags ---------------------------------
@@ -1272,7 +1325,7 @@ def oracle_section(spark: SparkSession, manifest: Manifest, expected: DataFrame,
         "r4_r5": orc.r4_r5(manifest, s_ids, l_ids) if w["checkable"] else None,
         "r6": {**_r6_tables(silver, late, control), "r6c": orc.r6c(ctl.values())},
     }
-    out["verdicts"] = orc.verdicts(out)
+    out["verdicts"] = orc.verdicts(out, isolation_decides_under_c=ISOLATION_DECIDES_UNDER_C)
 
     # --- timing evidence: reported, never judged (plan S3, S6) -----------------------
     def wm_of(r: Any) -> int | None:
@@ -1355,7 +1408,7 @@ def evaluate_silver(rep: dict[str, Any]) -> tuple[bool, list[str]]:
             failed = True
             notes.append(f"{rep[key]} {text}")
     if "oracle" in rep:
-        v = orc.verdicts(rep["oracle"])
+        v = orc.verdicts(rep["oracle"], isolation_decides_under_c=ISOLATION_DECIDES_UNDER_C)
         failed = failed or "FAIL" in v.values()
         notes += orc.failure_notes(rep["oracle"], v)
     if "dlq" in rep:
@@ -1580,10 +1633,11 @@ def main(argv: list[str] | None = None) -> int:
         log.error("unusable manifest", extra={"fields": {"error": str(exc)}})
         return 2
     if m.bad_list_missing:
-        assert m.bad_data is not None
+        why = [x for x in ((m.bad_data.bad_events_omitted_reason if m.bad_data else None),
+                           (m.bad_copies.copies_omitted_reason if m.bad_copies else None)) if x]
         log.error("unusable manifest", extra={"fields": {"error": (
-            f"{args.manifest}: bad events were sent but their list was left out "
-            f"({m.bad_data.bad_events_omitted_reason}); bronze R1, R2, R10 and R11 need it")}})
+            f"{args.manifest}: bad events or bad copies were sent but their list was left "
+            f"out ({', '.join(why)}); bronze R1, R2, R10 and R11 need it")}})
         return 2
     from streaming.spark_session import build_spark
 

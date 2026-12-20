@@ -13,7 +13,7 @@ import dataclasses
 import os
 import types
 import typing
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -23,7 +23,15 @@ import yaml
 
 from simulator import corrupt
 from simulator.catalog import CHAMPIONS
-from simulator.schedule import LatenessConfig
+from simulator.events import GameEvent
+from simulator.schedule import (
+    BAD_COPY_ORDERS,
+    DUP_REALTIME_MAX_W,
+    ORDER_BAD_FIRST,
+    SHUFFLE_REALTIME_MAX_W,
+    LatenessConfig,
+    MixConfig,
+)
 
 PACE_BACKFILL = "backfill"
 PACE_REALTIME = "realtime"
@@ -76,6 +84,12 @@ class SimulatorConfig:
     # Deliberate bad data (Phase 3 slice 2, simulator/corrupt.py); 0 = off
     bad_fraction: float = 0.0           # share of events that get one fault
     bad_kinds: tuple[str, ...] = ()     # enabled fault kinds; empty = every kind
+
+    # Duplicates, shuffle, bad copies (Phase 4 slice 5a, manifest v5, D4.4); 0 = off
+    dup_fraction: float = 0.0           # share of events sent twice (exact byte copy)
+    shuffle_window_s: float = 0.0       # each event sent up to this much later than planned
+    bad_copy_fraction: float = 0.0      # share of events with an extra keyed-bad copy
+    bad_copy_order: str = ORDER_BAD_FIRST   # "bad_first" or "valid_first"
 
     # Output
     manifest_dir: str = "manifests"
@@ -130,6 +144,18 @@ class SimulatorConfig:
             if "new_region" in kinds and corrupt.NEW_REGION in self.regions:
                 errors.append(f"bad kind new_region needs a region that is not in regions "
                               f"({corrupt.NEW_REGION!r} is)")
+        for name in ("dup_fraction", "bad_copy_fraction"):
+            if not 0.0 <= getattr(self, name) <= 1.0:
+                errors.append(f"{name} must be in [0, 1]")
+        if self.shuffle_window_s < 0:
+            errors.append("shuffle_window_s must be >= 0")
+        if self.bad_copy_order not in BAD_COPY_ORDERS:
+            errors.append(f"bad_copy_order must be one of {list(BAD_COPY_ORDERS)}")
+        limit = SHUFFLE_REALTIME_MAX_W * self.assumed_watermark_s
+        if self.pace == PACE_REALTIME and self.shuffle_window_s > limit:
+            errors.append(f"realtime shuffle_window_s must be <= {SHUFFLE_REALTIME_MAX_W:g} x "
+                          f"assumed_watermark_s = {limit:g} s (a wider window can break the "
+                          f"band labels; plan section 9)")
         if self.start_time is not None and self.start_time.tzinfo is None:
             errors.append("start_time must include a timezone, e.g. 2026-11-14T12:00:00Z")
         if errors:
@@ -148,6 +174,20 @@ class SimulatorConfig:
             too_late_share=self.late_too_late_share,
             assumed_watermark_s=self.assumed_watermark_s,
         )
+
+    def mix(self, events: Sequence[GameEvent]) -> MixConfig:
+        """The duplicates/shuffle/bad-copy plan for these events (slice 5a). The ids come
+        from ids and types only, so they do not depend on where the timeline is placed."""
+        bad = frozenset(corrupt.choose(events, self.seed, self.bad_fraction,
+                                       self.enabled_bad_kinds()))
+        copies = frozenset(corrupt.choose_bad_copies(events, self.seed, self.bad_copy_fraction,
+                                                     exclude=bad))
+        return MixConfig(
+            dup_fraction=self.dup_fraction,
+            dup_window_ms=(round(DUP_REALTIME_MAX_W * self.assumed_watermark_s * 1000)
+                           if self.pace == PACE_REALTIME else None),
+            shuffle_window_ms=round(self.shuffle_window_s * 1000),
+            bad_copy_ids=copies, bad_copy_order=self.bad_copy_order, no_copy_ids=bad)
 
     def public_dict(self) -> dict[str, Any]:
         """Settings as a JSON-friendly dict (for the run manifest)."""

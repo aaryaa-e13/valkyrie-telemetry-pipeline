@@ -30,8 +30,9 @@ Notation (C = the manifest's delivered ids; S, L = silver and late ids from C):
 Gate order for R4/R5: W check, labels, isolation. C6 (plan section 6): under (c)
 no row, of this run or another, can move wm(N) past a keep row (proof in D4.2), so
 isolation would add nothing there. `verdicts(..., isolation_decides_under_c=False)`
-is that rule; verify keeps the default (isolation decides everywhere) until the
-owner's OK.
+is that rule. The owner adopted it (2026-12-20); verify uses it since Phase 4 slice 5a
+(verify_manifest.ISOLATION_DECIDES_UNDER_C). The default here (True: isolation decides
+everywhere) is the rule before C6, kept for the tests that compare both.
     R6a         late row: event_time <= watermark_used, and watermark_used ==
                 its batch's control watermark_used                   (always)
     R6b         silver row of a slice-4 batch: event_time > wm of that batch
@@ -99,6 +100,10 @@ def w_gate(manifest: Manifest, run_batches: Iterable[tuple[str, int]],
         # v4 bad-data run: the bands assume every id ends in S or L, but dead-lettered
         # ids end in neither (slice 2 judges those runs with R10c/R10d/R11 instead).
         return {**out, **not_checkable("bad-data run (manifest v4 bad_data): R4/R5 are "
+                                       "judged on good-data runs only")}
+    if manifest.bad_copies is not None:
+        # v5 run with bad copies (Phase 4 slice 5a, plan section 9): a bad-data run too.
+        return {**out, **not_checkable("bad-data run (manifest v5 bad_copies): R4/R5 are "
                                        "judged on good-data runs only")}
     out["manifest_w_s"] = manifest.pacing.assumed_watermark_s
     if manifest.late_events is None:
@@ -290,7 +295,8 @@ def verdicts(oracle: Mapping[str, Any], *,
 
     R4/R5 gates in order: W check, labels, isolation. `isolation_decides_under_c=False`
     is C6 (plan section 6, D4.2): when (c) holds, isolation no longer decides; it still
-    does for (a) and (b). Verify uses the default until the owner's OK."""
+    does for (a) and (b). Verify passes False since Phase 4 slice 5a (owner's OK
+    2026-12-20); the default True is the rule before C6."""
     out: dict[str, str] = {}
     w, lab, iso = oracle["w_check"], oracle["labels"], oracle["isolation"]
     if not w["checkable"]:

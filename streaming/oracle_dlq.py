@@ -187,6 +187,9 @@ def r10_verdicts(r10: Mapping[str, Any]) -> tuple[dict[str, str], list[str]]:
 #   R10c  every rejection the manifest expects (v4 bad_data) is in the DLQ under the
 #         expected dlq_key (id:<id> or off:<topic>/<p>/<offset>) with the expected
 #         reason_code. A missing row, a wrong reason or a wrong key kind -> FAIL.
+#         v5 bad copies (Phase 4 slice 5a, D4.4): a bad_first copy expects its row
+#         id:<event_id> with its reason_code; a valid_first copy expects NO row (the job
+#         counts it as rejected_dup_of_accepted). A row there -> FAIL (`unexpected`).
 #   R10d  the flags the manifest expects == the quality_flags on the run's S ∪ L rows:
 #         a flagged event carries exactly its flag, every other run row carries none.
 #   R11   verify's own gates (streaming/oracle_gates.py) on the run's bronze rows give
@@ -198,15 +201,50 @@ def r10_verdicts(r10: Mapping[str, Any]) -> tuple[dict[str, str], list[str]]:
 # "Not checkable" is never a PASS.
 
 
+def r10c_bad_copies(copies: Iterable[tuple[str, str, bool]],
+                    actual: Mapping[str, str]) -> dict[str, Any]:
+    """R10c's part for v5 bad copies (pure).
+
+    copies: (dlq_key, expected reason_code, expects a row) per listed copy.
+    actual: dlq_key -> reason_code of the DLQ rows at the run's offsets.
+    """
+    out: dict[str, Any] = {"listed": 0, "expect_row": 0, "expect_none": 0, "found": 0,
+                           "missing": 0, "wrong_reason": 0, "unexpected": 0, "examples": []}
+    for key, reason, want_row in copies:
+        out["listed"] += 1
+        got = actual.get(key)
+        if not want_row:
+            out["expect_none"] += 1
+            if got is not None:
+                out["unexpected"] += 1
+                out["examples"].append(f"{key} (valid_first copy): a DLQ row ({got}), "
+                                       "expected none")
+            continue
+        out["expect_row"] += 1
+        if got is None:
+            out["missing"] += 1
+            out["examples"].append(f"{key} (bad_first copy, {reason}) not in DLQ")
+        elif got != reason:
+            out["wrong_reason"] += 1
+            out["examples"].append(f"{key} (bad_first copy): reason {got} != {reason}")
+        else:
+            out["found"] += 1
+    out["examples"] = out["examples"][:MAX_EXAMPLES]
+    return out
+
+
 def r10c_verdict(r: Mapping[str, Any]) -> tuple[str, list[str]]:
-    """R10c from verify's counts: expected, missing, wrong_reason, wrong_key_kind."""
+    """R10c from verify's counts: expected, missing, wrong_reason, wrong_key_kind, and
+    (v5) unexpected: DLQ rows of valid_first bad copies, which must have none."""
     if not r.get("checkable", True):
         return f"not checkable: {r.get('reason')}", [f"R10c not checkable: {r.get('reason')}"]
-    bad = {k: int(r[k]) for k in ("missing", "wrong_reason", "wrong_key_kind")}
+    bad = {k: int(r.get(k) or 0)
+           for k in ("missing", "wrong_reason", "wrong_key_kind", "unexpected")}
     if any(bad.values()):
         return "FAIL", [f"R10c: of {r['expected']} expected rejections, {bad['missing']} are "
                         f"not in the DLQ ({bad['wrong_key_kind']} of them under the other key "
-                        f"kind) and {bad['wrong_reason']} have another reason_code: "
+                        f"kind) and {bad['wrong_reason']} have another reason_code; "
+                        f"{bad['unexpected']} valid_first bad copies have a DLQ row: "
                         f"{r.get('examples')}"]
     return "PASS", []
 

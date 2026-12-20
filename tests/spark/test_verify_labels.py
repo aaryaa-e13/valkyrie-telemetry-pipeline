@@ -5,8 +5,10 @@ R4/R5 trust the manifest's band labels, which hold only if no row could push the
 watermark past a keep event. The gate judges R4/R5 only under (a) one silver batch,
 (b) the run's own span under W, or (c) kept up: every keep row's batch started less than
 W after its event time (and not before its Kafka time). Order: W check, labels, isolation.
-Each R4/R5 case is judged twice: as verify does it (isolation decides everywhere) and
-with `isolation_decides_under_c=False`, the C6 rule (not adopted without the owner's OK).
+Each R4/R5 case is judged twice: by the rule before C6 (isolation decides everywhere) and
+by the C6 rule (`isolation_decides_under_c=False`). Verify uses C6 since Phase 4 slice 5a
+(the owner's decision of 2026-12-20, D4.2), so both() also checks that the verdicts verify
+stored are the C6 ones.
 
 Lakes (pytest's tmp_path only; W = 60 s; T0 = 2026-11-19 12:00 UTC):
 
@@ -145,10 +147,12 @@ def kept_up(kept_up_base: Path, tmp_path: Path) -> Iterator[SilverJobConfig]:
 
 
 def both(rep: dict[str, Any]) -> tuple[str, str]:
-    """(R5 as verify judges it, R5 under the C6 rule); R4 must agree with R5 in each."""
+    """(R5 under the rule before C6, R5 under C6); R4 must agree with R5 in each. Verify
+    judges with C6 since slice 5a: its stored verdicts are the C6 ones."""
     v = orc.verdicts(rep["oracle"])
     c6 = orc.verdicts(rep["oracle"], isolation_decides_under_c=False)
     assert v["R4"] == v["R5"] and c6["R4"] == c6["R5"], (v, c6)
+    assert rep["oracle"]["verdicts"] == c6, (rep["oracle"]["verdicts"], c6)
     return v["R5"], c6["R5"]
 
 

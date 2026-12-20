@@ -50,6 +50,17 @@ V3: dict[str, Any] = {
     "late_events": [{"event_id": "e3", "match_id": "m-a", "delay_ms": 70000, "band": "very",
                      "expected": "may_drop", "stream_lag_ms": 5000}],
 }
+# v5 (Phase 4 slice 5a): e1 was sent twice (a duplicate), so 4 messages at offsets 0..3.
+V5: dict[str, Any] = {
+    **copy.deepcopy(V3), "manifest_version": 5, "bad_data": None,
+    "kafka_offsets": {"3": {"min": 0, "max": 3, "count": 4}},
+    "totals": {**V3["totals"], "messages_delivered": 4},
+    "duplicates": {"dup_fraction": 0.3, "copy_window": "anywhere later in the send order",
+                   "copies_planned": 1, "copies_delivered": 1, "ids": ["e1"],
+                   "ids_omitted_reason": None},
+    "shuffle": {"window_s": 5.0, "moved": 1, "max_shift_ms": 1200},
+    "bad_copies": None,
+}
 
 
 LAKE_SCHEMA = ("event_id string, parse_ok boolean, kafka_topic string, "
@@ -161,7 +172,8 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "manifests"
     "v2_pre_e2_run_20261115T095317Z_seed1794736395320.json",
     "v2_e2_run_20261115T101248Z_seed703.json",
     "v3_run_20261115T105409Z_seed723.json",
-], ids=["v1", "v2_pre_e2", "v2_e2", "v3"])
+    "v4_run_20261220T194059Z_seed1797795654724.json",
+], ids=["v1", "v2_pre_e2", "v2_e2", "v3", "v4"])
 def test_real_manifest_fixtures_of_every_version_verify(spark, tmp_path: Path, name: str) -> None:
     """Real manifests (committed copies) against a lake that holds exactly their ids."""
     raw = json.loads((FIXTURES / name).read_text())
@@ -181,3 +193,54 @@ def test_main_refuses_a_v4_manifest_without_its_bad_event_list(tmp_path: Path) -
     path = tmp_path / "run.json"
     path.write_text(json.dumps(m), encoding="utf-8")
     assert main(["--manifest", str(path)]) == 2
+
+
+# --- manifest v5 (Phase 4 slice 5a, D4.4): R0 counts the run's bronze rows -------------------
+
+@pytest.mark.spark_fast
+def test_v5_copies_are_expected_rows_not_duplicates(spark, tmp_path: Path) -> None:
+    """Offsets 0..3 hold e1, e2, e3 and e1's copy: the run's rows == messages delivered, and
+    the one duplicate row is the manifest's copy. Noise rows sit after offset 3."""
+    report = verify(spark, _manifest(tmp_path, V5),
+                    _lake(spark, tmp_path, ["e1", "e2", "e3", "e1"]))
+    assert (report["run_rows"], report["messages_delivered"], report["expected_copy_rows"]) == (
+        4, 4, 1)
+    assert (report["missing_ids"], report["duplicate_rows"]) == (0, 1)
+    result, notes = evaluate(report, fail_on_duplicates=True)
+    assert result == "PASS", notes
+    assert any("the manifest's 1 copies (v5), not failing" in n for n in notes)
+
+
+def test_v5_a_missing_copy_fails_r0_and_foreign_rows_in_range_do_not_count(
+        spark, tmp_path: Path) -> None:
+    """The copy never reached bronze; offset 3 holds a foreign row (noise), which is not
+    one of the run's rows. Every id is still found, but R0 fails: 3 rows for 4 messages."""
+    report = verify(spark, _manifest(tmp_path, V5), _lake(spark, tmp_path, ["e1", "e2", "e3"]))
+    assert (report["missing_ids"], report["run_rows"], report["messages_delivered"]) == (0, 3, 4)
+    result, notes = evaluate(report, fail_on_duplicates=False)
+    assert result == "FAIL"
+    assert any(n.startswith("R0: the run's bronze rows 3 != messages delivered 4") for n in notes)
+
+
+def test_v5_duplicates_beyond_the_copies_still_count(spark, tmp_path: Path) -> None:
+    """A second e2 row outside the run's offsets (offset 4): the run's rows match, but 2
+    duplicate rows for 1 copy fail with --fail-on-duplicates, as before slice 5a."""
+    report = verify(spark, _manifest(tmp_path, V5),
+                    _lake(spark, tmp_path, ["e1", "e2", "e3", "e1", "e2"]))
+    assert (report["run_rows"], report["duplicate_rows"], report["expected_copy_rows"]) == (
+        4, 2, 1)
+    result, notes = evaluate(report, fail_on_duplicates=True)
+    assert result == "FAIL"
+    assert any("2 duplicate rows (--fail-on-duplicates), the manifest has 1 copies" in n
+               for n in notes)
+    assert evaluate(report, fail_on_duplicates=False)[0] == "PASS"
+
+
+def test_main_refuses_a_v5_manifest_without_its_bad_copy_list(tmp_path: Path) -> None:
+    m = copy.deepcopy(V5)
+    m["totals"]["messages_delivered"] = 5
+    m["kafka_offsets"] = {"3": {"min": 0, "max": 4, "count": 5}}
+    m["bad_copies"] = {"bad_copy_fraction": 0.2, "order": "bad_first", "copies_planned": 1,
+                       "copies_delivered": 1, "by_reason": {}, "copies": None,
+                       "copies_omitted_reason": "too_many_copies"}
+    assert main(["--manifest", str(_manifest(tmp_path, m))]) == 2

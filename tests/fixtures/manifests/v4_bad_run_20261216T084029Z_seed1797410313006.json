@@ -1,0 +1,333 @@
+{
+  "manifest_version": 4,
+  "run_id": "20261216T084029Z_seed1797410313006",
+  "created_at": "2026-12-16T08:40:29.141+00:00",
+  "interrupted": false,
+  "seed": 1797410313006,
+  "start_time": "2026-12-16T08:38:46.039000+00:00",
+  "topic": "game-events",
+  "config": {
+    "seed": 1797410313006,
+    "num_matches": 2,
+    "players_per_team": 1,
+    "player_pool_size": 5000,
+    "kills_per_match_min": 1,
+    "kills_per_match_max": 2,
+    "items_per_player_min": 0,
+    "items_per_player_max": 1,
+    "match_duration_s_min": 60,
+    "match_duration_s_max": 120,
+    "match_interval_s": 5,
+    "patch_version": "14.3",
+    "regions": [
+      "EUW",
+      "NA",
+      "KR",
+      "BR"
+    ],
+    "start_time": null,
+    "bootstrap_servers": "kafka:29092",
+    "topic": "game-events",
+    "client_id": "valkyrie-simulator",
+    "flush_timeout_s": 30.0,
+    "rate_per_s": 0.0,
+    "pace": "backfill",
+    "time_scale": 1.0,
+    "late_fraction": 0.0,
+    "late_too_late_share": 0.2,
+    "assumed_watermark_s": 60.0,
+    "bad_fraction": 1.0,
+    "bad_kinds": [
+      "malformed_json",
+      "unknown_type"
+    ],
+    "manifest_dir": "manifests",
+    "manifest_include_event_ids": true,
+    "log_level": "INFO"
+  },
+  "totals": {
+    "matches": 2,
+    "events_generated": 12,
+    "events_delivered": 12,
+    "events_failed": 0
+  },
+  "delivered_checksum": {
+    "algorithm": "sha256(sorted event_ids joined by newline)",
+    "value": "1f52d7bd4ef4e1d044ba8ce02927ebc4d382b4783edb9a74d6e88e4d442859ed"
+  },
+  "kafka_offsets": {
+    "0": {
+      "min": 2215,
+      "max": 2220,
+      "count": 6
+    },
+    "2": {
+      "min": 2281,
+      "max": 2286,
+      "count": 6
+    }
+  },
+  "pacing": {
+    "mode": "backfill",
+    "time_scale": 1.0,
+    "assumed_watermark_s": 60.0,
+    "late_fraction": 0.0,
+    "late_too_late_share": 0.2,
+    "bands": {
+      "slight": {
+        "min_x_watermark": 0.1,
+        "max_x_watermark": 0.5,
+        "min_delay_ms": 6000,
+        "max_delay_ms": 30000,
+        "expected": "keep"
+      },
+      "very": {
+        "min_x_watermark": 2.0,
+        "max_x_watermark": 3.0,
+        "min_delay_ms": 120000,
+        "max_delay_ms": 180000,
+        "expected": "may_drop"
+      }
+    },
+    "measured": {
+      "sent": 12,
+      "future_events": 0,
+      "max_ahead_ms": -5,
+      "max_behind_ms": null
+    }
+  },
+  "late_counts": {
+    "slight": 0,
+    "very": 0
+  },
+  "late_events_omitted_reason": null,
+  "late_events": [],
+  "bad_data": {
+    "bad_fraction": 1.0,
+    "enabled_kinds": [
+      "malformed_json",
+      "unknown_type"
+    ],
+    "rules_version_expected": 1,
+    "new_region_match": null,
+    "bad_counts": {
+      "malformed_json": 7,
+      "unknown_type": 5
+    },
+    "expected_rejections": {
+      "not_json": 7,
+      "unknown_event_type": 5
+    },
+    "expected_flags": {},
+    "expected_by_key_kind": {
+      "id": 5,
+      "offset": 7
+    },
+    "bad_events_omitted_reason": null,
+    "bad_events": [
+      {
+        "event_id": "97f6e832-d839-50ff-85b5-eb055857fe61",
+        "sent_event_id": "97f6e832-d839-50ff-85b5-eb055857fe61",
+        "match_id": "b8db9517-843a-4b7e-bea3-ce5ef46f6eab",
+        "event_type": "match_start",
+        "kind": "unknown_type",
+        "variant": null,
+        "field": null,
+        "expected_class": "dlq",
+        "expected_reason": "unknown_event_type",
+        "expected_key_kind": "id",
+        "kafka_partition": 2,
+        "kafka_offset": 2281
+      },
+      {
+        "event_id": "84aa0547-2f0b-5c4b-a9a8-55724fc0f0ab",
+        "sent_event_id": "84aa0547-2f0b-5c4b-a9a8-55724fc0f0ab",
+        "match_id": "b8db9517-843a-4b7e-bea3-ce5ef46f6eab",
+        "event_type": "champion_pick",
+        "kind": "unknown_type",
+        "variant": null,
+        "field": null,
+        "expected_class": "dlq",
+        "expected_reason": "unknown_event_type",
+        "expected_key_kind": "id",
+        "kafka_partition": 2,
+        "kafka_offset": 2282
+      },
+      {
+        "event_id": "3f6ebe74-a159-5725-8e55-79caa9353533",
+        "sent_event_id": null,
+        "match_id": "69d0c7b0-2437-4a0e-b8ab-6d2a91b5847a",
+        "event_type": "match_start",
+        "kind": "malformed_json",
+        "variant": null,
+        "field": null,
+        "expected_class": "dlq",
+        "expected_reason": "not_json",
+        "expected_key_kind": "offset",
+        "kafka_partition": 0,
+        "kafka_offset": 2215
+      },
+      {
+        "event_id": "e725ea65-be30-5ac5-a47c-38cef5f0634d",
+        "sent_event_id": "e725ea65-be30-5ac5-a47c-38cef5f0634d",
+        "match_id": "b8db9517-843a-4b7e-bea3-ce5ef46f6eab",
+        "event_type": "champion_pick",
+        "kind": "unknown_type",
+        "variant": null,
+        "field": null,
+        "expected_class": "dlq",
+        "expected_reason": "unknown_event_type",
+        "expected_key_kind": "id",
+        "kafka_partition": 2,
+        "kafka_offset": 2283
+      },
+      {
+        "event_id": "d3b42f91-6a7a-5e03-b8c6-ec036cd15a12",
+        "sent_event_id": null,
+        "match_id": "69d0c7b0-2437-4a0e-b8ab-6d2a91b5847a",
+        "event_type": "champion_pick",
+        "kind": "malformed_json",
+        "variant": null,
+        "field": null,
+        "expected_class": "dlq",
+        "expected_reason": "not_json",
+        "expected_key_kind": "offset",
+        "kafka_partition": 0,
+        "kafka_offset": 2216
+      },
+      {
+        "event_id": "3cfbcc62-9685-5658-8d0e-0723d69eed25",
+        "sent_event_id": null,
+        "match_id": "69d0c7b0-2437-4a0e-b8ab-6d2a91b5847a",
+        "event_type": "champion_pick",
+        "kind": "malformed_json",
+        "variant": null,
+        "field": null,
+        "expected_class": "dlq",
+        "expected_reason": "not_json",
+        "expected_key_kind": "offset",
+        "kafka_partition": 0,
+        "kafka_offset": 2217
+      },
+      {
+        "event_id": "75b1d013-a799-5cca-910d-85e6c355f08b",
+        "sent_event_id": "75b1d013-a799-5cca-910d-85e6c355f08b",
+        "match_id": "b8db9517-843a-4b7e-bea3-ce5ef46f6eab",
+        "event_type": "kill",
+        "kind": "unknown_type",
+        "variant": null,
+        "field": null,
+        "expected_class": "dlq",
+        "expected_reason": "unknown_event_type",
+        "expected_key_kind": "id",
+        "kafka_partition": 2,
+        "kafka_offset": 2284
+      },
+      {
+        "event_id": "0cc90a85-a546-58e6-ad31-c1246968e3f7",
+        "sent_event_id": null,
+        "match_id": "69d0c7b0-2437-4a0e-b8ab-6d2a91b5847a",
+        "event_type": "kill",
+        "kind": "malformed_json",
+        "variant": null,
+        "field": null,
+        "expected_class": "dlq",
+        "expected_reason": "not_json",
+        "expected_key_kind": "offset",
+        "kafka_partition": 0,
+        "kafka_offset": 2218
+      },
+      {
+        "event_id": "1a4d0486-191a-5e5c-9393-a183f063aa96",
+        "sent_event_id": null,
+        "match_id": "69d0c7b0-2437-4a0e-b8ab-6d2a91b5847a",
+        "event_type": "kill",
+        "kind": "malformed_json",
+        "variant": null,
+        "field": null,
+        "expected_class": "dlq",
+        "expected_reason": "not_json",
+        "expected_key_kind": "offset",
+        "kafka_partition": 0,
+        "kafka_offset": 2219
+      },
+      {
+        "event_id": "9eb158c1-cb97-5826-8489-ee520f557120",
+        "sent_event_id": null,
+        "match_id": "b8db9517-843a-4b7e-bea3-ce5ef46f6eab",
+        "event_type": "item_purchase",
+        "kind": "malformed_json",
+        "variant": null,
+        "field": null,
+        "expected_class": "dlq",
+        "expected_reason": "not_json",
+        "expected_key_kind": "offset",
+        "kafka_partition": 2,
+        "kafka_offset": 2285
+      },
+      {
+        "event_id": "3fd3d7d1-71ba-5897-be8e-02f022148311",
+        "sent_event_id": "3fd3d7d1-71ba-5897-be8e-02f022148311",
+        "match_id": "69d0c7b0-2437-4a0e-b8ab-6d2a91b5847a",
+        "event_type": "match_end",
+        "kind": "unknown_type",
+        "variant": null,
+        "field": null,
+        "expected_class": "dlq",
+        "expected_reason": "unknown_event_type",
+        "expected_key_kind": "id",
+        "kafka_partition": 0,
+        "kafka_offset": 2220
+      },
+      {
+        "event_id": "64dfda0f-813e-53cb-b641-d2447c458c1a",
+        "sent_event_id": null,
+        "match_id": "b8db9517-843a-4b7e-bea3-ce5ef46f6eab",
+        "event_type": "match_end",
+        "kind": "malformed_json",
+        "variant": null,
+        "field": null,
+        "expected_class": "dlq",
+        "expected_reason": "not_json",
+        "expected_key_kind": "offset",
+        "kafka_partition": 2,
+        "kafka_offset": 2286
+      }
+    ]
+  },
+  "matches": {
+    "69d0c7b0-2437-4a0e-b8ab-6d2a91b5847a": {
+      "events_generated": 6,
+      "events_delivered": 6,
+      "max_match_seq": 6,
+      "partitions": [
+        0
+      ],
+      "event_ids": [
+        "3f6ebe74-a159-5725-8e55-79caa9353533",
+        "d3b42f91-6a7a-5e03-b8c6-ec036cd15a12",
+        "3cfbcc62-9685-5658-8d0e-0723d69eed25",
+        "0cc90a85-a546-58e6-ad31-c1246968e3f7",
+        "1a4d0486-191a-5e5c-9393-a183f063aa96",
+        "3fd3d7d1-71ba-5897-be8e-02f022148311"
+      ]
+    },
+    "b8db9517-843a-4b7e-bea3-ce5ef46f6eab": {
+      "events_generated": 6,
+      "events_delivered": 6,
+      "max_match_seq": 6,
+      "partitions": [
+        2
+      ],
+      "event_ids": [
+        "97f6e832-d839-50ff-85b5-eb055857fe61",
+        "84aa0547-2f0b-5c4b-a9a8-55724fc0f0ab",
+        "e725ea65-be30-5ac5-a47c-38cef5f0634d",
+        "75b1d013-a799-5cca-910d-85e6c355f08b",
+        "9eb158c1-cb97-5826-8489-ee520f557120",
+        "64dfda0f-813e-53cb-b641-d2447c458c1a"
+      ]
+    }
+  },
+  "failed_event_ids": []
+}

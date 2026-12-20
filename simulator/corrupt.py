@@ -322,6 +322,62 @@ def corrupt_run(events: Sequence[GameEvent], seed: int, bad_fraction: float,
     return out
 
 
+# --- bad copies (Phase 4 slice 5a, manifest v5, D4.4) ------------------------------------
+#
+# A bad copy is an EXTRA message with the same event_id as a valid event and one keyed
+# hard-rule fault, so its DLQ row is keyed `id:<event_id>` (D3.1: the valid copy, sent
+# before or after it, must still be accepted). Only kinds that leave event_id and
+# event_time readable and need no other event:
+#     h = sha256(f"{seed}:badcopy:{event_id}"); u1 < fraction -> a bad copy;
+#     u2 picks the kind among BAD_COPY_KINDS that apply to the type, u3 the field.
+
+BAD_COPY_KINDS: tuple[str, ...] = ("bad_patch", "bad_team", "negative_gold", "schema_v99",
+                                   "unknown_type")
+
+
+def choose_bad_copies(events: Sequence[GameEvent], seed: int, fraction: float,
+                      exclude: Iterable[str] = ()) -> dict[str, Choice]:
+    """event_id -> the fault of its bad copy (pure: ids and types only). Events in
+    `exclude` (the run's v4 bad events) never get one."""
+    if not 0.0 <= fraction <= 1.0:
+        raise ValueError(f"bad_copy_fraction must be in [0, 1], got {fraction}")
+    skip = frozenset(exclude)
+    out: dict[str, Choice] = {}
+    if fraction == 0.0:
+        return out
+    for e in events:
+        if e.event_id in skip:
+            continue
+        u1, u2, u3 = _hash_ints(seed, "badcopy", e.event_id)
+        if u1 >= fraction:
+            continue
+        t = e.event_type.value
+        kinds = [k for k in BAD_COPY_KINDS if t in APPLIES_TO[k]]
+        kind = kinds[u2 % len(kinds)]                   # bad_patch applies to every type
+        options = field_options(kind, t)
+        out[e.event_id] = Choice(kind, field=options[u3 % len(options)] if options else None)
+    return out
+
+
+def bad_copy_run(events: Sequence[GameEvent], seed: int, fraction: float,
+                 exclude: Iterable[str] = ()) -> dict[str, BadEvent]:
+    """event_id -> the bad copy (its bytes from these events, after retime, and its
+    expected DLQ row). Every expected row is keyed by id."""
+    choices = choose_bad_copies(events, seed, fraction, exclude)
+    out: dict[str, BadEvent] = {}
+    for e in events:
+        c = choices.get(e.event_id)
+        if c is None:
+            continue
+        value, sent = corrupt_value(e, c, e.event_time)   # no kind here reads match_start
+        x = expected_for(c, e.event_type.value)
+        if (x.cls, x.key_kind) != (DLQ, KEY_ID) or sent != e.event_id:
+            raise RuntimeError(f"bad copy {e.event_id}: {c} is not a keyed rejection")
+        out[e.event_id] = BadEvent(e.event_id, e.match_id, e.event_type.value, c, sent, x,
+                                   value)
+    return out
+
+
 # --- coverage: does one run exercise every gate? (plan section 5) -----------------------
 
 

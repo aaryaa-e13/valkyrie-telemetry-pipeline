@@ -43,13 +43,14 @@ def _build(cfg: Any = CFG, include_ids: bool = True, drop_offset: str | None = N
 
 def test_v4_roundtrip_with_bad_events(tmp_path: Path) -> None:
     m, events, bad = _build()
-    assert m["manifest_version"] == 4
+    assert m["manifest_version"] == 5     # the writer is v5 (slice 5a); bad_data as in v4
     bd = m["bad_data"]
     assert bd["bad_fraction"] == 0.2 and bd["enabled_kinds"] == list(corrupt.KINDS)
     assert bd["rules_version_expected"] == 1 and bd["bad_events_omitted_reason"] is None
     assert len(bd["bad_events"]) == len(bad)
     r = load_manifest(mf.write_manifest(m, tmp_path))
-    assert r.version == 4 and r.bad_data is not None and r.bad_data.bad_events is not None
+    assert r.version == 5 and r.bad_data is not None and r.bad_data.bad_events is not None
+    assert r.bad_copies is None and r.messages_delivered == r.events_delivered
     rb = r.bad_data
     assert set(rb.bad_events) == set(bad) and set(rb.bad_events) <= r.event_ids
     assert r.event_ids == frozenset(e.event_id for e in events)       # logical ids
@@ -78,7 +79,7 @@ def test_bad_data_is_null_when_bad_mode_is_off(tmp_path: Path) -> None:
     m, _, _ = _build(dataclasses.replace(CFG, bad_fraction=0.0))
     assert m["bad_data"] is None
     r = load_manifest(mf.write_manifest(m, tmp_path))
-    assert r.version == 4 and r.bad_data is None and r.expected_dlq_ids == frozenset()
+    assert r.version == 5 and r.bad_data is None and r.expected_dlq_ids == frozenset()
 
 
 def test_only_delivered_bad_events_are_counted_and_listed() -> None:
@@ -144,7 +145,8 @@ def test_v4_needs_the_bad_data_key() -> None:
 def test_older_fixture_versions_still_read() -> None:
     for f in sorted(Path("tests/fixtures/manifests").glob("v*.json")):
         r = load_manifest(f)
-        assert r.version in (1, 2, 3) and r.bad_data is None and not r.bad_list_missing
+        assert r.version in (1, 2, 3, 4) and not r.bad_list_missing
+        assert (r.bad_data is None) == ("_bad_run_" not in f.name), f.name  # v4_bad: listed
 
 
 # --- delivery: per-message offsets for bad ids only, the corrupted value is sent ---------

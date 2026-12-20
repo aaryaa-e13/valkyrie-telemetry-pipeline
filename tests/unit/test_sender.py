@@ -51,14 +51,15 @@ def _plan(start: datetime, late_fraction: float = 0.0, num_matches: int = 3) -> 
 
 
 class Recorder:
-    """Stands in for EventProducer.send and notes the wall clock of each send."""
+    """Stands in for main's send function (slice 5a: it gets the PlannedSend, copies
+    included) and notes the event and the wall clock of each send."""
 
     def __init__(self, clock: FakeClock) -> None:
         self.clock = clock
         self.sent: list[tuple[GameEvent, datetime]] = []
 
-    def __call__(self, event: GameEvent) -> None:
-        self.sent.append((event, self.clock.wall_now()))
+    def __call__(self, planned: PlannedSend) -> None:
+        self.sent.append((planned.event, self.clock.wall_now()))
 
 
 # --- realtime ----------------------------------------------------------------
