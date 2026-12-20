@@ -2650,3 +2650,86 @@ Plan `docs/plans/phase4-plan.md` section 5 (slice 1); the owner's decisions D1 a
   - production would keep cleanup on with a retention sized to its audits, and keep audit
     facts in tables (plan 5.10).
 - **Landed (live steps S1.2-S1.5, 2026-12-20; slice 1 report part 2):** the job started on the rebuilt image with no refusal (`tables ready`, bronze and silver `resume`); `make smoke` PASS, 10 of 10 events, every rule it checks PASS, job peak 1.779 GiB; silver's checkpoint 300, written after the 2026-12-20 00:00 UTC deadline while 21 of silver's JSON commits were older than the 30-day cutoff, deleted nothing (silver's log JSON 0-300, no gap); `make gold` run 14 at cut silver 300; `make verify LAYER=gold` PASS with R13a-g all 0 (R13g passes again: gold's newest commits come after the ALTER); `make log-check` 10 of 10 complete and protected, 0 temp files.
+
+### D4.2 R4/R5 are judged only where the band labels hold: the labels gate (2026-12-20)
+Plan `docs/plans/phase4-plan.md` section 6 (slice 2), with change C6 of its section 0; the
+owner's decision D3 (D4.0). It fixes the known limit of D3.11: `make demo` could FAIL R4/R5 with nothing lost.
+- **Why.** R5 says every event the manifest labels "keep" (on time or slightly late) is in
+  silver; R4 says everything in late was labelled "may_drop". The labels are fixed when the
+  run is generated. They hold only if no row can push the watermark (W = 60 s) past a keep
+  event. D2.5's isolation gate covers other runs' rows; nothing covered the run's own rows.
+- **The gate** (`streaming/oracle.labels_gate`), next to the W check and isolation, both
+  unchanged. R4/R5 are judged only when one of these holds; otherwise "not checkable: labels
+  may not hold (...)", with the numbers of all three:
+  - **(a) one silver batch:** every row of the run in S ∪ L has the same (query id, batch
+    id). wm(N) is computed from batches before N only, so the run cannot move it.
+  - **(b) own span under W:** own_max < min_t + W, isolation's formula on the run's own
+    keyed bronze rows (min_t: earliest event_time; own_max: latest clamped time, the job's
+    clamp; rows without a Kafka time or past the 5-minute future tolerance never count).
+  - **(c) kept up:** for every keep row found in S ∪ L, `processed_at` of the batch that
+    inserted it minus its event_time < W, and its Kafka time <= that `processed_at` (a
+    clock check: a row cannot be in Kafka after the batch that read it started). A keep row
+    without a Kafka time or a batch start fails the check. Keep rows that are missing do
+    not count here; R2 and R5 judge them.
+  - Verdict order: W check, labels, isolation. The R4/R5 counts are computed whenever the W
+    check holds and REPORTED; they decide only when every gate holds.
+- **What R4/R5 still catch.** Under the gate a correct job never routes a keep row late, so
+  a judged R4/R5 FAIL means a lost keep row (with R2), or a watermark that ran ahead of
+  time. A Spark test shows the second one: a control m_k raised as if the clamp were
+  skipped, the rows routed by it; R6a-d stay quiet (the job is consistent with its own
+  control table), and only R4/R5 FAIL.
+- **C6: does (c) make isolation redundant? The proof** (each step checked in the code):
+  1. The watermark counts a row by its clamped time least(event_time, Kafka time); a row
+     without a Kafka time, or past the future tolerance, never counts
+     (`streaming/silver.py` `clamped_event_time`, `batch_counts`).
+  2. m_k, batch k's `batch_max_clamped_event_time`, is the max clamped time of batch k's
+     rows, so m_k <= the latest Kafka time of a row batch k read.
+  3. wm(N) = max{m_k : this query's control rows, k < N} - W, or -infinity in the snapshot
+     (`streaming/watermark.py` `watermark_us`, `silver.prior_max_us`).
+  4. Every row of batch k < N was produced (and stamped: the simulator's `produce()` sets no
+     timestamp, so Kafka's CreateTime is the producer's clock at send), read by bronze, then
+     read by silver's batch k, which ended before batch N started. `processed_at` of batch
+     N is `datetime.now(UTC)` at the start of `process_batch`. So every such Kafka time is
+     < processed_at(N), on one clock (assumption, plan section 15 limit 10).
+  5. From 1-4: wm(N) < processed_at(N) - W. Under (c), a keep row e of batch N has
+     event_time(e) > processed_at(N) - W > wm(N), so the job routes it to silver, whatever
+     any row of any run did. So isolation adds nothing for (c).
+- **Test (Spark, `tests/spark/test_verify_labels.py`)**, each case judged with isolation
+  deciding and without it under (c):
+  1. a foreign row in an earlier batch moves wm(N) past a keep row (the job routes it
+     late): the keep rows' waits are >= W, so (c) does not hold; "not checkable" both ways;
+  2. a foreign row inside the run's window that is in no batch: isolation says "not
+     checkable"; (c) holds, so without isolation R4/R5 are judged and PASS;
+  3. the isolation cases of `test_verify_oracle.py` on a lake where (c) holds: with
+     isolation as before; without it, every case PASS, never FAIL.
+- **Decision on C6: PENDING the owner's OK.** The proof and the tests hold (results
+  below), but the plan makes this a verdict rule that needs the owner's OK before it lands.
+  Until then verify keeps isolation deciding everywhere (the default of
+  `oracle.verdicts`); `isolation_decides_under_c=False` is the C6 rule, used only by the
+  tests.
+- **Tests.** Unit: `tests/unit/test_oracle_labels.py` (each condition alone, the exact
+  boundaries: own_max == min_t + W fails (b), a wait == W fails (c); the clock check; a
+  missing Kafka time or batch start; verdict order; the C6 switch). Spark:
+  `tests/spark/test_verify_labels.py` (lakes built by the real `process_batch`, its clock
+  scripted per batch): a kept-up lake judged under (c) and PASS; R2 with R5 under (c); the
+  watermark ahead of time (R4 + R5 FAIL, R6 quiet); C6 cases 1-3; the smoke-4 shape, long
+  (span 80 s: not checkable, R4 = R5 = 3 REPORTED) and short (span 50 s: (b), PASS).
+  `tests/spark/test_verify_oracle.py`: its lake is the "may not hold" shape (3 batches, own
+  span 140 s, processed weeks later), so its baseline and the R4/R5 tampers now expect
+  "not checkable: labels may not hold" with the counts; the R4/R5 FAIL cases moved to the
+  kept-up lake.
+- **Tradeoffs and limits:**
+  - fewer judged runs where the labels are uncertain: a backfill run longer than W over
+    several batches (`make demo`, the tiny config) is "not checkable", with its counts
+    reported, never FAIL. That is the point: a FAIL there was a test bug, not data loss;
+    R0-R3 and R7 still judge every row of it;
+  - (c) reads the job's own clock (`processed_at`): one clock for the producer, Kafka and
+    Spark is assumed (plan section 15, limit 10). The clock check catches a row whose
+    Kafka time is after its batch started; it cannot catch a clock that is behind by less;
+  - (b) and isolation use the same exact formula; equality is not enough (`<`, not `<=`);
+  - the counts are now computed even when isolation or the labels fail (when the W check
+    holds), so a report can show R4/R5 counts above 0 next to "not checkable".
+- **Gate** (commit 16 `d3c97a3`, 2026-12-20): `make lint` exit 0; `make test-unit` exit 0,
+  1065 passed; the 14 Spark files that import `streaming.oracle` or
+  `streaming.verify_manifest` (D3.5, one container each) all PASS, 191 tests, among them
+  `test_verify_labels` 14 passed and `test_verify_oracle` 25 passed; 0 OOM kills, 0 swap.

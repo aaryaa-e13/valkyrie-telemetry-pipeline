@@ -343,8 +343,11 @@ effectively-once via idempotent sinks, not exactly-once.
   run's own older events, which are routed late (as R6a requires) although labelled on
   time. On an isolated demo run (for example on a fresh lake) verify then fails R4/R5;
   the other rules are not affected. `make smoke` stays below W by construction (at most
-  48 s). The exact check, which judges R4/R5 only where the labels hold, is Phase 4's first
-  item (D3.11).
+  48 s) (D3.11). **Fixed in Phase 4 (D4.2):** R4/R5 are now judged only where the labels
+  hold: all the run's rows came in one silver batch, or its own span is under W, or the job
+  kept up (each keep event's batch started less than W after it). A demo run that spans
+  more than W over several batches is reported "not checkable: labels may not hold", with
+  its R4/R5 counts, instead of FAIL.
 - **A valid copy behind a bad copy is detected, not repaired** (D3.1). If the first copy of
   an id fails a hard gate and a later copy is valid, the valid copy is not inserted, and
   R14 fails the run. Phase 3's simulator cannot produce the case. The repair (the valid
