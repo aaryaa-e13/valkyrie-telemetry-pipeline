@@ -2647,3 +2647,4 @@ Plan `docs/plans/phase4-plan.md` section 5 (slice 1); the owner's decisions D1 a
     a table made outside our sessions at its next start;
   - production would keep cleanup on with a retention sized to its audits, and keep audit
     facts in tables (plan 5.10).
+- **Landed (live steps S1.2-S1.5, 2026-12-20; slice 1 report part 2):** the job started on the rebuilt image with no refusal (`tables ready`, bronze and silver `resume`); `make smoke` PASS, 10 of 10 events, every rule it checks PASS, job peak 1.779 GiB; silver's checkpoint 300, written after the 2026-12-20 00:00 UTC deadline while 21 of silver's JSON commits were older than the 30-day cutoff, deleted nothing (silver's log JSON 0-300, no gap); `make gold` run 14 at cut silver 300; `make verify LAYER=gold` PASS with R13a-g all 0 (R13g passes again: gold's newest commits come after the ALTER); `make log-check` 10 of 10 complete and protected, 0 temp files.
