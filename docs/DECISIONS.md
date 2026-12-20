@@ -2961,3 +2961,21 @@ Plan `docs/plans/phase4-plan.md` section 9 (slice 5a).
   `test_phase4_log_pins` 10, `test_replay` 16, `test_maintenance` 9; 0 OOM kills, 0 swap.
   The largest test-container peak was 3.722 GiB of 4 GiB (`test_late_routing`, REPORTED;
   3.658 GiB at commit 16).
+- **Landed (live run S5a.1, 2026-12-20, HEAD `f3d193c`; evidence
+  `manifests/run_20261220T233733Z_seed1797809849705.json` and its verify JSON report):**
+  - `make smoke-mixed`: PASS in 313 s, exit 0. Seed 1797809849705: 13 events, 2 duplicate
+    copies, 15 messages delivered (manifest v5); the shuffle moved 2 originals in the send
+    order, by at most 4.97 s (window 5 s).
+  - R0 PASS: the run's bronze rows (15) == messages delivered (15); its 2 duplicate rows are
+    the manifest's 2 copies. Silver: 13 of 13 ids, 0 in late, 0 duplicate rows in silver or
+    late, 0 ids in both. The one silver batch (347) took 15 rows in and inserted 13.
+  - With C6 on: R4 and R5 PASS under label (a), isolated; R6a-d, R8, R9, R10a-d, R12 and R14
+    PASS (0 stranded ids); R11 not checkable (2 ids have two bronze copies), as above.
+  - Job peak 1.415 GiB, heap 0.458 GiB, GC 0.4 %; 0 OOM kills and 0 swap in every container
+    (the verify container peaked at 1.701 GiB of 2 GiB). Then `make spark-stop`: exit 0.
+  - The job ran from `docker-compose.yml` with the image `make e2e-images` rebuilt (its 33
+    `.py` files under `common/` and `streaming/` match HEAD); the rows landed in the live
+    lake, and the scratch lake `data/scratch/p4-stop/` was not touched.
+  - Not shown by this run: both copies came in the same bronze and silver batch, so the
+    in-batch dedupe removed them. A copy in a later batch (insert-if-absent MERGE) is shown
+    by `make smoke-dupes` and the Spark tests. No bad copies (slice 5b).
