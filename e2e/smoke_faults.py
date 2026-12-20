@@ -671,10 +671,10 @@ STARTED_MARGIN_S = 2.0
 def startup_state(logs: list[str]) -> dict[str, Any]:
     """Where a job start is, from its own log lines (pure; slice 5 run 1, WHAT_BROKE).
 
-    The job installs its SIGTERM handler only after both queries have started
-    (`streaming/pipeline.py`): a `docker stop` before that exits 143, not 0. So a start
-    counts as done only at `tables ready` plus a `query started` line for bronze and for
-    silver, not at the silver guard's `start-up state` line (logged earlier)."""
+    A start counts as done only at `tables ready` plus a `query started` line for bronze
+    and for silver, not at the silver guard's `start-up state` line (logged earlier): the
+    fault points need both queries running. (Until Phase 4 slice 4 a `docker stop` before
+    that also exited 143; since D4.3 the job stops during start-up with exit 0.)"""
     guard = [r for r in fc.log_records(logs, "start-up state")
              if r.get("logger") == "streaming.silver"]
     started = {r.get("name") for r in fc.log_records(logs, "query started")}
