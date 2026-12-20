@@ -13,11 +13,26 @@ def test_oracle_verdicts_and_gates_in_the_summary() -> None:
                                  "isolation": {"reason": "not isolated: ...",
                                                "margin_ms": -5}}}}
     assert summarize_verify(rep)["silver"]["oracle"] == {
-        "verdicts": v, "w_check": 60, "isolation_margin_ms": -5,
-        "isolation": "not isolated: ..."}
+        "verdicts": v, "w_check": 60, "labels": None, "labels_numbers": None,
+        "isolation_margin_ms": -5, "isolation": "not isolated: ..."}
     assert summarize_verify({})["silver"]["oracle"] == {
-        "verdicts": None, "w_check": None, "isolation_margin_ms": None,
-        "isolation": None}
+        "verdicts": None, "w_check": None, "labels": None, "labels_numbers": None,
+        "isolation_margin_ms": None, "isolation": None}
+
+
+def test_the_summary_says_how_the_labels_held_or_why_not() -> None:
+    """Phase 4 slice 2 (D4.2): the condition, or the reason, and the numbers behind it."""
+    lab = {"condition": "c", "conditions_met": ["c"], "reason": None,
+           "a": {"silver_batches": 3}, "b": {"margin_ms": -20_000},
+           "c": {"max_wait_ms": 4_100, "clock_problems": 0}}
+    o = {"verdicts": {}, "w_check": {"w_s": 60}, "labels": lab, "isolation": {}}
+    got = summarize_verify({"silver": {"oracle": o}})["silver"]["oracle"]
+    assert (got["labels"], got["labels_numbers"]) == ("(c)", {
+        "silver_batches": 3, "own_margin_ms": -20_000, "max_keep_wait_ms": 4_100,
+        "clock_problems": 0})
+    why = "labels may not hold ((a) 2 silver batches; ...)"
+    o["labels"] = {**lab, "condition": None, "conditions_met": [], "reason": why}
+    assert summarize_verify({"silver": {"oracle": o}})["silver"]["oracle"]["labels"] == why
 
 
 def test_the_summary_records_r12_scope() -> None:

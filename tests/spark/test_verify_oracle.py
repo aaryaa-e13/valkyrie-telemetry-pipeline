@@ -15,6 +15,12 @@ The lake (T0 = 2026-11-19 12:00 UTC, W = 60 s; Kafka time = event_time + 1 s):
 
 R5 cannot fail alone: it follows from R2 + R4 (D6), so each R5 tamper also trips R2
 or R4, and the test asserts both.
+
+Phase 4 slice 2 (D4.2): this lake is the shape where the band labels may not hold. Its
+own rows moved the watermark (3 batches, own span 140 s >= W), and the job processed it
+weeks after its event times. So R4/R5 are "not checkable: labels may not hold" here,
+their counts reported; the cases where they are judged, PASS and FAIL, are in
+test_verify_labels.py, on the same story as a realtime run that kept up.
 """
 
 from __future__ import annotations
@@ -178,12 +184,23 @@ def gate_reason(rep: dict[str, Any]) -> str:
 
 # --- the passing lake ------------------------------------------------------------------
 
+LABELS = "not checkable: labels may not hold ((a) 3 silver batches; (b) own span: own_max " \
+    ">= min_t + W (margin -80000 ms); (c) max keep wait "
+
+
 @pytest.mark.spark_fast
-def test_baseline_passes_every_rule_with_both_gates_checkable(spark, tmp_path, lake) -> None:
+def test_baseline_passes_every_judged_rule_and_its_labels_may_not_hold(spark, tmp_path,
+                                                                       lake) -> None:
     rules, rep, notes = check(spark, tmp_path, lake)
     o = rep["oracle"]
     assert rules == set(), notes
-    assert o["verdicts"] == dict.fromkeys(("R4", "R5", "R6a", "R6b", "R6c", "R6d"), "PASS")
+    assert o["verdicts"] == {**dict.fromkeys(("R6a", "R6b", "R6c", "R6d"), "PASS"),
+                             "R4": o["verdicts"]["R4"], "R5": o["verdicts"]["R4"]}
+    assert gate_reason(rep).startswith(LABELS) and gate_reason(rep).endswith(" ms >= W)")
+    lab = o["labels"]
+    assert (lab["conditions_met"], lab["a"]["silver_batches"], lab["b"]["margin_ms"]) \
+        == ([], 3, -80_000)       # own_max c0 T0+20 vs min_t a0 T0-120 + W
+    assert lab["c"]["max_wait_ms"] >= 60_000 and lab["c"]["clock_problems"] == 0  # after the fact
     assert (o["w_check"]["checkable"], o["w_check"]["w_s"], o["w_check"]["manifest_w_s"]) \
         == (True, 60, 60.0)
     # foreign_max = f-old (T0 - 1 day); the unparsable far-future row does not count.
@@ -223,8 +240,12 @@ def test_r1_an_id_in_both_tables(spark, tmp_path, lake) -> None:
     assert check(spark, tmp_path, lake)[0] == {"R1"}
 
 
-def test_r2_an_id_in_neither_table_also_breaks_r5(spark, tmp_path, lake) -> None:
-    assert check(spark, tmp_path, lake, manifest_v3(RUN_IDS + ["x9"]))[0] == {"R2", "R5"}
+def test_r2_an_id_in_neither_table(spark, tmp_path, lake) -> None:
+    # R5 would follow from R2, but this lake's labels may not hold (R5 under (c):
+    # test_verify_labels.py).
+    rules, rep, _ = check(spark, tmp_path, lake, manifest_v3(RUN_IDS + ["x9"]))
+    assert rules == {"R2"} and gate_reason(rep).startswith(LABELS)
+    assert rep["oracle"]["r4_r5"]["r5_violations"] == 1
 
 
 @pytest.mark.parametrize("table", ["silver", "late"])
@@ -235,13 +256,16 @@ def test_r3_a_second_copy_of_one_row(spark, tmp_path, lake, table: str) -> None:
     assert check(spark, tmp_path, lake)[0] == {"R3"}
 
 
-# --- R4, R5 -------------------------------------------------------------------------------
+# --- R4, R5: not judged where the labels may not hold (Phase 4 slice 2, D4.2) --------------
+# Both tampers below were R4 + R5 FAILs before the labels gate. A keep row routed late with
+# R6 quiet is what a lake whose own rows moved the watermark can show with nothing lost
+# (D3.11, smoke 4), so they are now "not checkable", their counts reported.
 
 def test_r4_a_routed_event_the_manifest_calls_keep(spark, tmp_path, lake) -> None:
     late = copy.deepcopy(LATE)
     late[1].update(band="slight", expected="keep", delay_ms=20000)   # v1 relabelled slight
     rules, rep, _ = check(spark, tmp_path, lake, manifest_v3(late=late))
-    assert rules == {"R4", "R5"}
+    assert rules == set() and gate_reason(rep).startswith(LABELS)
     assert rep["oracle"]["r4_r5"]["r4_examples"] == [
         {"event_id": "v1", "band": "slight", "delay_ms": 20000}]
 
@@ -259,7 +283,7 @@ def test_r5_an_on_time_id_moved_from_silver_to_late(spark, tmp_path, lake) -> No
     _sql(spark, lake.table_path, "DELETE FROM {t} WHERE event_id = 'a0'")
     kept.write.format("delta").mode("append").save(lake.late_path)
     rules, rep, _ = check(spark, tmp_path, lake)
-    assert rules == {"R4", "R5"}
+    assert rules == set() and gate_reason(rep).startswith(LABELS)
     assert rep["oracle"]["r4_r5"]["r5_examples"] == [
         {"event_id": "a0", "band": "ontime", "delay_ms": 0}]
 
@@ -331,7 +355,7 @@ def _v2() -> dict[str, Any]:
 def test_w_check_not_checkable(spark, tmp_path, lake, manifest, reason: str) -> None:
     rules, rep, notes = check(spark, tmp_path, lake, manifest)
     assert rules == set() and gate_reason(rep) == f"not checkable: {reason}"
-    assert rep["oracle"]["r4_r5"] is None
+    assert rep["oracle"]["r4_r5"] is None      # no counts without the W check
     assert f"R4/R5 not checkable: {reason}" in notes
 
 
@@ -352,16 +376,15 @@ def test_w_check_not_checkable(spark, tmp_path, lake, manifest, reason: str) -> 
         "keyless", "past-s1-tolerance"])
 def test_isolation_uses_the_jobs_clamp(spark, tmp_path, lake, row, isolated: bool,
                                        margin_ms: int) -> None:
+    # Isolation is still computed and reported here; the labels come first in the verdict
+    # (D4.2). The same rows decide R4/R5 on a lake whose labels hold: test_verify_labels.py.
     eid, t, k = row
     _df(spark, [(20, eid, t, k)]).write.format("delta").mode("append").save(lake.bronze_path)
     rules, rep, _ = check(spark, tmp_path, lake)
     iso = rep["oracle"]["isolation"]
     assert rules == set()
     assert (iso["checkable"], iso["margin_ms"]) == (isolated, margin_ms)
-    if isolated:
-        assert gate_reason(rep) == "PASS"
-    else:
-        assert gate_reason(rep).startswith("not checkable: isolation: not isolated")
+    assert gate_reason(rep).startswith(LABELS)
 
 
 # --- R10: good data is never dead-lettered ----------------------------------------------

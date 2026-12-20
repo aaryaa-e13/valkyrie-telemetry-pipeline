@@ -34,10 +34,13 @@ S = silver ids from C, L = late ids from C. Always FAIL:
     R7 null_key_rows        a silver or late row with NULL event_id or event_time
     ids_not_in_bronze       silver/late ids that bronze does not have
 Oracle rules R4-R6 (slice 5, D2.5; pure parts in streaming/oracle.py):
-    R4 L ⊆ may_drop ids, R5 keep ids ⊆ S. Judged only when two gates hold:
-       the W check (manifest assumed_watermark_s == the one W recorded for the
-       run's batches) and isolation (no foreign bronze row could have moved a
-       watermark past one of the run's events). Otherwise "not checkable".
+    R4 L ⊆ may_drop ids, R5 keep ids ⊆ S. Judged only when three gates hold,
+       in this order: the W check (manifest assumed_watermark_s == the one W
+       recorded for the run's batches), the labels (Phase 4 slice 2, D4.2: one
+       silver batch, or the run's own span under W, or every keep row's batch
+       started less than W after it) and isolation (no foreign bronze row could
+       have moved a watermark past one of the run's events). Otherwise "not
+       checkable". Their counts are reported whenever the W check holds.
     R6a-d the job against its own control table, for every slice-4 batch:
        late rows at or behind their batch's wm, silver rows ahead of it, the wm
        formula and its order, recorded m_k >= the clamped times it inserted.
@@ -1220,7 +1223,8 @@ def _r6_tables(silver: DataFrame, late: DataFrame, control: DataFrame) -> dict[s
 def oracle_section(spark: SparkSession, manifest: Manifest, expected: DataFrame,
                    silver: DataFrame, late: DataFrame, bronze: DataFrame,
                    control: DataFrame) -> dict[str, Any]:
-    """R4-R6, both gates and the timing evidence (report only). Read-only."""
+    """R4-R6, their three gates (W check, labels, isolation) and the timing evidence
+    (report only). Read-only."""
     run_cols = [F.col("event_id"), F.col("silver_query_id"), F.col("silver_batch_id"),
                 F.unix_micros("event_time").alias("t_us"),
                 F.unix_micros("kafka_timestamp").alias("k_us")]
@@ -1248,18 +1252,24 @@ def oracle_section(spark: SparkSession, manifest: Manifest, expected: DataFrame,
     keyed = _job_key()
     iso_row = bj.agg(
         F.min(F.when(F.col("_run") & keyed, F.unix_micros("event_time"))).alias("min_t"),
+        F.max(F.when(F.col("_run"), _clamped_us(keyed))).alias("own_max"),       # labels (b)
         F.max(F.when(F.col("_run").isNull(), _clamped_us(keyed))).alias("foreign_max"),
     ).first()
     min_t = iso_row["min_t"]
+    may_drop = {e for e, x in (manifest.late_events or {}).items() if x.expected == "may_drop"}
+    keep = [orc.KeepRow(r.event_id, (r.silver_query_id, int(r.silver_batch_id)), r.t_us,
+                        r.k_us) for r in run_rows if r.event_id not in may_drop]
+    labels = orc.labels_gate(w.get("w_s"), run_batches, min_t, iso_row["own_max"], keep,
+                             {k: r.at_us for k, r in raw.items()})
     iso = orc.isolation_gate(w.get("w_s"), min_t, iso_row["foreign_max"])
     s_ids, l_ids = set(s_rows), set(l_rows)
     out: dict[str, Any] = {
-        "w_check": w, "isolation": iso,
+        "w_check": w, "labels": labels, "isolation": iso,
         "late_counts": manifest.late_counts, "pace": manifest.pacing.mode
         if manifest.pacing else None,
         "bands": orc.band_counts(manifest, s_ids, l_ids),
-        "r4_r5": orc.r4_r5(manifest, s_ids, l_ids)
-        if w["checkable"] and iso["checkable"] else None,
+        # the counts whenever the W check holds; judged only when every gate holds
+        "r4_r5": orc.r4_r5(manifest, s_ids, l_ids) if w["checkable"] else None,
         "r6": {**_r6_tables(silver, late, control), "r6c": orc.r6c(ctl.values())},
     }
     out["verdicts"] = orc.verdicts(out)

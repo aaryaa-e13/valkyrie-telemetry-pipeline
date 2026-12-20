@@ -5,15 +5,16 @@ Steps:
     2. memory sampler starts (docker stats + Spark REST, threshold 2.26 GiB)
     3. realtime send of simulator/config.late.yaml (~5-7 min), contiguity check,
        bronze then silver catch-up (as e2e.orchestrator)
-    4. verify (spark-tools): R0-R3, R7, the W check, isolation, R4, R5, R6a-d
+    4. verify (spark-tools): R0-R3, R7, the W check, the labels gate (D4.2: expected
+       to hold under (c), the job kept up), isolation, R4, R5, R6a-d
     5. the D7 judge below, on exact counts from late_counts (no fractions)
 
 Exit codes: as e2e.orchestrator (0 PASS, 1 checks failed, 2 setup, 3 catch-up,
-4 contiguity), and 2 also when the W check or isolation is "not checkable"
+4 contiguity), and 2 also when the W check, the labels or isolation is "not checkable"
 (result "NOT CHECKABLE", the reason printed): smoke-late never passes, and never
 says "fail", for what it could not prove.
 
-Asserted (exit 1), only when both gates are checkable (plan S3):
+Asserted (exit 1), only when every gate is checkable (plan S3):
     |S| == delivered - |L|; every late event found once;
     on time: none in L, all in S;   slight: none in L, all in S (R5);
     very: L ⊆ very ids (R4), |S ∩ very| + |L ∩ very| == late_counts.very;
@@ -173,10 +174,16 @@ def tables(o: dict[str, Any]) -> list[str]:
                    f"{e['batch_id']:>6} {'-inf' if d is None else f'{d / 1000:.1f}':>16}  "
                    f"{'yes' if e['routed'] else 'no'}")
     w, iso, pre = o["w_check"], o["isolation"], o["timing"]["control_before_run"] or {}
+    lab = o.get("labels") or {}
     out.append(f"      W check: {'OK, W = ' + str(w.get('w_s')) if w['checkable'] else w['reason']}"
                f"; isolation: {'OK' if iso['checkable'] else iso['reason']}, margin "
                f"{iso.get('margin_ms')} ms; control max before the run -> min_t gap "
                f"{pre.get('gap_to_min_t_ms')} ms")
+    if lab:
+        c = lab.get("c") or {}
+        held = f"({lab['condition']})" if lab.get("condition") else lab.get("reason")
+        out.append(f"      labels: {held}; max keep wait {c.get('max_wait_ms')} ms "
+                   f"({c.get('max_wait_event')}), clock problems {c.get('clock_problems')}")
     return out
 
 
@@ -250,7 +257,8 @@ def run_late(run: Run, args: argparse.Namespace) -> int:
     o = sv.get("oracle") or {}
     run.summary["oracle"] = {k: o.get(k) for k in ("verdicts", "late_counts", "bands")}
     run.summary["oracle"]["gates"] = {
-        "w_check": o.get("w_check"), "isolation": o.get("isolation")}
+        "w_check": o.get("w_check"), "labels": o.get("labels"),
+        "isolation": o.get("isolation")}
     run.summary["oracle"]["timing"] = {k: (o.get("timing") or {}).get(k) for k in (
         "g_ms", "slight_margin_ms", "slight_with_wm_null", "control_before_run",
         "very_events", "run_batches")}

@@ -379,9 +379,18 @@ def summarize_verify(report: dict[str, Any]) -> dict[str, Any]:
         "duplicate_rows", "duplicate_event_ids", "late_duplicate_event_ids",
         "ids_in_both_tables", "total_rows", "late_total_rows")}
     o = sv.get("oracle") or {}
-    out["silver"]["oracle"] = {   # R4-R6 verdicts and both gates, as of this verify (D2.5)
+    lab = o.get("labels") or {}
+    out["silver"]["oracle"] = {   # R4-R6 verdicts and the gates, as of this verify (D2.5)
         "verdicts": o.get("verdicts"),
         "w_check": (o.get("w_check") or {}).get("reason") or (o.get("w_check") or {}).get("w_s"),
+        # D4.2: the condition the labels hold by, e.g. "(c)", or why they may not
+        "labels": (f"({lab['condition']})" if lab.get("condition") else lab.get("reason"))
+        if lab else None,
+        "labels_numbers": {"silver_batches": (lab.get("a") or {}).get("silver_batches"),
+                           "own_margin_ms": (lab.get("b") or {}).get("margin_ms"),
+                           "max_keep_wait_ms": (lab.get("c") or {}).get("max_wait_ms"),
+                           "clock_problems": (lab.get("c") or {}).get("clock_problems")}
+        if lab else None,
         "isolation_margin_ms": (o.get("isolation") or {}).get("margin_ms"),
         "isolation": ((o.get("isolation") or {}).get("reason") or "isolated") if o else None}
     cons = sv.get("consistency") or {}
