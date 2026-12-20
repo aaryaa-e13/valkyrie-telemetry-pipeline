@@ -28,6 +28,12 @@ Operations (one JSON log line `maintenance table` per table, then `maintenance d
                     is skipped, so a re-run after a kill never ALTERs a table twice. Both
                     leases are checked in ANY lake for this op, a copy's too (plan M2)
 
+Log protection (Phase 4, D4.1): optimize and vacuum refuse (exit 2, before Spark starts)
+while a named table's JSON log does not say delta.enableExpiredLogCleanup = false, as the
+streaming job, gold and replay do: a commit they write could otherwise be followed by a
+checkpoint and Delta's log cleanup. vacuum-dry and check-versions write no commit;
+log-protect is the op that sets the property.
+
 Retention is never below 168 hours (refused here, and by Delta itself, P5). The listing
 parallelism is 2 (P5: Delta's default of 10,000 tasks made a 6-file table take 371 s).
 
@@ -82,6 +88,7 @@ DEFAULT_TABLES = {
     "check-versions": (),
     "log-protect": tuple(TABLES),                             # every table (D4.0, D1)
 }
+PROTECTION_CHECKED_OPS = ("optimize", "vacuum")             # the ops that commit (D4.1)
 WRITER_LEASE = "_control/writer.lease"
 GOLD_LEASE = "_control/gold.lease"
 
@@ -111,6 +118,15 @@ def check_retain(hours: int) -> int:
         raise Refused(f"RETAIN {hours} HOURS is below {MIN_RETAIN_HOURS}: refused (VACUUM "
                       "never runs with less than Delta's 7-day default; D3.11)")
     return hours
+
+
+def check_protected(op: str, names: Sequence[str], lake: str) -> None:
+    """optimize and vacuum: every named table that exists must have Delta's log cleanup
+    turned off in its JSON log (`log_protection.unprotected`, D4.1)."""
+    if op not in PROTECTION_CHECKED_OPS:
+        return
+    if problems := lp.unprotected({n: f"{lake}/{TABLES[n]}" for n in names}):
+        raise Refused(lp.refusal(f"maintenance {op}", problems))
 
 
 def check_leases(lake: str, token: str, any_lake: bool = False) -> None:
@@ -290,6 +306,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         names = parse_tables(a.op, a.tables)
         retain = check_retain(a.retain_hours)
         check_leases(a.lake, a.token, any_lake=a.op == "log-protect")
+        check_protected(a.op, names, a.lake)
         if a.op == "vacuum":
             allowed, valid_until = load_allowed(a.allowed, a.token, names)
     except Refused as exc:

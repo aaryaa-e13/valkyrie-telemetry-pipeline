@@ -19,7 +19,7 @@ from e2e import maintenance_run as mr
 from streaming import lease
 from streaming import log_protection as lp
 from streaming import maintenance as m
-from tests.unit.test_maintenance_run import World, commit, lake
+from tests.unit.test_maintenance_run import World, commit, lake, protect
 
 PROP = lp.PROPERTY
 
@@ -63,7 +63,7 @@ def add_metadata(paths: mr.Paths) -> None:
 
 
 def protect_lake(tmp_path: Path, **kw: Any) -> mr.Paths:
-    paths = lake(tmp_path, **kw)
+    paths = lake(tmp_path, protected=False, **kw)       # the tables log-protect will ALTER
     add_metadata(paths)
     return paths
 
@@ -241,6 +241,7 @@ def test_each_side_takes_over_only_its_own_stale_lease(tmp_path: Path, op: str, 
         rep = mr.run_log_protect(list(mr.TABLES), ops_with(job), paths, "/data/lake",
                                  live=True, token="mt-log-protect-t")
     else:
+        protect(paths, ["silver"])               # past optimize's own log check (D4.1)
         rep = mr.run(op, ["silver"], ops_with(job), paths, token="mt-optimize-t")
     assert rep.exit_code == 2 and match in (rep.refused or ""), rep.refused
     assert job.calls == [] and lease.read(paths.writer_lease).holder == holder
@@ -258,6 +259,7 @@ def test_data_after_the_consumed_version_still_refuses(tmp_path: Path) -> None:
     # and the other ops never accept an ALTER there either (5.6: until silver consumes it)
     paths2 = protect_lake(tmp_path / "b")
     alter(paths2.table("bronze"))
+    protect(paths2, ["silver"])                  # past optimize's own log check (D4.1)
     rep2 = mr.run("optimize", ["silver"], ops_with(Job(paths2)), paths2, token="mt-o")
     assert rep2.exit_code == 2 and "not caught up: bronze" in (rep2.refused or "")
 

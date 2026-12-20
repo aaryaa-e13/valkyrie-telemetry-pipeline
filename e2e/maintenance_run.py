@@ -48,6 +48,11 @@ Live lake (data/lake). Order; each refusal is exit 2 and writes nothing:
                  lists is on disk; then check-versions;
     7. both leases released.
 
+optimize and vacuum first refuse (exit 2, no lease taken, nothing written) while a named
+table of the lake they work on exists without delta.enableExpiredLogCleanup = false in its
+JSON log, as the streaming job, gold and replay do (D4.1); the job checks it again.
+vacuum-dry writes no commit and is not checked; log-protect sets the property.
+
 A copy of the lake (`--lake data/backup/.../lake`): steps 1-4 and 7 are skipped (nothing
 live is touched); the job and the checks run against the copy.
 
@@ -127,6 +132,7 @@ TABLES: dict[str, str] = {               # the same names as streaming.maintenan
     "champion_patch_stats": "gold/champion_patch_stats",
 }
 CUT_TABLES = ("silver", "late", "dlq", "resolutions")     # the order of a cut tuple
+PROTECTION_CHECKED_OPS = ("optimize", "vacuum")             # the ops that commit (D4.1)
 DEFAULT_TABLES = {"optimize": ("silver", "control"), "vacuum-dry": tuple(TABLES),
                   "vacuum": (), "backup": (), "log-protect": tuple(TABLES),
                   "log-check": tuple(TABLES)}
@@ -620,6 +626,9 @@ def run(op: str, tables: Sequence[str], ops: Ops, paths: Paths, *, lake: Path | 
                 raise Refused(f"--lake {target} must be a copy under {paths.data}/, not the "
                               "live lake")
             container_lake = "/data/" + str(target.resolve().relative_to(paths.data.resolve()))
+        if op in PROTECTION_CHECKED_OPS and (
+                problems := lp.unprotected({t: paths.table(t, target) for t in tables})):
+            raise Refused(lp.refusal(f"make {op}", problems))
         if op == "vacuum":
             if not live:
                 raise Refused("a real VACUUM runs on the live lake only: rule #6 reads the "
