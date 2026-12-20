@@ -338,6 +338,13 @@ def _cleanup_case(spark: SparkSession, t: str, age_upto: int, age_days: float,
 
 
 def test_v5_log_cleanup_and_what_our_readers_do(spark: SparkSession, tmp_path: Path) -> None:
+    # V5 starts Delta itself, so it passes alone (-k v5) too. Run alone, nothing had used
+    # Delta in the JVM yet, and reading TT_KEY raised SQL_CONF_NOT_FOUND; after V1 it
+    # passed (Phase 4 slice 1 report 2, open item 1). The read before the write is
+    # printed, not asserted: it depends on the tests that ran before.
+    before_delta = _outcome(lambda: spark.conf.get(TT_KEY))
+    spark.range(1).write.format("delta").save(str(tmp_path / "start_delta"))
+    print("V5 TT_KEY read before V5's first Delta write", before_delta)
     # Delta's default for the 7-day check (V6): V2 runs verify in this same session, and
     # verify turns the check off (allow_recorded_cut_reads, D1 A).
     spark.conf.unset(TT_KEY)
