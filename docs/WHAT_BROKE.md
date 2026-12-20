@@ -872,8 +872,9 @@ None of this touches the pipeline.
   shows the cleanup firing on a test table, L2 shows the property stopping it.
 
 ### Pin V5 could not see Delta's log cleanup (Phase 3 slice 6a, my test; cause found in Phase 4 slice 1)
-- **Symptom:** V5 aged log files by 40 days and saw no commit file deleted, even where the
-  cleanup boundary was an aged checkpoint. Its cause was left UNVERIFIED, and V5 pinned
+- **Symptom:** V5 aged log files past their retention (40 days against 30; in one case
+  10 days against 7) and saw no commit file deleted, even where the cleanup boundary was
+  an aged checkpoint. Its cause was left UNVERIFIED, and V5 pinned
   "nothing deleted".
 - **Cause:** V5 gave every aged file the same file time. Delta treats a file whose time is
   not after the previous version's as 1 ms newer than it and keeps it with its group, so
