@@ -2702,11 +2702,15 @@ owner's decision D3 (D4.0). It fixes the known limit of D3.11: `make demo` could
      checkable"; (c) holds, so without isolation R4/R5 are judged and PASS;
   3. the isolation cases of `test_verify_oracle.py` on a lake where (c) holds: with
      isolation as before; without it, every case PASS, never FAIL.
-- **Decision on C6: PENDING the owner's OK.** The proof and the tests hold (results
-  below), but the plan makes this a verdict rule that needs the owner's OK before it lands.
-  Until then verify keeps isolation deciding everywhere (the default of
+- **Decision on C6: ADOPTED (owner, 2026-12-20), switched on in slice 5a.** The proof
+  and the tests hold (results below). Under (c), isolation will no longer decide R4/R5;
+  it still decides under (a) and (b). It is switched on in slice 5a, whose verify changes
+  need the same Spark gate (D3.5: every Spark file that imports `streaming.oracle` or
+  `streaming.verify_manifest`), so the switch and those changes are gated together. Until
+  slice 5a lands, verify keeps isolation deciding everywhere (the default of
   `oracle.verdicts`); `isolation_decides_under_c=False` is the C6 rule, used only by the
-  tests.
+  tests. On the five live runs S2.1-S2.5 it would have changed no verdict (recomputed
+  from their saved verify JSON with `oracle.verdicts`).
 - **Tests.** Unit: `tests/unit/test_oracle_labels.py` (each condition alone, the exact
   boundaries: own_max == min_t + W fails (b), a wait == W fails (c); the clock check; a
   missing Kafka time or batch start; verdict order; the C6 switch). Spark:
