@@ -97,6 +97,8 @@ from e2e.orchestrator import (
     wait_for_silver,
 )
 from e2e.smoke_late import MemorySampler, memory_stops
+from simulator.config import load_config
+from simulator.generator import max_timeline_span_ms
 from streaming import lease
 from streaming.start_guard import read_checkpoint_state
 
@@ -130,7 +132,10 @@ CHILD_TIMEOUT_S = 900.0
 SILVER_CP, BRONZE_CP = Path("data/checkpoints/silver"), Path("data/checkpoints/bronze")
 FAULT_ROOT = Path("data/faults")
 W_S = 60
-MAX_TIMELINE_S = 125          # tiny config: 2 matches x <= 120 s + 5 s (dry runs: <= 123.8 s)
+# Run A's longest span on the tiny config: its computed bound, 138 s (Phase 4 slice 3). It was
+# 125 s, from dry runs; 23 of 300 seeds span more (up to 134.1 s), and a 138 s run A would have
+# left C only 2 s on time. C's wait below needs the bound, not a sample.
+MAX_TIMELINE_S = max_timeline_span_ms(load_config(TINY, env={})) / 1000
 C_MARGIN_S = 15
 B_AGO = timedelta(minutes=30)
 MARKER_TIMEOUT_S = 240.0

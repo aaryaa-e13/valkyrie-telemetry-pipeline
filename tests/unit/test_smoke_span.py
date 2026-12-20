@@ -1,4 +1,5 @@
 """Slice 6a decision S1 A (DECISIONS D3.11): the plain smoke's timeline is shorter than W.
+Phase 4 slice 3: smoke-faults' wait for run C uses the tiny config's bound.
 
 R4/R5 trust the manifest's band labels: an event labelled on time must end in silver. In a
 backfill run that holds only while the run's span (newest minus oldest event_time) is below
@@ -61,3 +62,21 @@ def test_smoke_runs_stay_under_w_and_tiny_runs_never_do() -> None:
     # C is then never isolated (A' is sent after it), so R4/R5 are never judged there.
     assert max_timeline_span_ms(load_config(TINY, env={})) == 138_000
     assert min(_spans_ms(TINY)) >= 62_000 > w_ms
+
+
+def test_smoke_faults_waits_for_the_tiny_bound() -> None:
+    """Phase 4 slice 3: smoke-faults sends C after A's end + MAX_TIMELINE_S - W + C_MARGIN_S.
+
+    A's events start no later than its end (t_a_end), so A, and A' (A again, sent after
+    C, whose Kafka times no longer clamp its events), lift the watermark to at most
+    t_a_end + span - W. C's events start at its send time, so C is on time by at least
+    MAX_TIMELINE_S - span + C_MARGIN_S: C_MARGIN_S for the longest tiny run, the bound."""
+    from e2e import smoke_faults as sf
+
+    bound_ms = max_timeline_span_ms(load_config(TINY, env={}))
+    assert sf.MAX_TIMELINE_S * 1000 == bound_ms == 138_000
+    send_c_s = sf.MAX_TIMELINE_S - sf.W_S + sf.C_MARGIN_S        # after t_a_end
+    for span_s in (bound_ms / 1000, max(_spans_ms(TINY)) / 1000):
+        assert send_c_s - (span_s - sf.W_S) >= sf.C_MARGIN_S, span_s
+    # the old 125 s did not cover every tiny run: some generated runs are longer
+    assert max(_spans_ms(TINY)) > 125_000
