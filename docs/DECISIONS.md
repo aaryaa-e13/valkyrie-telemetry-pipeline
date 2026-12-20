@@ -2836,3 +2836,28 @@ WHAT_BROKE entry "A graceful stop right after a start exited 143" (Phase 3 slice
   `python -m streaming.pipeline` (refusals, exit 2) and `run()` with a held lease. Commit 22
   `4eecb4a` (the harness): lint exit 0; unit exit 0, 1108 passed; `make faults-config-check`
   prints 0; no Spark file imports `e2e.smoke_stop`.
+- **Landed (live runs S4.1-S4.3, 2026-12-20, HEAD `99c6d1c`; evidence
+  `data/e2e/smoke_stop_20261220T193616Z.json` and `smoke_stop_20261220T194638Z_fresh.json`,
+  each with the job's log):**
+  - S4.1 `make smoke-stop` (live lake idle, silver P = C = T = 345): PASS in 273.5 s. All 8
+    stops exit 0 with "stop requested" logged; the 10 tables' versions, silver P/C/T and
+    bronze's checkpoint did not move. Where each landed (and how long the stop took): 2 s
+    and 5 s in JVM start (10.4 s, 5.0 s); 10, 15 and 20 s in bronze prepare (15.7 s, 17.4 s,
+    9.0 s; the 20 s stop went out at 23.6 s); 30 s in silver prepare (14.2 s); 40 and 50 s
+    after both queries had started (2.2 s, 1.5 s). Step times: JVM start 8.1-13.3 s, bronze
+    prepare 13.7-21.9 s, silver prepare 13.0-14.7 s, each query start under 0.7 s. The
+    longest stop, 17.4 s, is well under the 60 s grace.
+  - S4.2 `make smoke` right after: PASS, 14 of 14 events, R4/R5 PASS (labels (a) and (b),
+    isolated); job peak 1.564 GiB, heap 0.529 GiB, GC 0.3 %. Then `make spark-stop`: exit 0,
+    no OOM kill. The verify container reached its 2 GiB limit and swapped 23.7 MiB
+    (REPORTED, as in D4.2's runs).
+  - S4.3 `make smoke-stop E2E_ARGS="--fresh"`: PASS in 145.1 s. Stops at 5 s (JVM start,
+    5.8 s), 20 s (bronze prepare, 5.5 s), 40 s (both queries started, 5.4 s) and right after
+    both "query started" lines (seen at 38.8 s, 2.5 s): exit 0, no refusal, the live lake
+    unchanged. In the scratch lake every job table is at version 0 (created) with 0 rows in
+    bronze, silver and late; it stays in `data/scratch/p4-stop/` until the owner OKs its
+    deletion. The next `make spark-up` recreates the job from `docker-compose.yml`.
+  - Docker's init and the JVM: in all 12 stops the JVM-gone rule never fired (no "stop
+    requested during start-up, and ..." record); each stop ended by the planned path. So
+    no sign that `init: true` signals the JVM; the rule stays as a unit-tested guard.
+  - 0 OOM kills, 0 swap in the job; job peaks 1.234 GiB (S4.1) and 1.155 GiB (S4.3).
