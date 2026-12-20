@@ -1,0 +1,21 @@
+# TEST ONLY (Phase 4 slice 4, D4.3): points every path of the streaming job to the scratch
+# lake /data/scratch/p4-stop/, so `make smoke-stop E2E_ARGS="--fresh"` can stop a start on a
+# fresh lake without touching the live one. Used ONLY by e2e/smoke_stop.py, which passes
+#   docker compose -f docker-compose.yml -f docker-compose.scratch.yml ...
+# Deliberately NOT named docker-compose.override.yml: compose loads that one automatically.
+# `make faults-config-check` asserts the default config never mentions /data/scratch.
+# The job derives its other paths from these (dead letter: beside late; resolutions,
+# replays and the writer lease: beside control), so they move too
+# (tests/unit/test_smoke_stop.py pins both).
+# The next `make spark-up` (default file) recreates the container without these.
+services:
+  spark:
+    environment:
+      BRONZE_PATH: /data/scratch/p4-stop/lake/bronze/game_events
+      BRONZE_CHECKPOINT_PATH: /data/scratch/p4-stop/checkpoints/bronze
+      STATUS_PATH: /data/scratch/p4-stop/status/bronze.json
+      SILVER_PATH: /data/scratch/p4-stop/lake/silver/game_events
+      SILVER_CONTROL_PATH: /data/scratch/p4-stop/lake/_control/silver_batches
+      SILVER_LATE_PATH: /data/scratch/p4-stop/lake/silver/late_events
+      SILVER_CHECKPOINT_PATH: /data/scratch/p4-stop/checkpoints/silver
+      SILVER_STATUS_PATH: /data/scratch/p4-stop/status/silver.json

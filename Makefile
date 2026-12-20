@@ -24,7 +24,7 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 
 .PHONY: help env up down ps logs topics describe-topic venv sim-dry sim-local sim-tiny sim \
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
-	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes e2e-images smoke-restart smoke-late smoke-bad smoke-faults faults-config-check replay replay-unlock smoke-replay \
+	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop faults-config-check replay replay-unlock smoke-replay \
 	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
 	delta-compat jars-lock
 
@@ -279,6 +279,9 @@ smoke-gold: dirs up e2e-images spark-image ## Bad-data run; gold before and afte
 smoke-faults: dirs up e2e-images ## SIGKILL a job at a write boundary, recover, judge (E2E_ARGS="--point all|phase3-batch|p1,p2"; D2.6, D3.10)
 	$(PY) -m e2e.smoke_faults $(E2E_ARGS)
 
-faults-config-check: ## Default compose config must not mention the fault hooks: prints 0
-	@n=$$($(COMPOSE) --profile spark --profile tools --profile sim --profile batch config | grep -c VALKYRIE_FAULT || true); \
+smoke-stop: dirs up e2e-images ## Stop the job at fixed moments of its start-up: exit 0, nothing written (E2E_ARGS="--fresh": scratch lake; D4.3)
+	$(PY) -m e2e.smoke_stop $(E2E_ARGS)
+
+faults-config-check: ## Default compose config must not mention the fault hooks or the scratch lake: prints 0
+	@n=$$($(COMPOSE) --profile spark --profile tools --profile sim --profile batch config | grep -c 'VALKYRIE_FAULT\|/data/scratch' || true); \
 		echo $$n; test "$$n" = "0"
