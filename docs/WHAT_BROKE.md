@@ -740,11 +740,17 @@ None of this touches the pipeline.
   done only at `tables ready` plus a `query started` line for bronze and for silver,
   then waits 2 s more (the handler follows the second `start()` at once). Unit tests.
   The remaining 8 points re-ran in a new order (each gold point still after a replay).
-- **Known limit, not fixed:** a `docker stop` (`make spark-down`) in the job's start-up
-  window is not graceful: exit 143. On a lake that resumes it is safe for the data (no
-  query has started, so nothing is written; seen here). On a fresh lake, where start-up
+- **Known limit, not fixed** (in Phase 3): a `docker stop` (`make spark-down`) in the job's
+  start-up window is not graceful: exit 143. On a lake that resumes it is safe for the data
+  (no query has started, so nothing is written; seen here). On a fresh lake, where start-up
   creates the tables, a stop in this window was not tested (UNVERIFIED). Installing the
   handler before start-up would close it; left for later.
+- **Closed in Phase 4 (D4.3, slice 4):** the handlers are now installed first, before the
+  lease check, and the job checks for a stop after each start-up step. A stop in that
+  window lets the step in progress finish, stops what started and exits 0. Unit-tested
+  (`tests/unit/test_pipeline_stop.py`); `make smoke-stop` sweeps it on the live lake and
+  on a fresh scratch lake (results: D4.3 "Landed"). A window of about 0.1 s remains
+  (Python's own start and the module's imports): a signal there still exits 143.
 
 ### Every control row left an empty file behind (Phase 3, found in slice 0, fixed in slice 6a)
 - **Symptom:** by slice 6 the live control table had 252 data files that no commit lists,

@@ -2749,3 +2749,90 @@ owner's decision D3 (D4.0). It fixes the known limit of D3.11: `make demo` could
   occur live; the smoke-4 Spark test covers it. Job peak 2.502 GiB, heap 1.197 GiB;
   0 OOM; the demo's verify container reached its 2 GiB limit and swapped 7.0 MiB (Phase 3
   saw 45 and 15 MiB, slices 4 and 5).
+
+### D4.3 A stop during the job's start-up exits 0 (2026-12-20)
+Plan `docs/plans/phase4-plan.md` section 8 (slice 4). It closes the known limit of the
+WHAT_BROKE entry "A graceful stop right after a start exited 143" (Phase 3 slice 5).
+- **Why.** The job installed its SIGTERM/SIGINT handlers only after both queries had
+  started, 40-60 s after the process started. Until then Python's default for SIGTERM
+  ended the process, so `docker stop` (`make spark-stop`) gave exit 143, not 0. On a lake
+  that resumes nothing was written in that window, but a harness could not tell such a
+  stop from a crash, and a fresh lake was never tested.
+- **The fix** (`streaming/pipeline.py`):
+  - the handlers are installed first, in `run()` (`start_and_supervise`), before the lease
+    check. They only set a flag and log "stop requested" with the step in progress; Spark
+    is never called from a handler (a Py4J call there could deadlock);
+  - the flag is checked after each start-up step (`STEPS`): lease check, JVM start, bronze
+    prepare, silver prepare, bronze query start. On a request the job logs "stop requested
+    during start-up" (the step the request arrived in, the step after which it was
+    honoured, the wait), stops the query that started, then `spark.stop()`, exit 0. A
+    request while silver starts is seen by the supervise loop, as before (exit 0). (The
+    check after the lease check, before any JVM, is mine; the plan named the other four.)
+  - the step in progress finishes first: Python runs the handler in the main thread at once
+    and the interrupted call then goes on (PEP 475). So a stop never cuts a guard or a table
+    creation in half. Each step logs its time ("start-up step done"); the longest one must
+    stay under `stop_grace_period: 60s`, or Docker kills the job (137), as before;
+  - the module imports no pyspark when it loads (`SparkSteps` imports it step by step), so
+    the handlers are in place about 0.1 s after Python starts (importing the module: 0.08-
+    0.09 s on the laptop, 3 runs; pyspark alone takes longer), and the start-up sequence is
+    unit-tested with fakes. `EXIT_REFUSED` (2) is defined here, the same value as
+    `streaming.bronze`'s;
+  - the risk of plan section 8 (Docker's init also signalling the JVM): after a stop
+    request, an error that says the JVM went away (`Py4JNetworkError`, a refused or reset
+    connection, a broken pipe, `JAVA_GATEWAY_EXITED`, also as the cause of another error)
+    exits 0, with both logged (WARNING). Without a request it exits 1, as before; any other
+    error exits 1 also after a request; a guard refusal exits 2 also after a request;
+  - small changes on the way: "failed to start" names the step; an error with an empty
+    message no longer raises `IndexError` while it is logged; clean-up after a failed start
+    never raises, so the exit code is the one decided (a refusal stays 2). The earlier
+    handlers are put back when `run()` returns (the job exits right after; a Spark test that
+    calls `run()` keeps its own).
+- **Tests.** Unit `tests/unit/test_pipeline_stop.py`, 27 tests. Fake steps, real signals:
+  `signal.raise_signal` runs the Python handler before it returns, so a signal raised inside
+  a fake step arrives while the step runs, like `docker stop`'s SIGTERM during a Py4J call.
+  - SIGTERM and SIGINT in each of the five steps: exit 0, the step finished, no later step,
+    the started query stopped, the JVM stopped only if it was started, never supervised;
+  - during silver's start: the supervise loop stops both queries, exit 0;
+  - the normal path: a stop after start-up exits 0; a failed query exits 1;
+  - a held lease refuses with 2 before the JVM; a guard refusal exits 2 (also after a
+    request); the JVM-gone rule (three errors exit 0; without a request 1; another error
+    after a request 1); the handlers are in place at the lease check and put back after;
+  - the module loads without pyspark, py4j or delta.
+  - With the install switched off (a scratch check), SIGINT raises `KeyboardInterrupt` and
+    SIGTERM ends the test process with 143: the tests depend on the early install.
+- **Harness** `make smoke-stop` (`e2e/smoke_stop.py`, unit tests
+  `tests/unit/test_smoke_stop.py`):
+  - **live sweep:** on an idle lake (Kafka, bronze and silver caught up, P == C == T), start
+    the job and stop it with `docker compose stop` (what `make spark-stop` runs) 2, 5, 10,
+    15, 20, 30, 40 and 50 s after its container started. After each: exit 0, no OOM kill,
+    "stop requested" logged, no refusal, and the same silver P, C, T, bronze checkpoint and
+    version of each of the 10 tables. It stops at the first stop that fails;
+  - **`--fresh`:** `docker-compose.scratch.yml` (test only, never loaded by default) points
+    every path of the job to `/data/scratch/p4-stop/` (the derived paths follow: dead letter,
+    resolutions, replays, the writer lease; pinned by a test). It must not exist yet. Stops
+    at 5, 20 and 40 s, then one start stopped right after both "query started" lines (that
+    start reads the topic from its earliest retained offset). After each: exit 0, no
+    refusal (so each start accepted what the stop before it left), the live lake unchanged;
+  - REPORTED per stop: when it was sent and seen, the step it landed in, each step's time,
+    how long the stop took; evidence `data/e2e/smoke_stop_<UTC>[_fresh].json`, with the
+    job's log;
+  - `make faults-config-check` now also counts `/data/scratch` in the default config
+    (must print 0).
+- **Tradeoffs and limits:**
+  - a stop waits for the step in progress, so the longest step bounds how long a stop
+    takes (REPORTED below);
+  - a small window remains before the handlers: Python's own start and this module's
+    imports (about 0.1 s); a signal there still exits 143;
+  - "the JVM went away" is judged from error names and one error class; a JVM that dies
+    for another reason right after a stop request would also exit 0 (an OOM kill of the
+    container is still 137 and seen by Docker);
+  - the JVM-gone case is a guess at a risk (plan section 8); whether Docker's init signals
+    the JVM at all is shown by the live sweep (below).
+- **Gate.** Commit 21 `8e642f7` (the fix and its tests): `make lint` exit 0;
+  `make test-unit` exit 0, 1093 passed; the 3 Spark files that import `streaming.pipeline`
+  (D3.5, one container each): `test_silver_stream` 7 passed (anon peak 2.485 GiB),
+  `test_late_routing` 27 passed (3.692 GiB of 4 GiB, REPORTED), `test_maintenance` 9
+  passed (2.363 GiB); 0 OOM kills, 0 swap. Among them are the tests that run the real
+  `python -m streaming.pipeline` (refusals, exit 2) and `run()` with a held lease. Commit 22
+  `4eecb4a` (the harness): lint exit 0; unit exit 0, 1108 passed; `make faults-config-check`
+  prints 0; no Spark file imports `e2e.smoke_stop`.
