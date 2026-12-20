@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from e2e.orchestrator import summarize_verify
 
 
@@ -104,3 +106,22 @@ def test_a_passing_verify_saves_the_same_summary(monkeypatch) -> None:
     assert orch.verify(object(), verbose=False, summary=summary) is rep  # type: ignore[arg-type]
     assert summary["verify"] == orch.summarize_verify(rep)
     assert orch.verify(object(), verbose=False) is rep  # type: ignore[arg-type] (no summary)
+
+
+def test_save_verify_report_keeps_each_whole_report_when_asked(tmp_path, monkeypatch) -> None:
+    """Phase 4 (owner, 2026-12-20): the smoke's whole verify JSON goes with the evidence."""
+    from e2e.orchestrator import VERIFY_REPORT_DIR_ENV, save_verify_report
+
+    rep = {"result": "PASS", "silver": {"oracle": {"verdicts": {"R4": "PASS"}}}}
+    monkeypatch.delenv(VERIFY_REPORT_DIR_ENV, raising=False)
+    assert save_verify_report(rep, "manifests/run_x.json") is None      # not asked: nothing
+    assert not any(tmp_path.iterdir())
+    monkeypatch.setenv(VERIFY_REPORT_DIR_ENV, str(tmp_path / "v"))
+    f1 = save_verify_report(rep, "manifests/run_x.json")
+    f2 = save_verify_report({**rep, "result": "FAIL"}, "manifests/run_x.json")
+    f3 = save_verify_report(rep, "manifests/run_y.json")
+    assert [f.name for f in (f1, f2, f3) if f] == [
+        "verify-run_x-1.json", "verify-run_x-2.json", "verify-run_y-1.json"]
+    assert json.loads(f2.read_text()) == {**rep, "result": "FAIL"}        # the whole report
+    (tmp_path / "file").write_text("")
+    assert save_verify_report(rep, "m.json", folder=str(tmp_path / "file")) is None  # reported

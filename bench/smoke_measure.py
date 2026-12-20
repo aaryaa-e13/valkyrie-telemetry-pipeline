@@ -10,6 +10,10 @@ Wraps ONE make target (the target itself does the Kafka writes; this script does
        "batch progress" line with input rows (silver and bronze);
     4. prints one JSON document and appends it to --out.
 
+Phase 4 (owner, 2026-12-20): verify's whole JSON report of each verify the target runs is
+kept with the evidence, in `<--out's folder>/verify/` (E2E_VERIFY_REPORT_DIR, see
+e2e.orchestrator.save_verify_report); the document lists the files (`verify_reports`).
+
 Slice 6 (D3.11, report-only): also the job's per-batch step timers from its "silver batch"
 records in the window (`wm_read_ms`, `d_open_read_ms`, `merge_ms`, `cut_ms`, `dlq_ms`;
 lists plus medians over the same steady batches as addBatch), and `files_read`: the files
@@ -29,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import subprocess
 import sys
@@ -37,6 +42,8 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from e2e.orchestrator import VERIFY_REPORT_DIR_ENV
 
 CONTAINER = "valkyrie-spark"
 
@@ -101,6 +108,12 @@ def progress_lines(since: str, until: str, lines: list[str] | None = None
     return out
 
 
+def new_files(folder: Path, before: set[str]) -> list[str]:
+    """The files in `folder` that were not in `before`, sorted (paths as str)."""
+    now = {str(f) for f in folder.glob("*.json")} if folder.is_dir() else set()
+    return sorted(now - before)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("target", help="make target, e.g. smoke, smoke-late, smoke-dupes")
@@ -122,8 +135,11 @@ def main(argv: list[str] | None = None) -> int:
     cgroups = subprocess.Popen(
         [sys.executable, "-m", "bench.cgroup_sampler", "--until-file", str(stop)],
         stdout=subprocess.PIPE, text=True)
+    reports = a.out.parent / "verify"
+    before = set(new_files(reports, set()))
     m0 = time.monotonic()
-    run = subprocess.run(["make", a.target], capture_output=True, text=True, check=False)
+    run = subprocess.run(["make", a.target], capture_output=True, text=True, check=False,
+                         env={**os.environ, VERIFY_REPORT_DIR_ENV: str(reports)})
     seconds = round(time.monotonic() - m0, 1)
     memory: dict[str, Any] | None = None
     stop.touch()
@@ -161,6 +177,7 @@ def main(argv: list[str] | None = None) -> int:
         "steps": step_timers(log_lines, started_before != started_after and bool(silver)),
         "files_read": files_read(summary),
         "memory": memory, "containers": containers, "summary_line": summary,
+        "verify_reports": new_files(reports, before),
         "output_tail": text.splitlines()[-25:],
     }
     with a.out.open("a", encoding="utf-8") as fh:

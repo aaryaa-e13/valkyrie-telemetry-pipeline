@@ -30,3 +30,14 @@ def test_files_read_comes_from_a_measured_merge_scan_only() -> None:
     doc["silver_evidence"]["merge_scan"]["measured"] = False
     assert sm.files_read("SUMMARY " + json.dumps(doc)) is None
     assert sm.files_read(None) is None and sm.files_read("SUMMARY {bad") is None
+
+
+def test_new_files_lists_only_the_reports_this_run_wrote(tmp_path) -> None:
+    d = tmp_path / "verify"
+    assert sm.new_files(d, set()) == []                       # no folder yet
+    d.mkdir()
+    (d / "verify-a-1.json").write_text("{}")
+    before = set(sm.new_files(d, set()))
+    (d / "verify-a-2.json").write_text("{}")
+    (d / "notes.txt").write_text("x")
+    assert sm.new_files(d, before) == [str(d / "verify-a-2.json")]

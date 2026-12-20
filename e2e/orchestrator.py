@@ -321,7 +321,35 @@ def verify_report(manifest: Manifest, versions: list[int] | None = None,
         raise Abort(EXIT_SETUP if res.returncode == 2 else EXIT_VERIFY,
                     f"verify exited {res.returncode} without a JSON report:\n{tail}") from None
     record_r12_state(report, manifest.path.as_posix())
+    save_verify_report(report, manifest.path)
     return res.returncode, report
+
+
+VERIFY_REPORT_DIR_ENV = "E2E_VERIFY_REPORT_DIR"
+
+
+def save_verify_report(report: dict[str, Any], manifest: str | Path,
+                       folder: str | None = None) -> Path | None:
+    """Keep verify's whole JSON report with the evidence (Phase 4, owner 2026-12-20): when
+    E2E_VERIFY_REPORT_DIR is set (bench.smoke_measure sets it), write it there as
+    `verify-<manifest stem>-<n>.json`, n = 1, 2, ... for each verify of that manifest.
+    Unset: nothing is written. A failed write is reported and changes nothing."""
+    target = folder or os.environ.get(VERIFY_REPORT_DIR_ENV)
+    if not target:
+        return None
+    stem = Path(manifest).stem
+    try:
+        out = Path(target)
+        out.mkdir(parents=True, exist_ok=True)
+        n = 1 + sum(1 for _ in out.glob(f"verify-{stem}-*.json"))
+        f = out / f"verify-{stem}-{n}.json"
+        f.write_text(json.dumps(report, indent=1, sort_keys=True, default=str) + "\n",
+                     encoding="utf-8")
+    except OSError as exc:
+        say(f"      WARNING: verify report not saved in {target}: {exc}")
+        return None
+    say(f"      verify report saved: {f}")
+    return f
 
 
 def record_r12_state(report: dict[str, Any], manifest: str,

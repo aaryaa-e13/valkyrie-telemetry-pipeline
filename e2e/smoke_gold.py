@@ -52,6 +52,7 @@ from e2e.orchestrator import (
     add_common_args,
     ensure_services,
     record_r12_state,
+    save_verify_report,
     say,
     send_and_wait,
     summarize_verify,
@@ -158,6 +159,7 @@ def _verify(manifest: Any, extra: list[str]) -> tuple[int, dict[str, Any]]:
         raise Abort(EXIT_SETUP if res.returncode == 2 else EXIT_VERIFY,
                     f"verify exited {res.returncode} without a JSON report:\n{tail}") from None
     record_r12_state(report, manifest.path.as_posix())      # as orchestrator.verify_report
+    save_verify_report(report, manifest.path)
     return res.returncode, report
 
 
