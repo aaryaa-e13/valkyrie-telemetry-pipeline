@@ -2710,7 +2710,7 @@ owner's decision D3 (D4.0). It fixes the known limit of D3.11: `make demo` could
   slice 5a lands, verify keeps isolation deciding everywhere (the default of
   `oracle.verdicts`); `isolation_decides_under_c=False` is the C6 rule, used only by the
   tests. On the five live runs S2.1-S2.5 it would have changed no verdict (recomputed
-  from their saved verify JSON with `oracle.verdicts`).
+  from their saved verify JSON with `oracle.verdicts`). Switched on by commit 25 (D4.4).
 - **Tests.** Unit: `tests/unit/test_oracle_labels.py` (each condition alone, the exact
   boundaries: own_max == min_t + W fails (b), a wait == W fails (c); the clock check; a
   missing Kafka time or batch start; verdict order; the C6 switch). Spark:
@@ -2861,3 +2861,103 @@ WHAT_BROKE entry "A graceful stop right after a start exited 143" (Phase 3 slice
     requested during start-up, and ..." record); each stop ended by the planned path. So
     no sign that `init: true` signals the JVM; the rule stays as a unit-tested guard.
   - 0 OOM kills, 0 swap in the job; job peaks 1.234 GiB (S4.1) and 1.155 GiB (S4.3).
+
+### D4.4 Duplicates, shuffle and bad copies in the simulator: manifest v5 (2026-12-20)
+Plan `docs/plans/phase4-plan.md` section 9 (slice 5a).
+- **Why.** Core goal 1 asks for correctness with duplicates and late, out-of-order events,
+  proved by automated tests. Until now a duplicate only came from `make smoke-dupes` (the
+  whole run sent again with the same seed), the send order was always the planned one, and
+  D3.1's "bad copy and valid copy of one id" had Spark tests only. Phase 4's chaos runs
+  (slice 5b) need all three from the simulator, with the truth in the manifest.
+- **Rules kept.** What an event is never changes, only when it is sent (D1.17). Each new
+  choice is decided per `event_id` with its own salt (`sha256(seed:tag:event_id)`, tags
+  `shuffle`, `dup`, `badcopy`), so none of them moves an id, a lateness choice or a v4
+  bad-data choice, and raising a fraction only adds choices. The seed 42/7 id pins hold.
+- **The simulator** (`simulator/schedule.py`, `corrupt.py`, `config.py`, `main.py`,
+  `producer.py`, `sender.py`):
+  - **shuffle** (`shuffle_window_s`): each event is sent `u × window` later than planned
+    (`PlannedSend.shuffle_ms`). Its event_time never moves, it is never sent before it, and
+    none moves more than the window; two events planned closer than the window may swap.
+    Realtime: the window must be at most 0.1 W (config validation), so every label holds.
+    Backfill: any window (condition (b) covers any order);
+  - **duplicates** (`dup_fraction`): an exact byte copy, sent again later: realtime within
+    0 to 0.5 W after the original's send time; backfill anywhere later in the send order
+    (`u × the time left to the last original send`). Expect 2 bronze rows (2 offsets), 1
+    silver or late row;
+  - **bad copies** (`bad_copy_fraction`, `bad_copy_order` = `bad_first` | `valid_first`):
+    an extra message with the same `event_id` and one keyed hard-rule fault, from the event
+    after retime: `bad_patch`, `bad_team`, `negative_gold`, `schema_v99` or `unknown_type`
+    (none touches event_time). `corrupt.bad_copy_run` refuses a copy that is not a DLQ
+    rejection keyed by id. It is sent at the original's send time, just before
+    (`bad_first`) or just after (`valid_first`) it;
+  - an event gets at most one extra message, and the run's v4 bad events get none.
+    `stream_lag_ms` ignores bad copies (the job rejects them, so they never move its
+    watermark);
+  - the producer tracks copies apart from the original sends (`copies_delivered`,
+    `copies_failed`, `copy_offsets`); every acknowledged message, copy or not, is in the
+    run's Kafka offset ranges. A failed copy fails the run (exit 1), like a failed event.
+- **Manifest v5** (`simulator/manifest.py`, `common/manifest_reader.py`):
+  - `totals.messages_delivered`: every acknowledged message, copies included. The ids, the
+    `events_delivered` count and the checksum stay the unique logical ids;
+  - `duplicates` (settings, copies planned and delivered, the delivered copies' ids),
+    `shuffle` (window, originals moved in the send order, largest delay added) and
+    `bad_copies` (settings, counts per reason, one entry per delivered copy: fault,
+    expected reason, order, the DLQ key it must give, exact Kafka partition and offset).
+    Each is null when off. The lists are capped at 100,000 (else null, with a reason);
+  - the reader accepts v1-v5 and checks: messages == events + copies delivered, listed ids
+    delivered and listed once, offsets unique, `by_reason` and the list agree, each entry's
+    order and DLQ key fit the section's order, a bad copy is never a v4 bad event.
+- **Verify** (`streaming/verify_manifest.py`, `oracle_dlq.py`, `oracle.py`):
+  - **R0 v5:** the run's bronze rows == `messages_delivered`. The run's rows are the bronze
+    rows inside the manifest's offset ranges that carry one of its ids, plus its bad messages
+    found by offset; a foreign row inside a range does not count. Duplicate rows up to the
+    manifest's copies do not fail `--fail-on-duplicates`; beyond them they do, as before;
+  - R1-R3 unchanged, on the unique ids;
+  - R10a and R10b leave out the bad copies' keys (`id:<event_id>`); R10c judges them: a
+    `bad_first` copy must have its keyed DLQ row with the expected reason; a `valid_first`
+    copy must have none (the job counts it as `rejected_dup_of_accepted`). A row there is a
+    FAIL (`unexpected`);
+  - a run with bad copies is a bad-data run for R4/R5 ("not checkable"), as v4 bad data;
+  - R11 stays "not checkable" when an id has more than one bronze copy;
+  - verify refuses (exit 2) a manifest whose bad-copy list was left out;
+  - **C6 is on** (D4.2, the owner's decision of 2026-12-20): verify passes
+    `isolation_decides_under_c=False` (`ISOLATION_DECIDES_UNDER_C`) at both of its
+    `oracle.verdicts` calls. The oracle's default stays the rule before C6, which the labels
+    tests keep beside it; their `both()` now also checks verify's stored verdicts are C6's.
+- **End to end:** `make smoke-mixed` (`e2e.orchestrator --mode mixed`,
+  `simulator/config.mixed.yaml`): the smoke's short backfill timeline (span at most 48 s <
+  W) with `dup_fraction` 0.3 and a 5 s shuffle; the seed is epoch ms, as in the plain smoke
+  (seeds 42-61 average 12.9 events and 3.9 copies). The SUMMARY
+  adds the messages, the copies and what the shuffle moved; its R0 also fails when the run's
+  rows differ from the messages.
+- **Tradeoffs and limits:**
+  - a `bad_first` copy is not arranged in a single-phase run: both copies can land in one
+    silver batch, where in-batch dedupe keeps the valid copy and no DLQ row is written
+    (R10c would say missing). So smoke-mixed sends no bad copies; slice 5b's two-phase send
+    puts the bad copy in an earlier batch. There, before any resolution, the valid copy is
+    stranded (D3.1): the Spark test shows R2 and R14 FAIL while R10a-c PASS;
+  - R0 counts rows by the run's own offset ranges: a re-send of the run under the same ids
+    (smoke-dupes' second send) is a run of its own with its own ranges;
+  - two real v4 manifests were added as fixtures (S4.2's `make smoke` and a 12-event
+    bad-data run), so v4 keeps tests on real files; `tests/fixtures/bad_run.json` was
+    regenerated by its builder (v5 fields only: same seed, messages and bad events).
+- **Tests.** Unit `tests/unit/test_mix_v5.py` (48): determinism, fractions, ids and lateness
+  unchanged, shuffle within its window, copies' bytes and places, bad copies keyed and
+  excluded from v4 bad events, config and CLI, the simulator run end to end with a fake
+  producer (and a failed copy: exit 1), the tracker, the v5 round trip, cap and 15 reader
+  refusals, R10c's bad-copy part, R4/R5 not checkable with bad copies, C6 at both calls,
+  the orchestrator's R0 and SUMMARY, smoke-mixed's config and size. The v4 version pins of
+  six unit files moved to 5. Spark: `test_verify_manifest` (v5 R0: copies expected, a
+  missing copy, duplicates beyond the copies; S4.2's real v4 file; the refusal),
+  `test_dlq_verify` (valid_first: no DLQ row, and a tampered row fails R10c; bad_first in
+  an earlier batch: R2 and R14, R10a-c PASS, a wrong reason fails R10c), `test_verify_labels`
+  (verify's stored verdicts are C6's).
+- **Gate.** Commit 25 `e693842`: `make lint` exit 0; `make test-unit` exit 0, 1159 passed;
+  the Spark gate (D3.5: every Spark file that imports a changed module, directly or not; one
+  container each) ran 16 files, all PASS: `test_verify_manifest` 21, `test_dlq_verify` 4,
+  `test_verify_labels` 14, `test_verify_oracle` 25, `test_dlq_oracle` 31, `test_dlq` 10,
+  `test_dlq_recovery` 7, `test_gold_oracle` 8, `test_gold` 16, `test_late_routing` 27,
+  `test_silver_stream` 7, `test_slice6_pins` 7, `test_recorded_cut_reads` 3,
+  `test_phase4_log_pins` 10, `test_replay` 16, `test_maintenance` 9; 0 OOM kills, 0 swap.
+  The largest test-container peak was 3.722 GiB of 4 GiB (`test_late_routing`, REPORTED;
+  3.658 GiB at commit 16).
