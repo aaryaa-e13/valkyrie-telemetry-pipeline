@@ -104,7 +104,9 @@ lint: ## Run ruff
 spark-build: dirs ## Build the Spark image (pyspark 4.1.4 + Kafka connector + Delta)
 	$(COMPOSE) --profile spark build spark
 
-spark-up: dirs ## Start the streaming job Kafka -> bronze -> silver + late Delta (background)
+# spark-up builds the image first (cached: a few seconds), as gold, verify and the smokes do:
+# without it, a code change would start the job on the old image (Phase 4 slice 1, S1.2).
+spark-up: dirs spark-image ## Build the image if code changed, then start the streaming job (background)
 	$(COMPOSE) --profile spark up -d spark
 
 spark-stop: ## Stop the streaming job gracefully (checkpoint keeps its position)
