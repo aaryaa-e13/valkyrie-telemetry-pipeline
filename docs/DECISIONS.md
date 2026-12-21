@@ -3154,3 +3154,45 @@ Plan `docs/plans/phase4-plan.md` section 10 (slice 5b).
     there is no room for a third Spark container beside them.
   - Whether 2.5 GiB holds, and what fills verify's non-heap memory, is measured in slice 6
     (NMT on verify's JVM during one full audit).
+
+### D4.6 Native Memory Tracking: where Spark's memory outside the heap goes (2026-12-21)
+Plan `docs/plans/phase4-plan.md` section 11 (slice 6); the owner's answer to slice 5b (0c).
+- **Why.** Three measurements ended in "native memory, cause not known": a test JVM's 485-700 MB
+  that no JVM counter covers (D3.5), the job's step after the warm-up (WHAT_BROKE, Phase 3
+  slice 3), and verify filling its 2 GiB limit (D4.5). The long chaos runs of slices 7-8 should
+  not start without knowing what grows.
+- **Words.** The *heap* is where Java objects live (`-Xmx` caps it). *Native memory* is
+  everything else the process holds: class metadata (metaspace), thread stacks, compiled code,
+  the garbage collector's own tables, buffers. *NMT* (Native Memory Tracking) is the JVM's
+  own count of it, by category. *Anon* is a container's memory that is not file cache.
+- **The option.** `SPARK_NMT=summary` (`make <target> NMT=1`) puts
+  `-XX:NativeMemoryTracking=summary` on the JVM's command line, through
+  `spark.driver.extraJavaOptions` (`streaming/config.py`, `streaming/spark_session.py`; the
+  Spark tests' own session too). It is **off by default**, and any other value is refused.
+  - Compose passes it to `spark` and `spark-tools`. `NMT=1` must be on **every** command of a
+    sequence: without it, `up -d` sees another setting and recreates the job's container.
+  - Only `summary`: `detail` also keeps call sites and costs more.
+- **The sampler** (`e2e/nmt.py`) makes one `docker exec` per container every 30 s, in this
+  order: the cgroup's anon; threads and RssAnon of each java and python process; a JVM's
+  biggest thread groups by name; then `jcmd VM.native_memory summary` for each JVM with NMT.
+  - `rest = anon - NMT committed (every JVM) - Python's RssAnon`: what no counter covers. It
+    can be negative (committed memory that was never touched), and there is no rest unless
+    every JVM of the container was read.
+  - jcmd is a JVM of its own (about 20 MB for 0.4 s, probed). It starts after anon is read, so
+    a reading never counts it, but the container's peak can.
+  - jcmd attaches with SIGQUIT, which would end a JVM that has no handler for it yet. The
+    script reads the handler mask in /proc first and skips such a JVM. This matters for
+    slice 7, which kills and restarts the job all the time.
+  - The parser refuses a summary whose categories do not add up to its total, so a category it
+    does not know cannot go missing silently.
+  - It runs beside the memory samplers of `bench/smoke_measure.py`, smoke-late and
+    smoke-faults. Without NMT it still reports threads and RssAnon.
+- **Rule fixed before the measurement** (plan section 11): NMT stays on for slices 7-8 if the
+  job's memory lines hold with it and its own category is at most 50 MB committed (read as
+  50,000,000 bytes, the stricter reading). Otherwise it is off, and that is REPORTED.
+- **Gate of commit 32 (`a68b993`, 2026-12-21): PASS.** `make lint` exit 0; `make test-unit` exit 0
+  (1244 passed). All 26 Spark test files, because the tests' shared `conftest.py` changed: one
+  container each, 4 GiB limit, NMT off, 292 tests passed, 0 OOM kills, 0 swap, 3 h 25 min.
+  - Highest anon peaks: test_late_routing 3.769 GiB, test_dlq_recovery 3.129, test_valid_copy
+    3.104, test_verify_labels 3.088, test_dlq_oracle 3.080, test_verify_oracle 3.079. Every
+    other file stayed under 3 GiB.
