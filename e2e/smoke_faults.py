@@ -26,7 +26,8 @@ after_control), each:
     after_resolutions): before step 2, P (simulator/config.tiny.yaml, --start-time
     30 min ago, every event with a bad_first copy) is sent with --two-phase
     (e2e.gated_send): its bad copies with the job running, dead-lettered (checked); its
-    valid copies are released in step 2, after A', while the job is down. Batch N then
+    valid copies are released in step 2, right after the stop and before B, so that
+    nothing is written between its two phases (its offsets stay contiguous). Batch N then
     holds them: late, like B. F4 adds: batch N's resolutions while down (none at
     after_silver, one valid_copy per P id at after_resolutions). F3 adds: one valid_copy
     resolution per P id from batch N, resolved_to late; the re-run wrote the resolutions
@@ -393,6 +394,35 @@ def finish_pair(gs: GatedSend) -> Manifest:
     return m
 
 
+def send_while_down(seeds: dict[str, int], gs: GatedSend | None, t_a_end: float,
+                    args: argparse.Namespace, a_config: str
+                    ) -> tuple[Manifest, Manifest, Manifest, Manifest | None]:
+    """Step 2: stop the job, then send P's valid copies (if any), B, C and A' while it is
+    down. Returns (B, C, A', P). Each send's offsets are checked for contiguity.
+
+    P's second phase goes right after the stop, before any other send: a run's offsets
+    are contiguous only when nothing else is written between its two phases (S5b.2,
+    docs/WHAT_BROKE.md). Batch N is the same either way: all of it is sent while down."""
+    try:
+        stop_gracefully()
+        snapshot(args.status_path)
+        p = finish_pair(gs) if gs is not None else None
+        start_b = (datetime.now(UTC) - B_AGO).replace(microsecond=0)
+        b = send(seeds["B"], ["--start-time", start_b.isoformat().replace("+00:00", "Z")],
+                 "B", args.manifest_dir)
+        wait_s = t_a_end + MAX_TIMELINE_S - W_S + C_MARGIN_S - time.time()
+        if wait_s > 0:
+            say(f"      waiting {wait_s:.0f} s so that C is on time by >= {C_MARGIN_S} s")
+            time.sleep(wait_s)
+        c = send(seeds["C"], [], "C", args.manifest_dir)
+        a2 = send(seeds["A"], [], "A'", args.manifest_dir, a_config)
+    except BaseException:
+        if gs is not None:                    # P may still wait at its gate: end it
+            gs.kill()
+        raise
+    return b, c, a2, p
+
+
 def run_silver_point(point: str, args: argparse.Namespace, out: dict[str, Any]) -> None:
     t0 = time.monotonic()
     base = int(time.time() * 1000)
@@ -417,26 +447,10 @@ def run_silver_point(point: str, args: argparse.Namespace, out: dict[str, Any]) 
     if pair:
         say("[1b] P, first phase: its bad copies (30 min ago) with the job running")
         gs = send_pair_phase1(seeds["P"], args, out)
-    say("[2] graceful stop; send B (30 min ago), C (on time), A' (A again) while down"
-        + ("; then P's valid copies" if pair else ""))
-    try:
-        stop_gracefully()
-        baseline, _ = snapshot(args.status_path)
-        start_b = (datetime.now(UTC) - B_AGO).replace(microsecond=0)
-        b = send(seeds["B"], ["--start-time", start_b.isoformat().replace("+00:00", "Z")],
-                 "B", args.manifest_dir)
-        wait_s = t_a_end + MAX_TIMELINE_S - W_S + C_MARGIN_S - time.time()
-        if wait_s > 0:
-            say(f"      waiting {wait_s:.0f} s so that C is on time by >= {C_MARGIN_S} s")
-            time.sleep(wait_s)
-        c = send(seeds["C"], [], "C", args.manifest_dir)
-        a2 = send(seeds["A"], [], "A'", args.manifest_dir, a_args.config)
-    except BaseException:
-        if gs is not None:                    # P waits at its gate: end it (interrupted)
-            gs.kill()
-        raise
+    say("[2] graceful stop; while down, send " + ("P's valid copies, then " if pair else "")
+        + "B (30 min ago), C (on time), A' (A again)")
+    b, c, a2, pm = send_while_down(seeds, gs, t_a_end, args, a_args.config)
     sends = [("A", a), ("B", b), ("C", c), ("A2", a2)]
-    pm: Manifest | None = finish_pair(gs) if gs is not None else None
     if pm is not None:
         sends.append(("P", pm))
     p_ids = ids(pm) if pm is not None else set()

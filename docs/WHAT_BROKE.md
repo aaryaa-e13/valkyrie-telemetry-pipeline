@@ -907,3 +907,26 @@ None of this touches the pipeline.
   command is within an approval. A block is a STOP, like the decision rules of plan 4b.
 - **Lesson:** an approval covers the step, not a way around a guard. When a guard says no,
   the answer goes to the owner.
+
+### smoke-faults accused its own sends of being another writer (Phase 4 slice 5b, S5b.2; my harness)
+- **Symptom:** on 2026-12-21 `make smoke-faults E2E_ARGS="--point after_silver --pair"` stopped
+  with exit 4 before its kill: "P: offsets not contiguous ... another writer was active during
+  the run". A failed harness check is a STOP, so the rest of the live batch did not run.
+- **Cause:** P is one simulator run sent in two phases. The harness sent its bad copies,
+  stopped the job, sent B, C and A', and only then released P's valid copies. Kafka numbers
+  the messages of a partition in arrival order, so P's own offset range held the others': 20
+  of its 30 slots in partition 2 and 5 of 19 in partition 3, exactly the messages of B, C and
+  A'. The check that a run has no holes in its range could never pass in that order.
+- **Outcome:** no harm to the data. The harness restarted the job normally, and batch 354 took
+  all of it: 0 ids missing, 0 stored twice, P's 12 valid copies in late with one resolution
+  each. But no kill happened, so that run proved nothing about the crash.
+- **Why no test saw it:** the unit tests covered the pieces (the two-phase send, the pure
+  checks). None played the sends in their order.
+- **Fix:** P's second phase goes right after the stop, before B, C and A' (`send_while_down`
+  in `e2e/smoke_faults.py`). The check stays as strict as it was. Batch N holds the same
+  messages, because all of them are sent while the job is down.
+- **Test:** `tests/unit/test_pair_send_order.py` plays the whole order through the harness's own
+  functions and the real simulator, against a fake broker that numbers the offsets, and
+  checks every run's contiguity. On the old order it fails with the message of S5b.2.
+- **Lesson:** a harness that checks a sequence needs a test of the sequence, not only of its
+  parts.
