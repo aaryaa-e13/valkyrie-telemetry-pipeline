@@ -49,6 +49,10 @@ dashboard/ tests/chaos/ docs/ docker/ Makefile README.md
 - If Claude Code's permission check blocks a command, STOP and tell the owner.
   Never run it again to get past the block, even when the command is within an
   approval: a block is a STOP.
+  - One exception: the check gives *no verdict* on a command that only reads.
+    Never run it again: leave it out, say so in the report, and go on only with
+    steps that do not need it. A refusal, or no verdict on anything that writes,
+    is a STOP.
 - Deleting: Claude Code may delete its own temporary files in its session
   scratchpad. Anything in the repo, `data/`, `manifests/`, backups or the owner's
   Windows logs folder needs the owner's OK first.

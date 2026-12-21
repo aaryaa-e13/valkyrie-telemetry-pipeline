@@ -525,6 +525,10 @@ None of this touches the pipeline.
 - **Phase 4 item (not now):** find the uncounted native memory with JVM Native Memory
   Tracking (`-XX:NativeMemoryTracking=summary` on a test JVM), and watch thread counts per
   file and in the live job.
+  - **Measured in Phase 4 slice 6 (D4.6), on `test_late_routing`:** with a full 2 GiB heap, NMT
+    counts 600-660 MiB outside the heap (metaspace, code, GC tables, stacks). About 350 MiB
+    (at most 405) stays uncounted, inside the java process. Which code holds it: UNVERIFIED.
+  - Its 3.7 GiB peak is two JVMs at once: the start-up tests run the pipeline in a subprocess.
 - **Lesson:** one long-lived test JVM is shared state too. Measure live heap per test
   (after a GC) before reading an out-of-memory error as a code bug.
 
@@ -613,7 +617,8 @@ None of this touches the pipeline.
   without a decision.
 - **Later:** the limit went to 2 GiB in Phase 3 slice 3 (D3.8, Q1 A). On 2026-12-21 a verify of
   the whole history filled that too and swapped 23 MiB (Phase 4 S5b.5), so it is now 2.5 GiB
-  (D4.5). What fills it is measured in Phase 4 slice 6.
+  (D4.5). Slice 6 measured the same audit there: peak 2.202 GiB, 0 swap. The heap fills its
+  1 GiB, NMT counts about 530 MiB more, Python takes 160, and about 510 is uncounted (D4.6).
 
 ### Deleting `commits/1` alone did not make "a batch in flight" (Phase 3 slice 3, my test)
 - **Symptom:** in the test that makes P == C + 1 by deleting the checkpoint's `commits/1`
@@ -676,6 +681,10 @@ None of this touches the pipeline.
 - **Fix: none.** Known limit: a native warm-up step after smoke 3. Where the native memory
   goes (malloc arenas, thread stacks, direct buffers) is not known: measuring it needs the
   JVM's Native Memory Tracking (a start-up flag), planned for Phase 4.
+- **Measured in Phase 4 slice 6 (D4.6):** over 5 smokes the uncounted part grew 166 -> 344 MiB,
+  most of it by smoke 3, and 411 in smoke-late. It is not thread stacks (at most 64 MiB) and not
+  direct buffers (NMT counts those: under 10 MiB). What it is stays UNVERIFIED. The last step
+  (+0.092 GiB, 4 -> 5) was mostly Java heap.
 
 ### The job's recorded image ID was not the tag's image ID (Phase 3 slice 3-4)
 - **Symptom:** the streaming job recorded image `cf756a…`, but `valkyrie-spark:dev`

@@ -3196,3 +3196,40 @@ Plan `docs/plans/phase4-plan.md` section 11 (slice 6); the owner's answer to sli
   - Highest anon peaks: test_late_routing 3.769 GiB, test_dlq_recovery 3.129, test_valid_copy
     3.104, test_verify_labels 3.088, test_dlq_oracle 3.080, test_verify_oracle 3.079. Every
     other file stayed under 3 GiB.
+- **Landed (live, 2026-12-21, NMT on throughout): every run PASS**, no memory line crossed, 0 OOM
+  kills, 0 swap.
+  - **S6.1** 5 x `make smoke` on one Spark start, then `make smoke-late`, then `make spark-stop`
+    (exit 0). Job peaks (docker stats): 1.241, 1.488, 1.538, 1.598, 1.690 GiB, then 2.537 in
+    smoke-late (line 2.8). Growth after the warm-up: +0.060 (3 -> 4) and **+0.092 (4 -> 5), just
+    under the 0.1 line**. Heap at most 1.184 GiB, GC at most 0.48 %.
+  - **S6.3** the full audit (`LAYER=all --gold --all-replays`, 10 replays, 15 gold runs): PASS in
+    678 s. **Verify's 2.5 GiB limit holds:** peak 2.202 GiB, 0 swap (S5b.5 filled 2 GiB and
+    swapped 23 MiB on the same 10 replays and 15 gold runs).
+  - **S6.2** `test_late_routing` with NMT: 27 passed, anon 3.732 GiB of 4 (3.769 without NMT).
+- **Where the memory goes** (MiB, at each run's highest reading):
+
+  | | Job, smoke 1 | Job, smoke 5 | Job, smoke-late | Verify, audit | Test JVMs |
+  |---|---|---|---|---|---|
+  | Anon | 1242 | 1705 | 2560 | 2206 | 3804 |
+  | Java heap (committed) | 472 | 686 | 1324 | 1010 | 2266 |
+  | Counted by NMT outside the heap | 491 | 563 | 712 | 528 | 988 |
+  | Python | 112 | 112 | 113 | 162 | 153 |
+  | Rest: no counter covers it | 166 | 344 | 411 | 506 | 396 |
+
+  - Outside the heap, the biggest categories in smoke-late are metaspace 253, code 157, GC 106
+    and thread stacks 52.
+  - The rest is inside the java process: java's own RssAnon minus NMT's total gives nearly the
+    same number. So it is memory native code takes without NMT seeing it. Which code is
+    UNVERIFIED (candidates: compression libraries, and freed memory the C allocator keeps).
+  - From smoke 1 to 5 the job grew 463 MiB: heap 214, rest 178 (most of it by smoke 3), other
+    counted memory 72. **The 4 -> 5 step is mostly heap** (+74 of +90 MiB), which `-Xmx1536m` caps.
+  - Threads: at most 581 in the job, about 90 once it is idle. They are pools that Spark fills
+    and lets go; stacks cost at most 64 MiB.
+  - The test container's peak is **two JVMs at once**: the start-up tests of `test_late_routing`
+    run the real pipeline in a subprocess (about 500-640 MiB) beside the session's JVM.
+- **NMT stays on for slices 7-8** (the rule above): the job's lines held, and NMT's own category
+  was at most 21.9 MiB in the job, 16.2 in verify and 19.4 in the test JVM.
+- **smoke-late against runs without NMT.** The plan's reference, the Phase 3 gate (2.417 GiB), was
+  the lowest of four earlier runs: 2.417, 2.458, 2.491 (S2.3) and 2.556. With NMT: 2.537, inside
+  that range. Against S2.3 it is +0.046 GiB (docker stats) or +0.061 (the cgroup's own peak, which
+  has file cache: 2.502 -> 2.563). One run each, so this is not a measured cost of NMT.

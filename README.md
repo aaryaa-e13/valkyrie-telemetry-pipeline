@@ -422,7 +422,7 @@ in docs/DECISIONS.md and docs/WHAT_BROKE.md.
 | `streaming/` | Spark jobs (bronze, silver, replay, gold, maintenance), quality gates, watermark and oracle rules, leases, start-up guards, verify, test-only fault hooks |
 | `common/` | Manifest reader, Delta log reader and logging, shared by the laptop and the containers |
 | `e2e/` | Orchestrators for `demo`, `smoke`, `smoke-dupes`, `smoke-restart`, `smoke-late`, `smoke-faults`, `smoke-bad`, `smoke-replay`, `smoke-gold`, `smoke-mixed`, `smoke-validcopy`; the replay, gold and maintenance wrappers; the timing check |
-| `bench/` | Timing probes used for D2.4; the memory and batch-time measurer for the smoke runs (Phase 3) |
+| `bench/` | Timing probes used for D2.4; the memory and batch-time measurer for the smoke runs (Phase 3; with `NMT=1` also the JVM's native memory, `e2e/nmt.py`, D4.6) |
 | `tests/` | Unit tests, Spark tests, manifest fixtures |
 | `research/` | One-off research outside the pipeline: real match data vs the simulator (counts only) |
 | `docker/`, `docker-compose.yml` | Images and services (Compose profiles keep memory use low) |
