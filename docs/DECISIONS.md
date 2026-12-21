@@ -1486,6 +1486,13 @@ said "heap peak <= 0.66 GiB", but after_silver's heap peak was 0.781 GiB.)
   the gap is provable now.
 - **Tradeoff:** until Phase 4, such a case fails verification loudly instead of being
   repaired. It cannot occur with Phase 3's simulator modes.
+- **Built in Phase 4 slice 5b (D4.5, 2026-12-21).** As planned above, with one point made
+  exact: the step finds its ids from batch N's own stream rows in silver and late (by
+  query and batch id, `origin IS NULL`), never from what an attempt inserted, so a re-run
+  after a kill between the silver write and the step still writes them. R15 judges it; R14
+  stays as the detector and now PASSes. The real-path tests flipped to "accepted and
+  resolved"; the R14 tamper test now builds the stranded state by hand and still fails
+  exactly R14.
 
 ### D3.2 Slice 0: what Spark 4.1.4 and Delta 4.4.1 do, pinned before building (2026-11-26)
 Throwaway probes ran in `spark-tools` (`./data` read-only) and wrote only to the container's
@@ -2979,3 +2986,128 @@ Plan `docs/plans/phase4-plan.md` section 9 (slice 5a).
   - Not shown by this run: both copies came in the same bronze and silver batch, so the
     in-batch dedupe removed them. A copy in a later batch (insert-if-absent MERGE) is shown
     by `make smoke-dupes` and the Spark tests. No bad copies (slice 5b).
+
+### D4.5 A valid copy resolves the open DLQ entry: D3.1's repair (2026-12-21)
+Plan `docs/plans/phase4-plan.md` section 10 (slice 5b).
+- **Why.** D3.1: until now the first decision for an id was final, so a valid copy that
+  arrived after a bad copy of the same `event_id` was counted (`dup_of_dlq`,
+  `late_dup_of_dlq`) and never inserted. The valid event stayed only in bronze, and R14
+  failed loudly. Slice 5a made the case reproducible (bad copies, `bad_first`); this slice
+  repairs it.
+- **The step** (`streaming/silver.py`, `write_resolutions`). The write order per batch is now
+  DLQ -> late -> silver -> **resolutions** -> the cut -> the control row -> `commits/N`.
+  - The valid copy goes to silver or late like any other row, by its own batch's watermark
+    (R6 unchanged). The in-batch dedupe already prefers a valid copy, and nothing is
+    classified against D_open any more: `read_d_open` and `_in_dlq` are gone.
+  - After the data writes, the step reads D_open (keyed DLQ rows with no resolution). Then
+    it takes **batch N's own rows** from silver and late: `silver_query_id` and
+    `silver_batch_id` equal to this batch's, and `origin IS NULL` (stream rows only). The
+    ids that are still open get one resolution each: `resolved_by = 'valid_copy'`,
+    `replay_id` NULL, `resolved_to` = the table that holds the row,
+    `resolved_query_id` / `resolved_batch_id` = this batch, `rules_version_used` = the
+    batch's rules version, `resolved_at` = the batch's start. The write is
+    insert-if-absent on `dlq_key` (anti-join with the present keys, then the MERGE with an
+    exact expected count).
+  - **Never from what this attempt inserted.** The ids come from the tables, so a re-run
+    after a kill between the silver write and this step still writes them (its own
+    inserts are 0 there). After a kill behind the step, the entries are no longer open and
+    nothing is written. The Spark tests kill the batch after each write, for a silver and
+    a late valid copy, and assert one resolution in the end, written by whichever attempt
+    reached the step.
+  - Cost: the step first intersects the plan's accepted ids with D_open (a superset of the
+    answer). A batch with none reads no table and commits nothing, so a batch with no valid
+    copy pays only the D_open read that `read_d_open` used to do (`d_open_read_ms` now
+    times it here).
+  - A keyless entry (keyed by offset) is never in D_open, so a valid copy never resolves
+    it. An open id that is accepted but has no stream row of batch N is a state the
+    stream does not make. It means the id was accepted before, or is held by a replay row.
+    It is left open and logged as a WARNING. R9 reports that state.
+  - **No schema change.** The resolutions table has had every column since Phase 3
+    slice 3, and its comment already named `valid_copy`. No control-row column was
+    added: the step's counts go to the batch log (`valid_copy_open_accepted`,
+    `valid_copy_resolutions`, `..._inserted_this_attempt`, `resolutions_ms`).
+    `dup_of_dlq` and `late_dup_of_dlq` stay in the control row (R8's equations and R14 read
+    them) and are now always 0.
+- **Replay** is unchanged. It selects D_open at its own before-cut, so an entry a valid copy
+  resolved is never selected (Spark test). Replay needs the job quiescent (P == C == T)
+  plus the writer lease, so the stream and a replay never interleave. A replay row keeps
+  its DLQ entry's batch id, which is why the step reads stream rows only.
+- **R15** (verify, `oracle_dlq.r15_check`, `verify_manifest.r15_section`), for a v5 run
+  with bad copies:
+  - each `bad_first` id has exactly one row in S ∪ L, its DLQ entry, and exactly one
+    resolution: `valid_copy`, no replay id, `resolved_to` = the row's table, and the
+    resolving (query, batch) = the row's;
+  - each `valid_first` id has one row and no resolution;
+  - no `valid_copy` resolution exists for a run id that is not listed as `bad_first`;
+  - lake-wide, on every run: each `valid_copy` resolution has key `id:<event_id>`, no
+    replay id, a resolving batch, its keyed DLQ row, and exactly one stream row in the
+    table it names, from that batch.
+  A run without bad copies gets "not checkable" (with the lake-wide count), unless the
+  lake part fails. That a `valid_first` copy was counted in `rejected_dup_of_accepted` is
+  checked by `make smoke-validcopy`, which knows the batches: verify cannot tie a rejected
+  copy's bronze row to a silver batch. R14 stays as the detector, and must PASS.
+- **The two-phase send** (`simulator/main.py --two-phase`, `schedule.two_phase`). It is a
+  CLI flag only, not a config field, so the manifest is unchanged. Phase 1 sends the first
+  message of every pair: the bad copies (`bad_first`) or the paired originals
+  (`valid_first`). The run flushes, prints one `PHASE1 {json}` line (messages, ids,
+  unacknowledged) and waits for one line on stdin. On `go` it sends the rest. Any other
+  answer, or end of input, ends the run as interrupted (exit 130, manifest written).
+  The flag is refused without bad copies, in realtime pace, and with `--dry-run`.
+  `e2e/gated_send.py` drives it through `docker compose run -T` (stdin passes through:
+  probed with the local simulator image, no Kafka write).
+- **End to end.**
+  - `make smoke-validcopy` (`e2e/smoke_validcopy.py`, `simulator/config.validcopy.yaml`:
+    3 matches of 20-30 s, about half of the events with a bad copy, span at most 53 s < W)
+    runs V1 `bad_first`, then V2 `valid_first`. Each run is sent in two phases with the job
+    running. Before phase 2 the harness checks that the job decided every first message by
+    batch B1. After phase 2 it checks:
+    - V1: each copy's DLQ row is from a batch <= B1, and its valid row and its one
+      `valid_copy` resolution are from the same batch > B1;
+    - V2: the copies are `rejected_dup_of_accepted` in the batches after B1, with no DLQ
+      row and no resolution;
+    - verify: R0, R1-R3, R8, R9, R10a-c, R14 and R15 PASS.
+  - `make smoke-faults E2E_ARGS="--point after_resolutions"` (new point) and
+    `"--point after_silver --pair"` add P: a tiny run 30 minutes old in which every event
+    has a `bad_first` copy. Its bad copies are sent with the job running and
+    dead-lettered, and its valid copies are released while the job is down, so batch N
+    holds them (late, like B). While down: after_silver has no resolution of batch N yet;
+    after_resolutions has one per P id. After the restart: exactly one per P id from batch
+    N, `resolved_to` late, and the resolutions version moved by one commit (after_silver,
+    the re-run) or none (after_resolutions). The control row records the version it reads.
+    Verify P: all late, R14 and R15 PASS.
+  - The fault point fires only when this attempt inserted at least one resolution; its
+    marker records how many.
+- **Measuring.** `bench/cgroup_sampler.py` also reads `file` (the page cache) from
+  `memory.stat`, with the anon / file split at the highest `memory.current`: Kafka's memory
+  is reported in two parts, since page cache can be reclaimed and anon cannot.
+  `bench/smoke_measure.py --save-output` keeps a target's whole output.
+- **Tradeoffs and limits:**
+  - the step reads silver (pruned to the batch's on-time dates) and late only when the
+    batch has an accepted id that is open; with no bad copies that never happens;
+  - the WARNING case (an open id accepted before) is reported, not repaired: the stream
+    cannot tell which copy is right, and R9 fails on it;
+  - smoke-faults' P resolves to late only; `resolved_to = silver` is shown by
+    smoke-validcopy V1 and the Spark tests.
+- **Tests.**
+  - Unit: `tests/unit/test_validcopy.py` (46): the split, the gated run with a fake
+    producer, the stdin gate, the handshake with a real child process, the config's span,
+    the fault point, the harness's checks, R15's pure check, and the write order pinned
+    from the source. The fault tests in `test_faults.py` now expect the marker's new
+    field.
+  - Spark: `test_valid_copy.py` (11): the three orders, a late valid copy with a kill
+    after each write, the open ids left alone, a replay after a resolution, and verify on
+    v5 bad_first (late) and valid_first.
+  - Spark tests changed from "stranded" to "resolved": `test_dlq`, `test_dlq_recovery` (a
+    resolutions crash point), `test_dlq_verify`, and `test_dlq_oracle` (the R14 tamper now
+    builds a pre-5b lake by hand: R14 still fails on it).
+  - `test_gold` follows the new signatures.
+- **Gate.** Commit 28 `911c10a`: `make lint` exit 0; `make test-unit` exit 0, 1207 passed;
+  the Spark gate (D3.5: every Spark file that imports a changed module, directly or not; one
+  container each) ran 19 files, all PASS: `test_valid_copy` 11, `test_dlq` 10,
+  `test_dlq_recovery` 8, `test_dlq_verify` 4, `test_dlq_oracle` 31, `test_gold` 16,
+  `test_verify_manifest` 21, `test_verify_labels` 14, `test_verify_oracle` 25,
+  `test_gold_oracle` 8, `test_late_routing` 27, `test_silver` 12, `test_silver_stream` 7,
+  `test_slice6_pins` 7, `test_recorded_cut_reads` 3, `test_phase4_log_pins` 10,
+  `test_replay` 16, `test_maintenance` 9, `test_log_protect_op` 1; 0 OOM kills, 0 swap. The
+  largest test-container peak was 3.680 GiB of 4 GiB (`test_late_routing`, REPORTED;
+  3.722 GiB at commit 25).
