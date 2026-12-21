@@ -34,7 +34,7 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 
 .PHONY: help env up down ps logs topics describe-topic venv sim-dry sim-local sim-tiny sim \
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
-	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes smoke-mixed smoke-validcopy e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop faults-config-check replay replay-unlock smoke-replay \
+	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes smoke-mixed smoke-validcopy e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop chaos faults-config-check replay replay-unlock smoke-replay \
 	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
 	delta-compat jars-lock
 
@@ -103,8 +103,8 @@ timing-check: ## Read a run back from Kafka: was any event sent before its event
 	@test -n "$(MANIFEST)" || (echo "usage: make timing-check MANIFEST=manifests/run_X.json" && exit 2)
 	@$(PY) -m e2e.timing_check --manifest $(MANIFEST) $(TIMING_ARGS)
 
-test-unit: ## Run unit tests (no Docker needed)
-	$(PY) -m pytest tests/unit -q
+test-unit: ## Run unit tests and the chaos harness's own tests (no Docker needed)
+	$(PY) -m pytest tests/unit tests/chaos -q
 
 lint: ## Run ruff
 	$(VENV)/bin/ruff check .
@@ -297,6 +297,9 @@ smoke-faults: dirs up e2e-images ## SIGKILL a job at a write boundary, recover, 
 
 smoke-stop: dirs up e2e-images ## Stop the job at fixed moments of its start-up: exit 0, nothing written (E2E_ARGS="--fresh": scratch lake; D4.3)
 	$(PY) -m e2e.smoke_stop $(E2E_ARGS)
+
+chaos: dirs up e2e-images ## One chaos round: 10 seeded kills and restarts under load, then judge (E2E_ARGS="--round 1|2|3|4"; ~25-35 min; D4.7)
+	$(PY) -m e2e.chaos $(E2E_ARGS)
 
 faults-config-check: ## Default compose config must not mention the fault hooks or the scratch lake: prints 0
 	@n=$$($(COMPOSE) --profile spark --profile tools --profile sim --profile batch config | grep -c 'VALKYRIE_FAULT\|/data/scratch' || true); \

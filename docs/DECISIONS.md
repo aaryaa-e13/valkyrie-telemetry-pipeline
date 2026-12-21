@@ -3233,3 +3233,52 @@ Plan `docs/plans/phase4-plan.md` section 11 (slice 6); the owner's answer to sli
   the lowest of four earlier runs: 2.417, 2.458, 2.491 (S2.3) and 2.556. With NMT: 2.537, inside
   that range. Against S2.3 it is +0.046 GiB (docker stats) or +0.061 (the cgroup's own peak, which
   has file cache: 2.502 -> 2.563). One run each, so this is not a measured cost of NMT.
+
+### D4.7 Chaos rounds: the job is killed at seeded random moments (2026-12-21)
+Plan `docs/plans/phase4-plan.md` section 12 (slice 7); the owner's additions are in 0c and 0d.
+- **Why.** `make smoke-faults` (D2.6, D3.10, D4.5) kills the job at write boundaries that we
+  chose. A bug between them, or one that needs several kills in a row, would not show. Here the
+  moments are random, and each start has to clean up after the stop before it.
+- **A round** (`e2e/chaos.py`, `make chaos E2E_ARGS="--round N"`): ten times start the job, wait,
+  stop it. Then a last start until everything sent is through silver, a graceful stop, and the
+  judging. Eight stops come 0-60 s after both queries logged "query started"; two come 1-40 s
+  after the container's start, inside the start-up.
+
+  | Round | Seed | Stops | Data sent meanwhile |
+  |---|---|---|---|
+  | R1 | 20261221 | 10 SIGKILL | realtime run: late events, 5 % duplicates, 5 s shuffle (247 messages, 8.9 min) |
+  | R2 | 20261222 | 10 SIGKILL | a bad_first run whose valid copies go to silver, and 3 smoke-config runs |
+  | R3 | 20261223 | 5 SIGTERM, 5 SIGKILL | as R1, another seed (242 messages, 8.7 min) |
+  | R4 | 20261224 | 10 SIGKILL, all after "query started" | one backfill run at 0.4 messages/s; only by the coverage rule |
+
+- **Random, but fixed before any round.** The seeds are the date and the three numbers after it,
+  not chosen by trying. Every stop and every data seed follows from them, and
+  `tests/chaos/test_chaos_plan.py` pins all four schedules. A round is never run twice: the
+  harness refuses if a manifest with one of its data seeds exists.
+  - Tradeoff: a kill's exact place still depends on the laptop's timing. So the harness reads
+    where each stop landed, and does not claim that a seed reproduces it.
+- **Where a stop landed** is read from what it left behind: start-up (not both "query started"
+  lines), inside a silver batch (`offsets/N` without `commits/N`), inside a bronze batch, or idle.
+  Both queries run at once, so one stop can count for silver and bronze. For a silver batch the
+  last completed write comes from the tables' versions against the control row of batch N - 1.
+- **Coverage rule, fixed before any round:** R1-R3 together need at least 5 stops inside a silver
+  batch, 3 inside a bronze batch and 4 in start-up. If not, R4 runs once; no further round.
+- **R2's sends** (four for ten stops) happen while the job is down, before the running stops whose
+  drawn delay is nearest 18 s, the middle of the first silver batch after a restart. The sends
+  are placed after the draw; the stops do not move.
+- **The judge** (`e2e/chaos_judge.py`) uses two independent readers. A problem in either is a STOP.
+  - verify's oracle for every run (R0-R12, R14, R15), and gold with R13. R4/R5 may be "not
+    checkable" for a run whose events waited longer than the watermark during the restarts (D4.2).
+    The last smoke-config run is the newest in event time, so there they can be judged.
+  - A count without Spark, from the Delta logs: every delivered id exactly once in silver ∪ late,
+    bronze rows == delivered messages, and no offset, id or batch twice in the whole lake.
+  - Every start must be accepted, SIGKILL must give exit 137 without an OOM kill, SIGTERM exit 0.
+    **143 is accepted, and reported, only before the stop handlers are in place** and with
+    nothing written (owner, 0c).
+  - `tests/chaos/` plants a lost event, duplicates and a refused restart in rounds that else PASS,
+    and checks that each FAILs. A fake job drives all four rounds through the harness.
+- **Restarts are `docker start`** of the same container, so its settings (NMT on) stay. Only a
+  round's first start goes through Compose.
+- **At the first problem the round halts:** the job is not started again and nothing is re-run.
+- **Memory:** the lines of D2.5 (container 2.8 GiB, heap 1.6 GiB, GC 10 %) per start-to-stop
+  segment. The growth line needs warm-up runs on one Spark start, so it does not apply here.
