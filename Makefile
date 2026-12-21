@@ -16,6 +16,16 @@ SEED ?= 42
 # generated in Python like `make smoke` does).
 FRESH_SEED = $(if $(filter file,$(origin SEED)),$(shell $(PY) -c "import time; print(time.time_ns() // 1_000_000)"),$(SEED))
 
+# NMT=1: Spark's JVM counts its own native memory (Native Memory Tracking, D4.6), for the job,
+# verify and the Spark tests: make smoke NMT=1. e2e/nmt.py reads it. Off by default. Pass it to
+# EVERY command of a sequence: without it `up -d` sees another setting and recreates the job.
+ifneq ($(filter-out 0 1,$(NMT)),)
+$(error NMT must be 1 (on) or 0 (off), got '$(NMT)')
+endif
+ifeq ($(NMT),1)
+export SPARK_NMT := summary
+endif
+
 .DEFAULT_GOAL := help
 
 .PHONY: dirs

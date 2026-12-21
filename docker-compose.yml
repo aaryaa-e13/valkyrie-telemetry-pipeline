@@ -133,6 +133,9 @@ services:
     environment:
       SPARK_MASTER: ${SPARK_MASTER:-local[4]}
       SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-1536m}
+      # "summary" = the JVM counts its own native memory (make ... NMT=1; e2e/nmt.py, D4.6).
+      # Empty = off. A changed value makes `up -d` recreate the job's container.
+      SPARK_NMT: ${SPARK_NMT:-}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       TOPIC_NAME: ${TOPIC_NAME:-game-events}
       TRIGGER_INTERVAL: ${TRIGGER_INTERVAL:-10 seconds}
@@ -198,6 +201,7 @@ services:
     pull_policy: never                        # never try Docker Hub for a local image
     environment:
       SPARK_LOCAL_DIRS: /tmp/spark-local
+      SPARK_NMT: ${SPARK_NMT:-}                 # as in `spark`
       LOG_LEVEL: INFO
     volumes:
       - type: bind

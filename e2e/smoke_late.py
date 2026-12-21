@@ -37,7 +37,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from e2e import catchup, silver_checks
+from e2e import catchup, nmt, silver_checks
 from e2e.docker_ops import CommandError, container_logs
 from e2e.orchestrator import (
     EXIT_PASS,
@@ -188,7 +188,8 @@ def tables(o: dict[str, Any]) -> list[str]:
 
 
 class MemorySampler:
-    """e2e.memory_sampler in a child process; stopped by a file (no Kafka, no writes)."""
+    """e2e.memory_sampler and e2e.nmt (the job's threads and, with NMT on, its native memory,
+    every 30 s; D4.6) in child processes; stopped by a file (no Kafka, no writes)."""
 
     def __init__(self, label: str) -> None:
         self._stop = Path(tempfile.mkdtemp(prefix="smoke_late_")) / "stop"
@@ -197,9 +198,16 @@ class MemorySampler:
              "--seconds", "1500", "--label", label,
              "--container-peak-gib", str(CONTAINER_PEAK_GIB)],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self._nmt = nmt.Child(self._stop, [SPARK_CONTAINER], max_seconds=1500)
 
     def stop(self) -> dict[str, Any]:
+        """The memory report; its `nmt` part has no series (it goes into the SUMMARY line)."""
         self._stop.touch()
+        memory = self._memory()
+        memory["nmt"] = nmt.without_series(self._nmt.result())
+        return memory
+
+    def _memory(self) -> dict[str, Any]:
         try:
             out, _ = self._proc.communicate(timeout=120)
         except subprocess.TimeoutExpired:

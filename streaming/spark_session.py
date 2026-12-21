@@ -17,6 +17,8 @@ from collections.abc import Mapping
 
 from pyspark.sql import SparkSession
 
+from streaming.config import nmt_java_options_from_env
+
 SNAPSHOT_PARTITIONS_CONF = "spark.databricks.delta.snapshotPartitions"
 # Every table a session of ours creates gets delta.enableExpiredLogCleanup = false, so Delta
 # never deletes its old commit files (Phase 4 slice 1, D4.0 D1, D4.1). Delta merges
@@ -34,6 +36,16 @@ DELTA_CONF: dict[str, str] = {
 }
 
 
+def nmt_conf() -> dict[str, str]:
+    """The session setting for Native Memory Tracking (SPARK_NMT), or {} when it is off.
+
+    It works like spark.driver.memory: PySpark passes it to the JVM launcher, so it must be
+    set before the JVM starts (VERIFIED with jcmd VM.command_line, D4.6).
+    """
+    options = nmt_java_options_from_env()
+    return {"spark.driver.extraJavaOptions": options} if options else {}
+
+
 def build_spark(app_name: str, master: str, driver_memory: str,
                 shuffle_partitions: int = 8,
                 extra: Mapping[str, str] | None = None,
@@ -49,7 +61,7 @@ def build_spark(app_name: str, master: str, driver_memory: str,
         master: e.g. "local[4]".
         driver_memory: JVM heap, e.g. "2g".
         shuffle_partitions: the default 200 is for clusters, not a laptop.
-        extra: further settings, applied last.
+        extra: further settings, applied last (they win over the ones set here).
         delta_snapshot_partitions: tasks Delta uses to rebuild a table snapshot;
             None keeps Delta's default (50). See DECISIONS D2.3.
     """
@@ -61,7 +73,7 @@ def build_spark(app_name: str, master: str, driver_memory: str,
         .config("spark.sql.shuffle.partitions", str(shuffle_partitions))
         .config("spark.ui.showConsoleProgress", "false")
     )
-    conf = dict(DELTA_CONF)
+    conf = {**DELTA_CONF, **nmt_conf()}
     if delta_snapshot_partitions is not None:
         conf[SNAPSHOT_PARTITIONS_CONF] = str(delta_snapshot_partitions)
     for key, value in {**conf, **(extra or {})}.items():

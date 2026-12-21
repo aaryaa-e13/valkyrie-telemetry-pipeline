@@ -4,7 +4,9 @@ Wraps ONE make target (the target itself does the Kafka writes; this script does
 
     1. starts e2e.memory_sampler (docker stats + Spark REST /executors), stopped by a file,
        and bench.cgroup_sampler (every valkyrie-* container's cgroup files, the laptop
-       sum; slice 3, D3.8) with the same stop file;
+       sum; slice 3, D3.8) with the same stop file; and e2e.nmt (Phase 4 slice 6, D4.6):
+       every Spark container's threads and, for a JVM started with NMT=1, its native memory
+       (`nmt`; left out with --no-sampler, where the target samples the job itself);
     2. runs `make <target>` and keeps its full output;
     3. reads `docker logs valkyrie-spark` for the run's window and keeps every
        "batch progress" line with input rows (silver and bronze);
@@ -43,6 +45,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from e2e import nmt
 from e2e.orchestrator import VERIFY_REPORT_DIR_ENV
 
 CONTAINER = "valkyrie-spark"
@@ -132,6 +135,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="the target samples memory itself (smoke-late)")
     p.add_argument("--save-output", type=Path,
                    help="also write the target's whole output to this file")
+    p.add_argument("--nmt-interval", type=float, default=30.0,
+                   help="seconds between two readings of e2e.nmt")
     a = p.parse_args(argv)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     started_before = spark_started_at()
@@ -145,6 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     cgroups = subprocess.Popen(
         [sys.executable, "-m", "bench.cgroup_sampler", "--until-file", str(stop)],
         stdout=subprocess.PIPE, text=True)
+    native = None if a.no_sampler else nmt.Child(stop, [nmt.EVERY_SPARK], a.nmt_interval)
     reports = a.out.parent / "verify"
     before = set(new_files(reports, set()))
     m0 = time.monotonic()
@@ -157,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
         out, _ = sampler.communicate(timeout=120)
         line = next((x for x in out.splitlines() if x.startswith("MEMORY ")), None)
         memory = json.loads(line[len("MEMORY "):]) if line else None
+    native_memory = None if native is None else native.result()
     c_out, _ = cgroups.communicate(timeout=120)
     c_line = next((x for x in c_out.splitlines() if x.startswith("CGROUPS ")), None)
     containers = json.loads(c_line[len("CGROUPS "):]) if c_line else None
@@ -187,13 +194,15 @@ def main(argv: list[str] | None = None) -> int:
         "bronze_add_batch_ms": [b["add_batch_ms"] for b in batches if b["query"] == "bronze"],
         "steps": step_timers(log_lines, started_before != started_after and bool(silver)),
         "files_read": files_read(summary),
-        "memory": memory, "containers": containers, "summary_line": summary,
+        "memory": memory, "containers": containers, "nmt": native_memory,
+        "summary_line": summary,
         "verify_reports": new_files(reports, before),
         "output_tail": text.splitlines()[-25:],
     }
     with a.out.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(doc) + "\n")
-    print(json.dumps({k: v for k, v in doc.items() if k != "output_tail"}, indent=1))
+    print(json.dumps({k: v for k, v in doc.items() if k not in ("output_tail", "nmt")},
+                     indent=1))
     return run.returncode
 
 
