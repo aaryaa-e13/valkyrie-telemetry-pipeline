@@ -212,9 +212,11 @@ services:
         read_only: true
         bind:
           create_host_path: false
-    # verify keeps a 1g driver heap; 2g (was 1536m) gives native memory room: slice 2
-    # verify reached 1.5 GiB once (D3.7 results; D3.8 Q1 A). Not a bigger JVM.
-    mem_limit: ${SPARK_TOOLS_MEM_LIMIT:-2g}
+    # verify keeps a 1g driver heap; the rest is room for native memory, not a bigger JVM.
+    # 1536m -> 2g in Phase 3 (D3.7 results; D3.8 Q1 A); 2g -> 2.5g (2560m) in Phase 4: a verify
+    # of the whole history filled 2 GiB and swapped 23 MiB (D4.5, S5b.5). With Kafka 1 GiB and
+    # the job 3 GiB it is exactly the laptop's 6.5 GiB budget.
+    mem_limit: ${SPARK_TOOLS_MEM_LIMIT:-2560m}
     init: true
     restart: "no"
 

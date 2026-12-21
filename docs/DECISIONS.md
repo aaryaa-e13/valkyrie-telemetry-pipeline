@@ -3145,3 +3145,12 @@ Plan `docs/plans/phase4-plan.md` section 10 (slice 5b).
     sampled, of which anon 0.579 and file cache 0.326. 0 OOM kills in every container.
   - Afterwards the lake has 408 resolutions for 408 keys: 358 by replays, 50 by valid copies
     (10 to silver, 40 to late). `make spark-stop`: exit 0.
+- **After S5b.5 (owner, 2026-12-21): verify's container limit goes 2 -> 2.5 GiB**
+  (`SPARK_TOOLS_MEM_LIMIT`, default 2560m). This replaces D3.8's Q1 A (2g).
+  - Why: the final gate runs this same verify over an even longer history. At 2 GiB it fits
+    only by swapping, and an OOM kill there is a STOP (D4.0, rule 5).
+  - verify's heap stays 1g: the extra 0.5 GiB is room for native memory.
+  - Budget: Kafka 1 + job 3 + verify 2.5 = 6.5 GiB of limits, exactly the laptop's line, so
+    there is no room for a third Spark container beside them.
+  - Whether 2.5 GiB holds, and what fills verify's non-heap memory, is measured in slice 6
+    (NMT on verify's JVM during one full audit).

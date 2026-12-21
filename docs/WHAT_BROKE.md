@@ -611,6 +611,9 @@ None of this touches the pipeline.
   sampled before slice 2.
 - **Fix: none.** The plan's line for `spark-tools` is 0 OOM kills, and it held. No tuning
   without a decision.
+- **Later:** the limit went to 2 GiB in Phase 3 slice 3 (D3.8, Q1 A). On 2026-12-21 a verify of
+  the whole history filled that too and swapped 23 MiB (Phase 4 S5b.5), so it is now 2.5 GiB
+  (D4.5). What fills it is measured in Phase 4 slice 6.
 
 ### Deleting `commits/1` alone did not make "a batch in flight" (Phase 3 slice 3, my test)
 - **Symptom:** in the test that makes P == C + 1 by deleting the checkpoint's `commits/1`
