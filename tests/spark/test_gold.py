@@ -34,7 +34,6 @@ from streaming.config import GoldJobConfig, SilverJobConfig  # noqa: E402
 from streaming.silver import (  # noqa: E402
     plan_batch,
     process_batch,
-    read_d_open,
     write_dlq,
     write_late,
 )
@@ -284,10 +283,8 @@ def test_a_batch_crashed_after_its_late_write_is_not_in_gold(
     late_before = spark.read.format("delta").load(s.late_path).count()
     plan = plan_batch(frozen(spark, B2, fz / "b2"), 2, s, "q-1", datetime.now(UTC))
     write_dlq(spark, s, plan)
-    d_open, _ = read_d_open(spark, s, plan)
-    write_late(spark, s, plan, d_open)                               # crash here
+    write_late(spark, s, plan)                                       # crash here
     plan.release()
-    d_open.unpersist()
     assert spark.read.format("delta").load(s.late_path).count() == late_before + 1
     out = _gold(spark, cfg)
     assert out["cut_source"] == "control q-1/1"

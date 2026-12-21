@@ -426,6 +426,10 @@ def summarize_verify(report: dict[str, Any]) -> dict[str, Any]:
             "checkable", "reason", "bronze_rows", "recomputed_rejections")},
         "r14": {k: (dl.get("r14") or {}).get(k) for k in (
             "checkable", "reason", "stranded_ids", "counter_dup_of_dlq")},
+        # Phase 4 slice 5b (D4.5): R15, valid copies and their resolutions
+        "r15": {k: (dl.get("r15") or {}).get(k) for k in (
+            "checkable", "reason", "bad_first", "valid_first", "resolved", "violations",
+            "lake_valid_copy_resolutions")},
         # slice 3 part 2: which replays got R12b, g, h in this verify (the scope)
         "r12": r12_summary(dl.get("r12") or {})}
     out["rules"] = rule_verdicts(report)     # slice 6: every rule, by name
@@ -445,7 +449,7 @@ def _parts(section: dict[str, Any], names: tuple[str, ...]) -> dict[str, int] | 
 def rule_verdicts(report: dict[str, Any]) -> dict[str, Any]:
     """Every rule's verdict as verify reported it (slice 6, D3.11), for SUMMARY lines:
     R0 (bronze offsets), the silver section's result (R1-R3, R7), R4-R6 (oracle),
-    R8-R12 and R14 (DLQ), R13 (gold, when --gold ran), plus the problem count of each
+    R8-R12, R14 and R15 (DLQ), R13 (gold, when --gold ran), plus the problem count of each
     R12 and R13 part and the replays whose cuts did not read. None: not in this report."""
     sv = report.get("silver") or {}
     dl = sv.get("dlq") or {}

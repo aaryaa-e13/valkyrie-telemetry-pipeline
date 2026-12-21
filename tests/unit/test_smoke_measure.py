@@ -41,3 +41,12 @@ def test_new_files_lists_only_the_reports_this_run_wrote(tmp_path) -> None:
     (d / "verify-a-2.json").write_text("{}")
     (d / "notes.txt").write_text("x")
     assert sm.new_files(d, before) == [str(d / "verify-a-2.json")]
+
+
+def test_save_output_writes_the_whole_text_only_when_asked(tmp_path) -> None:
+    """Phase 4 slice 5b: S5b.5's sampled verify keeps verify's whole JSON report."""
+    text = "\n".join(f"line {i}" for i in range(100)) + "\n"
+    sm.save_output(None, text)                                   # no file asked: nothing
+    assert list(tmp_path.iterdir()) == []
+    sm.save_output(tmp_path / "sub" / "verify.out", text)
+    assert (tmp_path / "sub" / "verify.out").read_text(encoding="utf-8") == text

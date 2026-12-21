@@ -114,6 +114,14 @@ def new_files(folder: Path, before: set[str]) -> list[str]:
     return sorted(now - before)
 
 
+def save_output(path: Path | None, text: str) -> None:
+    """Phase 4 slice 5b: keep the target's whole output (stdout, then stderr), e.g. verify's
+    JSON report, which the record's 25-line tail cuts."""
+    if path is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("target", help="make target, e.g. smoke, smoke-late, smoke-dupes")
@@ -122,6 +130,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--peak-limit-gib", type=float, default=2.8)
     p.add_argument("--no-sampler", action="store_true",
                    help="the target samples memory itself (smoke-late)")
+    p.add_argument("--save-output", type=Path,
+                   help="also write the target's whole output to this file")
     a = p.parse_args(argv)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     started_before = spark_started_at()
@@ -163,6 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         steady = silver
     ms = [b["add_batch_ms"] for b in steady if b["add_batch_ms"] is not None]
     text = run.stdout + run.stderr
+    save_output(a.save_output, text)
     summary = next((x for x in reversed(text.splitlines()) if x.startswith("SUMMARY")), None)
     doc = {
         "label": a.label, "target": a.target, "exit_code": run.returncode, "seconds": seconds,

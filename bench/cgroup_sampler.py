@@ -4,8 +4,13 @@ Slice 3 plan 2.4 / D3.8. About once per second, for each running container whose
 starts with `valkyrie-` (the job, kafka, spark-tools and spark-batch `run --rm`
 containers, the simulator), one `docker exec` reads its own cgroup files:
 
-    memory.current, memory.peak, memory.stat (anon), memory.swap.current,
+    memory.current, memory.peak, memory.stat (anon, file), memory.swap.current,
     memory.swap.peak, memory.events (oom_kill)
+
+Phase 4 slice 5b: `file` (the page cache) is read too, optional (a reading without it is
+still a sample), with its maximum and the anon / file split at the sample with the highest
+memory.current. Kafka's memory.current is mostly its page cache, which the kernel can
+reclaim, so its anon and file are reported apart.
 
 The output is one `CGROUPS {json}` line: per container the maxima seen (bytes), the first
 and last oom_kill counter, the limit (docker inspect), and the samples taken; plus the
@@ -36,23 +41,28 @@ READ_CMD = (
     "cd /sys/fs/cgroup && echo current=$(cat memory.current) "
     "peak=$(cat memory.peak 2>/dev/null || echo -1) "
     "anon=$(awk '$1==\"anon\"{print $2}' memory.stat) "
+    "file=$(awk '$1==\"file\"{print $2}' memory.stat) "
     "swap_current=$(cat memory.swap.current 2>/dev/null || echo 0) "
     "swap_peak=$(cat memory.swap.peak 2>/dev/null || echo -1) "
     "oom_kill=$(awk '$1==\"oom_kill\"{print $2}' memory.events)")
 FIELDS = ("current", "peak", "anon", "swap_current", "swap_peak", "oom_kill")
+OPTIONAL = ("file",)                 # slice 5b: kept when present, never required
 
 
 def parse(text: str) -> dict[str, int] | None:
-    """`current=1 peak=2 ...` -> {name: int}; None if a field is missing or not a number."""
+    """`current=1 peak=2 ...` -> {name: int}; None if a required field is missing or not a
+    number. An optional field that is empty or not a number is left out."""
     out: dict[str, int] = {}
     for part in text.split():
         k, sep, v = part.partition("=")
-        if sep and k in FIELDS:
-            try:
-                out[k] = int(v)
-            except ValueError:
+        if not sep or k not in FIELDS + OPTIONAL:
+            continue
+        try:
+            out[k] = int(v)
+        except ValueError:
+            if k in FIELDS:
                 return None
-    return out if set(out) == set(FIELDS) else None
+    return out if set(FIELDS) <= set(out) else None
 
 
 @dataclass
@@ -63,6 +73,8 @@ class Container:
     current_max: int = 0
     peak_max: int = -1               # memory.peak (since the cgroup was created)
     anon_max: int = 0
+    file_max: int | None = None      # memory.stat file (page cache); None: never read
+    at_current_max: dict[str, int | None] = field(default_factory=dict)   # anon, file
     swap_current_max: int = 0
     swap_peak_max: int = -1
     oom_kill_first: int | None = None
@@ -70,6 +82,11 @@ class Container:
 
     def add(self, s: Mapping[str, int]) -> None:
         self.samples += 1
+        if self.samples == 1 or s["current"] > self.current_max:
+            self.at_current_max = {"current": s["current"], "anon": s["anon"],
+                                   "file": s.get("file")}
+        if "file" in s:
+            self.file_max = max(self.file_max or 0, s["file"])
         self.current_max = max(self.current_max, s["current"])
         self.peak_max = max(self.peak_max, s["peak"])
         self.anon_max = max(self.anon_max, s["anon"])
@@ -107,7 +124,10 @@ class Report:
     def to_json(self) -> dict[str, Any]:
         cs = {n: {**asdict(c), "oom_kills": c.oom_kills,
                   "peak_gib": round(max(c.peak_max, c.current_max) / GIB, 3),
-                  "anon_gib": round(c.anon_max / GIB, 3)}
+                  "anon_gib": round(c.anon_max / GIB, 3),
+                  "file_gib": None if c.file_max is None else round(c.file_max / GIB, 3),
+                  "at_current_max_gib": {k: None if v is None else round(v / GIB, 3)
+                                         for k, v in c.at_current_max.items()}}
               for n, c in sorted(self.containers.items())}
         return {"ticks": self.ticks, "errors": self.errors, "containers": cs,
                 "laptop_sum_max_gib": round(self.laptop_sum_max / GIB, 3),

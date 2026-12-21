@@ -238,6 +238,31 @@ def test_sampler_keeps_maxima_and_the_largest_sum_at_one_moment() -> None:
     assert j["sum_of_peaks_gib"] == round((120 + 40 + 95) / GIB, 3)
 
 
+def test_file_is_optional_and_split_at_the_highest_current() -> None:
+    """Phase 4 slice 5b: memory.stat's file (page cache) is kept apart from anon; a reading
+    without it (or with it empty) is still a sample."""
+    assert cg.parse(LINE + " file=7")["file"] == 7                       # type: ignore[index]
+    assert "file" not in (cg.parse(LINE + " file=") or {})
+    assert cg.parse(LINE + " file=") is not None
+    assert "file=$(awk" in cg.READ_CMD and "memory.stat" in cg.READ_CMD
+    c = cg.Container("valkyrie-kafka")
+    for line in ("current=50 peak=50 anon=10 swap_current=0 swap_peak=0 oom_kill=0 file=30",
+                 "current=90 peak=90 anon=20 swap_current=0 swap_peak=0 oom_kill=0 file=60",
+                 "current=70 peak=90 anon=40 swap_current=0 swap_peak=0 oom_kill=0 file=80",
+                 "current=80 peak=90 anon=30 swap_current=0 swap_peak=0 oom_kill=0"):
+        parsed = cg.parse(line)
+        assert parsed is not None
+        c.add(parsed)
+    assert (c.anon_max, c.file_max, c.current_max) == (40, 80, 90)
+    assert c.at_current_max == {"current": 90, "anon": 20, "file": 60}
+    rep = cg.Report(containers={"valkyrie-kafka": c})
+    j = rep.to_json()["containers"]["valkyrie-kafka"]
+    assert j["file_gib"] == round(80 / GIB, 3)
+    assert j["at_current_max_gib"] == {"current": round(90 / GIB, 3), "anon": round(20 / GIB, 3),
+                                       "file": round(60 / GIB, 3)}
+    assert cg.Container("x").file_max is None
+
+
 def test_a_failed_read_is_counted_not_sampled() -> None:
     calls = iter([False, True])
     rep = cg.sample_until(lambda: next(calls), 0, names=lambda: ["valkyrie-x"],

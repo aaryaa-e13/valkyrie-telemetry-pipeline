@@ -50,6 +50,11 @@ An event gets at most one extra message, and the run's v4 bad events get none
 (MixConfig.no_copy_ids). Copies keep the original's delay and band; they are not late
 events of their own. stream_lag_ms ignores bad copies (the job rejects them, so they
 never move its watermark).
+
+Two-phase send (Phase 4 slice 5b, D4.5; `two_phase`): an e2e harness that must put the two
+copies of an id in different silver batches sends the FIRST message of every bad-copy pair
+(bad_first: the bad copy; valid_first: the original), waits until the job has decided it,
+then sends everything else. Only the send order changes, never a message.
 """
 
 from __future__ import annotations
@@ -389,3 +394,28 @@ def shuffle_stats(plan: Sequence[PlannedSend]) -> dict[str, int]:
     moved = sum(1 for a, b in zip(originals, unshuffled, strict=True)
                 if a.event.event_id != b.event.event_id)
     return {"moved": moved, "max_shift_ms": max((p.shuffle_ms for p in originals), default=0)}
+
+
+def two_phase(plan: Sequence[PlannedSend],
+              order: str) -> tuple[list[PlannedSend], list[PlannedSend]]:
+    """Split a plan for the two-phase send: (first, rest), each in plan order.
+
+    `first` holds the first message of every bad-copy pair: the bad copy (bad_first) or
+    the original (valid_first). `rest` holds every other message. Together they are the
+    plan, each message once.
+
+    Raises:
+        ValueError: an unknown order, or a plan without bad copies.
+    """
+    if order not in BAD_COPY_ORDERS:
+        raise ValueError(f"bad_copy_order must be one of {list(BAD_COPY_ORDERS)}, got {order!r}")
+    paired = {p.event.event_id for p in plan if p.copy == COPY_BAD}
+    if not paired:
+        raise ValueError("a two-phase send needs bad copies (bad_copy_fraction > 0)")
+
+    def is_first(p: PlannedSend) -> bool:
+        if order == ORDER_BAD_FIRST:
+            return p.copy == COPY_BAD
+        return p.copy is None and p.event.event_id in paired
+
+    return [p for p in plan if is_first(p)], [p for p in plan if not is_first(p)]

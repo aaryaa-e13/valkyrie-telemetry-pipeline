@@ -84,7 +84,9 @@ def test_verify_r8_r9_and_good_data_rejected(spark: SparkSession, tmp_path: Path
     assert dl["verdicts"] == {"R8": "PASS", "R9": "PASS", "R10a": "PASS",
                               "R10b": "not checkable: the manifest has no kafka_offsets (v1)",
                               "R10c": "PASS", "R10d": "PASS", "R11": "PASS", "R12": "PASS",
-                              "R14": "PASS"}
+                              "R14": "PASS",
+                              "R15": "not checkable: the run has no bad copies (lake-wide: 0 "
+                                     "valid_copy resolutions consistent)"}
 
     assert (dl["phase3_batches"], dl["dlq_rows_for_run"], dl["dlq_total_rows"]) == (1, 0, 2)
     assert dl["versions_after_cut"] == {"silver": 0, "late": 0, "dlq": 0, "resolutions": 0}
@@ -208,10 +210,13 @@ def test_v5_valid_first_bad_copy_has_no_dlq_row_and_a_row_there_fails_r10c(
     assert rep["dlq"]["verdicts"]["R10a"] == rep["dlq"]["verdicts"]["R10b"] == "PASS"
 
 
-def test_v5_bad_first_copy_in_an_earlier_batch_strands_the_valid_one(
+def test_v5_bad_first_copy_in_an_earlier_batch_is_resolved_by_the_valid_one(
         spark: SparkSession, tmp_path: Path) -> None:
-    """Before slice 5b's resolution the valid copy is stranded (D3.1): R2 and R14 say so,
-    while R10a-c accept the bad copy's DLQ row as the manifest expects it."""
+    """Phase 4 slice 5b (D3.1, D4.5): the valid copy of an id whose bad copy an earlier
+    batch dead-lettered is accepted and resolves the entry. Every rule passes: R2 (it is
+    in silver), R14 (nothing stranded), R15 (one valid_copy resolution from its batch),
+    while R10a-c accept the bad copy's DLQ row as the manifest expects it. Before 5b it
+    was stranded and R2 and R14 failed."""
     cfg = _cfg(tmp_path)
     _append_bronze(spark, cfg, [(1, ev("a", gold=-5))])
     _run(spark, cfg)
@@ -221,9 +226,11 @@ def test_v5_bad_first_copy_in_an_earlier_batch_strands_the_valid_one(
     rules, rep, notes = _verify(spark, cfg, tmp_path, [],
                                 _v5(["a", "b"], 1, 3, [("a", 1)], "bad_first"))
     dl = rep["dlq"]
-    assert rules == {"R2", "R14"}, notes
-    assert {k: dl["verdicts"][k] for k in ("R10a", "R10b", "R10c")} == \
-        dict.fromkeys(("R10a", "R10b", "R10c"), "PASS")
+    assert rules == set(), notes
+    assert {k: dl["verdicts"][k] for k in ("R10a", "R10b", "R10c", "R14", "R15")} == \
+        dict.fromkeys(("R10a", "R10b", "R10c", "R14", "R15"), "PASS")
+    assert (dl["r15"]["bad_first"], dl["r15"]["resolved"], dl["r15"]["violations"],
+            dl["r15"]["lake_valid_copy_resolutions"]) == (1, {"silver": 1, "late": 0}, 0, 1)
     assert dl["r10c"]["bad_copies"] == {"listed": 1, "expect_row": 1, "expect_none": 0,
                                         "found": 1, "unexpected": 0}
     # The same lake judged with the copy's reason wrong: R10c fails too.
@@ -231,4 +238,10 @@ def test_v5_bad_first_copy_in_an_earlier_batch_strands_the_valid_one(
     m["bad_copies"]["copies"][0]["expected_reason"] = "bad_enum"
     m["bad_copies"]["by_reason"] = {"bad_enum": 1}
     rules, rep, notes = _verify(spark, cfg, tmp_path, [], m)
-    assert rules == {"R2", "R10c", "R14"} and rep["dlq"]["r10c"]["wrong_reason"] == 1, notes
+    assert rules == {"R10c"} and rep["dlq"]["r10c"]["wrong_reason"] == 1, notes
+    # The same lake judged as if the copy had come second (valid_first): a resolution
+    # that the manifest does not expect, and a DLQ row it does not expect: R10c and R15.
+    m = _v5(["a", "b"], 1, 3, [("a", 1)], "valid_first")
+    rules, rep, notes = _verify(spark, cfg, tmp_path, [], m)
+    assert rules == {"R10c", "R15"}, notes
+    assert "(valid_first): 1 resolutions, want none" in " ".join(rep["dlq"]["r15"]["examples"])

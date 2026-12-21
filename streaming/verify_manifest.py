@@ -116,6 +116,14 @@ a valid_first copy must have none (the job counts it as rejected_dup_of_accepted
 reported). A run with bad copies is a bad-data run for R4/R5 (oracle.w_gate). R11 is not
 checkable for a run with copies (an id with more than one bronze copy), as before.
 
+Phase 4 slice 5b (a valid copy resolves the open DLQ entry, D3.1, D4.5; pure parts in
+oracle_dlq.r15_check): R15. For a run with bad copies: each bad_first id has one row in
+S ∪ L, its DLQ entry `id:<event_id>`, and exactly one `valid_copy` resolution naming that
+row's table and (query, batch); each valid_first id has one row and no resolution; no
+other run id has a `valid_copy` resolution. Lake-wide, every `valid_copy` resolution must
+match its keyed DLQ row and its one stream row. Not checkable for a run without bad copies
+(unless the lake-wide part FAILs). R14 is unchanged and now PASSes on such runs.
+
 Accepts manifest v1-v5 (see common/manifest_reader.py).
 
 Duplicate event ids are always *reported*. They only cause FAIL with
@@ -464,6 +472,8 @@ def verify_silver(spark: SparkSession, manifest_path: Path, silver_path: str, la
     rep["dlq"]["r12"] = replay_section(spark, silver, late, control_path, dlq_path,
                                        resolutions_path, replays_path, silver_path,
                                        late_path, r12_scope)
+    rep["dlq"]["r15"] = r15_section(spark, manifest, silver, late, dlq_path,
+                                    resolutions_path, rep["dlq"])
 
     # --- consistency, pinned to what silver has consumed --------------------------
     cons: dict[str, Any] = {"checkable": False}
@@ -964,6 +974,45 @@ def slice2_section(spark: SparkSession, manifest: Manifest, bronze: DataFrame,
                       "stranded_ids": len(stranded), "stranded_copies": sum(stranded.values()),
                       "counter_dup_of_dlq": counter,
                       "examples": sorted(stranded)[:odl.MAX_EXAMPLES]}
+    return out
+
+
+# --- Phase 4 slice 5b: R15, a valid copy resolves the open DLQ entry (D4.5) ----------------
+
+_R15_RES_COLS = ("dlq_key", "event_id", "resolved_by", "resolved_to", "replay_id",
+                 "resolved_query_id", "resolved_batch_id")
+
+
+def r15_section(spark: SparkSession, manifest: Manifest, silver: DataFrame, late: DataFrame,
+                dlq_path: str, resolutions_path: str, dl: dict[str, Any]) -> dict[str, Any]:
+    """R15's inputs (oracle_dlq.r15_check), read at the newest versions like R1-R3: the
+    resolutions, the S ∪ L rows and the keyed DLQ keys of the run's bad-copy ids and of
+    every `valid_copy` resolution."""
+    if not dl.get("dlq_table_exists") or not _is_delta(spark, resolutions_path):
+        return _not_checkable("no DLQ or resolutions table to look in")
+    res = [r.asDict() for r in _at(spark, resolutions_path).select(*_R15_RES_COLS).collect()]
+    copies = [(c.event_id, c.expects_dlq_row) for c in manifest.bad_copy_entries]
+    look = {e for e, _ in copies} | {
+        r["event_id"] for r in res
+        if r["resolved_by"] == odl.RESOLVED_BY_VALID_COPY and r["event_id"] is not None}
+    accepted: dict[str, list[tuple[str, str | None, int | None, str | None]]] = {}
+    keys: set[str] = set()
+    if look:
+        ids = spark.createDataFrame([(e,) for e in sorted(look)], "event_id string")
+        for table, df in (("silver", silver), ("late", late)):
+            origin = F.col("origin") if "origin" in df.columns else F.lit(None).cast("string")
+            for r in df.join(ids, "event_id", "left_semi").select(
+                    "event_id", "silver_query_id", "silver_batch_id",
+                    origin.alias("origin")).collect():
+                accepted.setdefault(r.event_id, []).append(
+                    (table, r.silver_query_id,
+                     None if r.silver_batch_id is None else int(r.silver_batch_id), r.origin))
+        keys = {r.dlq_key for r in _at(spark, dlq_path)
+                .where(F.col("key_kind") == dlq_mod.KEY_KIND_ID)
+                .join(ids.select(F.concat(F.lit("id:"), F.col("event_id")).alias("dlq_key")),
+                      "dlq_key", "left_semi").select("dlq_key").collect()}
+    out = odl.r15_check(copies, [e for _, e in manifest.event_pairs], accepted, keys, res)
+    out.update(checkable=True, run_has_bad_copies=bool(copies), ids_looked_up=len(look))
     return out
 
 
@@ -1476,7 +1525,7 @@ def evaluate_dlq(dl: dict[str, Any]) -> tuple[bool, list[str]]:
     extra: dict[str, str] = {}
     for rule, key, fn in (("R10c", "r10c", odl.r10c_verdict), ("R10d", "r10d", odl.r10d_verdict),
                           ("R11", "r11", odl.r11_verdict), ("R14", "r14", odl.r14_verdict),
-                          ("R12", "r12", orp.r12_verdict)):
+                          ("R12", "r12", orp.r12_verdict), ("R15", "r15", odl.r15_verdict)):
         if key in dl:
             extra[rule], n = fn(dl[key])
             notes += n

@@ -42,7 +42,7 @@ from streaming.silver import (  # noqa: E402
     with_gates,
 )
 from streaming.verify_manifest import evaluate_silver, verify, verify_silver  # noqa: E402
-from tests.gates_corpus import corrupt_cases, corrupt_events, ev  # noqa: E402
+from tests.gates_corpus import corrupt_cases, corrupt_events, ev, raw  # noqa: E402
 from tests.spark.dlq_helpers import KAFKA_SCHEMA, TOPIC, _cfg, _load, _ready, bronze  # noqa: E402
 
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -418,8 +418,10 @@ def _v1(tmp_path: Path, ids: list[str]) -> Path:
 
 def test_r14_real_path_a_valid_copy_after_a_dlq_copy(spark: SparkSession,
                                                      tmp_path: Path) -> None:
-    """Batch 0: a bad copy of x (bad_team) -> DLQ. Batch 1: the valid copy of x ->
-    counted (dup_of_dlq or late_dup_of_dlq) and not inserted. R14 FAILs with x."""
+    """Batch 0: a bad copy of x (bad_team) -> DLQ. Batch 1: the valid copy of x.
+    Phase 4 slice 5b (D3.1, D4.5): it is inserted and resolves x's entry, so nothing is
+    stranded: R14 PASS, and R15's lake-wide part finds the one valid_copy resolution
+    consistent. Before 5b it was counted (dup_of_dlq) and not inserted: R14 FAILed."""
     cfg = _cfg(tmp_path)
     t = datetime.now(UTC) - timedelta(seconds=30)
     _append(spark, cfg, bronze(spark, [(1, ev("x", when=t, kind="champion_pick", team="green")),
@@ -430,30 +432,65 @@ def test_r14_real_path_a_valid_copy_after_a_dlq_copy(spark: SparkSession,
     _append(spark, cfg, bronze(spark, [(3, ev("x", when=t, kind="champion_pick"))]))
     _run_stream(spark, cfg)
     ctl = _load(spark, cfg.control_path)
-    assert sum(int(r["dup_of_dlq"]) + int(r["late_dup_of_dlq"]) for r in ctl) == 1
+    assert sum(int(r["dup_of_dlq"]) + int(r["late_dup_of_dlq"]) for r in ctl) == 0
+    assert [(r["dlq_key"], r["resolved_by"]) for r in _load(spark, cfg.resolutions_path)] == [
+        ("id:x", "valid_copy")]
     rules, rep, notes = check(spark, cfg, _v1(tmp_path, ["anchor"]))
-    assert rules == {"R14"}, notes
-    r14 = rep["dlq"]["r14"]
-    assert (r14["stranded_ids"], r14["stranded_copies"], r14["counter_dup_of_dlq"],
-            r14["examples"]) == (1, 1, 1, ["x"])
+    assert rules == set(), notes
+    dl = rep["dlq"]
+    r14 = dl["r14"]
+    assert (dl["verdicts"]["R14"], r14["stranded_ids"], r14["stranded_copies"],
+            r14["counter_dup_of_dlq"], r14["d_open_ids"]) == ("PASS", 0, 0, 0, 0)
+    assert (dl["r15"]["lake_valid_copy_resolutions"], dl["r15"]["violations"]) == (1, 0)
+    assert dl["verdicts"]["R15"] == ("not checkable: the run has no bad copies (lake-wide: "
+                                     "1 valid_copy resolutions consistent)")
 
 
-def test_r14_tamper_a_valid_copy_of_a_dlq_id_appended_to_bronze(
-        spark: SparkSession, v4: Any) -> None:
+def test_r14_tamper_a_stranded_valid_copy(spark: SparkSession, v4: Any) -> None:
     """On the clean v4 lake: the valid copy of a dead-lettered (keyed) id appended to
-    bronze, then consumed by the stream. Exactly R14 fails; R9 stays PASS."""
+    bronze, then consumed by the stream. Phase 4 slice 5b: the job accepts it and
+    resolves the entry, so R14 stays PASS. R15's run part FAILs, rightly: the manifest
+    lists that id as a bad event of the run, not as a bad_first copy, so a valid_copy
+    resolution for it is not what the run sent (its lake part finds the resolution
+    consistent). The tamper then leaves the lake as a pre-5b job did (D3.1): the copy's
+    row and its resolution deleted, and one more batch (a new event) so that the
+    recorded cut holds the tamper. Exactly R14 fails (the job's counter says 0: the two
+    signals disagree); R9 stays PASS."""
     cfg, path = v4
     b = _bad(path, lambda b: b.kind == "bad_patch")
     events = json.loads((path.parent / "goods.json").read_text())
     good = json.dumps(events[b.event_id]).encode()
     _append(spark, cfg, kafka_df(spark, [(60_000, good, datetime.now(UTC), b"m-x")]))
     _run_stream(spark, cfg)
+    res = _load(spark, cfg.resolutions_path)
+    assert [(r["dlq_key"], r["resolved_by"]) for r in res] == [(f"id:{b.event_id}",
+                                                                "valid_copy")]
+    rules, rep, notes = check(spark, cfg, path)
+    dl = rep["dlq"]
+    assert (dl["verdicts"]["R14"], dl["r14"]["stranded_ids"]) == ("PASS", 0), notes
+    r15 = dl["r15"]
+    assert (dl["verdicts"]["R15"], r15["lake_valid_copy_resolutions"], r15["run_violations"],
+            r15["lake_violations"]) == ("FAIL", 1, 1, 0), notes
+    assert "does not list as bad_first" in r15["examples"][0]
+    # The tamper: what a pre-5b job left. The tables are append-only again before the
+    # next batch (the job's start-up check refuses them otherwise).
+    for p in (cfg.table_path, cfg.late_path, cfg.resolutions_path):
+        _unlock(spark, p)
+        spark.sql(f"DELETE FROM delta.`{p}` WHERE event_id = '{b.event_id}'")
+        spark.sql(f"ALTER TABLE delta.`{p}` SET TBLPROPERTIES ('delta.appendOnly' = 'true')")
+    now = datetime.now(UTC)
+    _append(spark, cfg, kafka_df(spark, [(60_001, raw(ev("tick", when=now)),
+                                          now, b"m-y")]))
+    _run_stream(spark, cfg)
     rules, rep, notes = check(spark, cfg, path)
     assert rules == {"R14"}, notes
     dl = rep["dlq"]
     assert dl["verdicts"]["R9"] == "PASS"
-    assert (dl["r14"]["stranded_ids"], dl["r14"]["examples"]) == (1, [b.event_id])
+    assert (dl["r14"]["stranded_ids"], dl["r14"]["examples"],
+            dl["r14"]["counter_dup_of_dlq"]) == (1, [b.event_id], 0)
+    assert "DISAGREE" in " ".join(notes)
     assert dl["verdicts"]["R11"].startswith("not checkable: 1 ids have more than one")
+    assert dl["r15"]["lake_valid_copy_resolutions"] == 0
 
 
 # --- 6. slice 3: verify after a real replay, and the tampers T1-T8 (plan 6.3) -------------

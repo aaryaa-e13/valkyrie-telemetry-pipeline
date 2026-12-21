@@ -25,7 +25,11 @@ from urllib.parse import unquote
 
 from common.delta_log import live_adds, read_commits
 
-SILVER_POINTS = ("after_read", "after_dlq", "after_late", "after_silver", "after_control")
+SILVER_POINTS = ("after_read", "after_dlq", "after_late", "after_silver", "after_resolutions",
+                 "after_control")
+# Phase 4 slice 5b (D4.5): points that run with the bad-first pair P (`--pair`); for
+# after_resolutions it is implied (that point needs resolutions to fire).
+PAIR_POINTS = ("after_silver", "after_resolutions")
 REPLAY_POINTS = ("replay_after_start", "replay_after_data", "replay_after_resolutions")
 GOLD_POINTS = ("gold_after_first_table", "gold_after_tables")
 LOG_FILE_RE = re.compile(r"^\d{20}\.(json|crc|checkpoint.*\.parquet)$|^_last_checkpoint$")
@@ -156,6 +160,8 @@ def fired_problems(point: str, marker: dict[str, Any] | None, killed_logs: list[
             p.append(f"batch {n} did not hold both late and on-time rows: {marker}")
         if point == "after_dlq" and not marker.get("dlq_rows", 0) > 0:
             p.append(f"batch {n} held no DLQ rows: {marker}")
+        if point == "after_resolutions" and not marker.get("resolutions", 0) > 0:
+            p.append(f"batch {n} wrote no resolutions: {marker}")
         reached = [r for r in log_records(killed_logs, "FAULT REACHED")
                    if r.get("point") == point and r.get("batch_id") == n]
         label = f"batch={n}"
@@ -186,6 +192,7 @@ DOWN_EXPECT = {  # point -> (B in late, C in silver, control row N)
     "after_dlq": (False, False, False),         # only the DLQ holds batch N (dlq_problems)
     "after_late": (True, False, False),
     "after_silver": (True, True, False),
+    "after_resolutions": (True, True, False),     # Phase 4 slice 5b
     "after_control": (True, True, True),
 }
 
@@ -307,6 +314,29 @@ def control_row_problems(point: str, row: dict[str, Any] | None, n_b: int, n_c: 
     if wm_expected is not None and row.get("watermark_used") != wm_expected:
         p.append(f"control row watermark_used {row.get('watermark_used')} != "
                  f"max(m_k, k < N) - W = {wm_expected}")
+    return p
+
+
+def resolution_problems(n: int, query_id: str, rows: list[dict[str, Any]], want: set[str],
+                        table: str = "late") -> list[str]:
+    """Phase 4 slice 5b: the resolutions batch N wrote (resolved_query_id / resolved_batch_id)
+    are exactly one `valid_copy` row per id in `want`, resolved_to `table`, no replay id."""
+    mine = [r for r in rows if r.get("resolved_query_id") == query_id
+            and r.get("resolved_batch_id") == n]
+    got: dict[str, int] = {}
+    p: list[str] = []
+    for r in mine:
+        got[r["event_id"]] = got.get(r["event_id"], 0) + 1
+        shape = (r.get("dlq_key"), r.get("resolved_by"), r.get("resolved_to"), r.get("replay_id"))
+        if shape != (f"id:{r['event_id']}", "valid_copy", table, None):
+            p.append(f"resolution {shape} of batch {n}, want (id:<event_id>, valid_copy, "
+                     f"{table}, None)")
+    twice = sorted(e for e, k in got.items() if k > 1)
+    if twice:
+        p.append(f"{len(twice)} ids resolved twice by batch {n}: {twice[:5]}")
+    if set(got) != want:
+        p.append(f"batch {n} resolved {len(got)} ids, want {len(want)}: missing "
+                 f"{sorted(want - set(got))[:5]}, extra {sorted(set(got) - want)[:5]}")
     return p
 
 
