@@ -3094,6 +3094,8 @@ Plan `docs/plans/phase4-plan.md` section 10 (slice 5b).
     the fault point, the harness's checks, R15's pure check, and the write order pinned
     from the source. The fault tests in `test_faults.py` now expect the marker's new
     field.
+  - Unit, after S5b.2's first try: `tests/unit/test_pair_send_order.py` (7) plays the whole
+    send order of the pair against a fake broker and checks every run's contiguity.
   - Spark: `test_valid_copy.py` (11): the three orders, a late valid copy with a kill
     after each write, the open ids left alone, a replay after a resolution, and verify on
     v5 bad_first (late) and valid_first.
@@ -3111,3 +3113,35 @@ Plan `docs/plans/phase4-plan.md` section 10 (slice 5b).
   `test_replay` 16, `test_maintenance` 9, `test_log_protect_op` 1; 0 OOM kills, 0 swap. The
   largest test-container peak was 3.680 GiB of 4 GiB (`test_late_routing`, REPORTED;
   3.722 GiB at commit 25).
+- **Harness fix after S5b.2's first try** (commit 29b `7301af1`, WHAT_BROKE). The first
+  `--point after_silver --pair` stopped before its kill: P's second phase came after B, C and
+  A', so P's offsets were not contiguous. P's valid copies now go right after the stop,
+  before any other send. The check is unchanged and batch N holds the same messages. Gate:
+  `make lint` exit 0; `make test-unit` exit 0, 1214 passed; no Spark test imports the file.
+- **The early exit cannot skip a re-run.** The step looks up only the plan's accepted ids that
+  are open. Those ids come from the batch's own bronze rows (`plan_batch` reads no silver or
+  late row), so they are the same on a re-run, whatever the killed attempt inserted. Shown by
+  `test_dlq_recovery.py::test_any_crash_point_then_rerun_equals_a_crash_free_run[silver write]`:
+  the re-run inserts 0 rows and must still make exactly one resolutions commit.
+- **Landed (live runs S5b.1 at `55eb551`, S5b.2-S5b.5 at `7301af1`, 2026-12-21):**
+  - **S5b.1** `make smoke-validcopy`: PASS (767 s). V1 `bad_first`: 20 events, 10 bad copies
+    dead-lettered by batch 348, 10 valid copies accepted into silver by batch 349 with 10
+    resolutions. V2 `valid_first`: 17 events, 8 bad copies counted as
+    `rejected_dup_of_accepted`, 0 resolutions.
+  - **S5b.2** kill between silver and resolutions: PASS (1391 s). Batch 357 was killed (exit
+    137) with P's 14 valid copies in late and 0 resolutions. The re-run inserted 0 data rows
+    and wrote the 14 resolutions in one commit (version 12 -> 13).
+  - **S5b.3** kill between resolutions and the control row: PASS (1380 s). Batch 360 was
+    killed with the 14 resolutions written. The re-run wrote none (version 14 -> 14).
+  - In both: one control row for the batch, the expected row counts in every table, 0 orphan
+    files with rows, P all in late, R14 and R15 PASS.
+  - **S5b.4** `make smoke-replay`: PASS (1029 s) on a lake with 50 `valid_copy` resolutions: 31
+    of 44 selected entries replayed, R12 PASS.
+  - **S5b.5** `make gold` (run 15) and `make verify LAYER=gold`: PASS. The sampled
+    `make verify LAYER=all VERIFY_ARGS="--gold --all-replays"`: PASS in 732 s over 10 replays
+    and 15 gold runs. **It filled its 2 GiB limit** (anon 1.980 GiB) and swapped 23 MiB, with
+    no OOM kill (REPORTED; S2.5 swapped 7.0 MiB).
+  - Job: at most 1.919 GiB (S5b.3), heap at most 0.656 GiB. Kafka: at most 0.919 GiB of 1 GiB
+    sampled, of which anon 0.579 and file cache 0.326. 0 OOM kills in every container.
+  - Afterwards the lake has 408 resolutions for 408 keys: 358 by replays, 50 by valid copies
+    (10 to silver, 40 to late). `make spark-stop`: exit 0.
