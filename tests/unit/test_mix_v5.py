@@ -276,6 +276,9 @@ class _CopyProducer:
     def check_topic(self) -> int:
         return 6
 
+    def topic_id(self) -> str:
+        return "F_rleh6QQ-G9C3_3-lxn9w"
+
     def send(self, event: GameEvent, value: bytes | None = None,
              copy: str | None = None) -> None:
         self.sent.append((event, value, copy))
@@ -309,7 +312,7 @@ def test_a_mixed_run_sends_the_copies_and_writes_manifest_v5(
     (path,) = tmp_path.glob("run_*.json")
     raw = json.loads(path.read_text())
     m = load_manifest(path)
-    assert m.version == 5 and m.events_delivered == 109
+    assert m.version == 6 and m.events_delivered == 109
     assert m.messages_delivered == len(fake.sent) == raw["totals"]["messages_delivered"]
     assert event_ids_checksum(m.event_ids) == SEED_42_CHECKSUM      # unique ids, unchanged
     assert m.duplicates is not None and m.duplicates.ids is not None
@@ -382,7 +385,8 @@ def _v5(include_ids: bool = True, order: str = ORDER_BAD_FIRST) -> dict[str, Any
         if p.copy == COPY_BAD:
             offsets[p.event.event_id] = (0, i)
     return mf.build_manifest(
-        run_id="v5", config=cfg.public_dict(), start_time=START, events=events,
+        run_id="v5", config=cfg.public_dict(), topic_id="F_rleh6QQ-G9C3_3-lxn9w",
+        start_time=START, events=events,
         delivered_ids=[e.event_id for e in events], failed_ids=[],
         partitions_by_match={e.match_id: {0} for e in events},
         offsets_by_partition={0: PartitionOffsets(0, len(plan) - 1, len(plan))},
@@ -392,7 +396,7 @@ def _v5(include_ids: bool = True, order: str = ORDER_BAD_FIRST) -> dict[str, Any
 
 def test_v5_round_trip() -> None:
     raw = _v5()
-    assert raw["manifest_version"] == 5
+    assert raw["manifest_version"] == 6      # the writer is v6; the copies are as in v5
     m = parse_manifest(json.loads(json.dumps(raw)))
     assert m.messages_delivered == raw["totals"]["messages_delivered"] > m.events_delivered
     assert m.duplicates is not None and m.duplicates.ids is not None
@@ -432,7 +436,8 @@ def test_the_writer_refuses_a_delivered_bad_copy_without_its_offset() -> None:
     copies = corrupt.bad_copy_run(events, cfg.seed, cfg.bad_copy_fraction)
     with pytest.raises(ValueError, match="no recorded offset"):
         mf.build_manifest(
-            run_id="x", config=cfg.public_dict(), start_time=START, events=events,
+            run_id="x", config=cfg.public_dict(), topic_id="F_rleh6QQ-G9C3_3-lxn9w",
+            start_time=START, events=events,
             delivered_ids=[e.event_id for e in events], failed_ids=[],
             partitions_by_match={}, planned=plan,
             copies_delivered={COPY_BAD: list(copies)}, bad_copies=copies, bad_copy_offsets={})
@@ -489,7 +494,8 @@ def test_the_reader_refuses_a_bad_copy_of_a_v4_bad_event() -> None:
     events = [p.event for p in plan]
     bad = corrupt.corrupt_run(events, cfg.seed, cfg.bad_fraction, cfg.enabled_bad_kinds())
     raw = mf.build_manifest(
-        run_id="x", config=cfg.public_dict(), start_time=START, events=events,
+        run_id="x", config=cfg.public_dict(), topic_id="F_rleh6QQ-G9C3_3-lxn9w",
+        start_time=START, events=events,
         delivered_ids=[e.event_id for e in events], failed_ids=[],
         partitions_by_match={e.match_id: {0} for e in events},
         offsets_by_partition={0: PartitionOffsets(0, len(events), len(events) + 1)},

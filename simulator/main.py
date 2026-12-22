@@ -256,13 +256,14 @@ def run(
     producer = EventProducer(cfg.bootstrap_servers, cfg.topic, cfg.client_id)
     try:
         partitions = producer.check_topic()
+        topic_id = producer.topic_id()       # before anything is sent (manifest v6)
     except RuntimeError as exc:
         log.error("kafka preflight failed", extra={"fields": {
             "error": str(exc), "bootstrap_servers": cfg.bootstrap_servers}})
         return 2
     log.info("kafka ready", extra={"fields": {
         "bootstrap_servers": cfg.bootstrap_servers, "topic": cfg.topic,
-        "partitions": partitions}})
+        "partitions": partitions, "topic_id": topic_id}})
 
     # "now" is taken after the Kafka check, which can take seconds: realtime
     # pace needs the timeline to start at the real current time.
@@ -347,6 +348,7 @@ def run(
     manifest = build_manifest(
         run_id=run_id,
         config=cfg.public_dict(),
+        topic_id=topic_id,
         start_time=start_time,
         events=events,
         delivered_ids=tracker.delivered_ids,

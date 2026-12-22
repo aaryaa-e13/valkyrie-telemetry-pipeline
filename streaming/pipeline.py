@@ -6,7 +6,10 @@ progress, what has started is stopped, then `spark.stop()`, exit 0.
     0. writer lease: refuse while `writer.lease` exists, before the JVM starts
        (a replay is writing; streaming/lease.py, D3.8)
     1. JVM: the Spark session
-    2. bronze: log cleanup off (D4.1), guard, create/check table  (streaming/bronze.py, D2.2)
+    2. bronze: log cleanup off (D4.1), guard, the topic's ID (D4.9), create/check table
+       (streaming/bronze.py, D2.2). Kafka silent: up to 30 s of tries; a stop request ends
+       them. Still silent: silver's guards run before the job gives up, so a refusal that
+       needs a person (exit 2) is not hidden behind "Kafka is silent" (exit 1)
     3. silver: log cleanup off on its 6 tables (D4.1), guard, create/check tables
        (streaming/silver.py, D2.3)
     4. start bronze (Kafka -> bronze), then 5. silver (bronze -> silver)
@@ -23,7 +26,8 @@ silently falls behind. Kafka's 7-day retention is the buffer: after a fix,
 bronze resumes from its checkpoint and nothing is lost if the outage is shorter.
 
 Exit codes: 0 stopped cleanly (SIGTERM/SIGINT), also during start-up (D4.3), 1 a query
-failed or could not start, 2 start-up refused by a guard or table check, or a silver batch
+failed or could not start (also: Kafka silent for 30 s at the start, D4.9), 2 start-up
+refused by a guard or table check, also for a recreated topic (D4.9), or a silver batch
 refused because the checkpoint cannot say whether it re-reads bronze's snapshot
 (SnapshotStatusError, D2.4 A2: never defaulted).
 
@@ -50,10 +54,13 @@ from streaming.config import (
     delta_snapshot_partitions_from_env,
 )
 from streaming.start_guard import BronzeStartupError
+from streaming.topic_guard import StopDuringWait, TopicIdUnavailable
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
     from pyspark.sql.streaming import StreamingQuery
+
+    from streaming.progress import ProgressLogger
 
 log = logging.getLogger("streaming.pipeline")
 # The same value as streaming.bronze.EXIT_REFUSED, not imported: bronze imports pyspark.
@@ -115,6 +122,7 @@ class Steps(Protocol):
     """The job's start-up steps: SparkSteps, or fakes in the unit tests."""
 
     lease_path: str
+    should_stop: Callable[[], bool]     # set by start_and_supervise; for a step that waits
 
     def check_lease(self) -> None: ...
     def start_jvm(self) -> None: ...
@@ -133,6 +141,8 @@ class SparkSteps:
         self.bcfg, self.scfg = bcfg, scfg
         self.master, self.driver_memory = master, driver_memory
         self.lease_path = scfg.lease_path
+        self.should_stop: Callable[[], bool] = lambda: False
+        self._listener: ProgressLogger | None = None
         self._spark: SparkSession | None = None
         self._kafka_df: DataFrame | None = None
 
@@ -154,8 +164,9 @@ class SparkSteps:
         self._spark = build_spark("valkyrie-pipeline", self.master, self.driver_memory,
                                   delta_snapshot_partitions=snapshot_partitions)
         self.spark.sparkContext.setLogLevel("WARN")
-        self.spark.streams.addListener(ProgressLogger({bcfg.query_name: bcfg.status_path,
-                                                       scfg.query_name: scfg.status_path}))
+        self._listener = ProgressLogger({bcfg.query_name: bcfg.status_path,
+                                         scfg.query_name: scfg.status_path})
+        self.spark.streams.addListener(self._listener)
         log.info("starting", extra={"fields": {
             "spark_version": self.spark.version, "master": self.master,
             "driver_memory": self.driver_memory,
@@ -169,10 +180,28 @@ class SparkSteps:
             "silver_allow_rebuild": scfg.allow_rebuild}})
 
     def prepare_bronze(self) -> str:
-        from streaming.bronze import kafka_source, prepare_bronze
+        from streaming.bronze import kafka_source, prepare_bronze, topic_check
 
+        if self._listener is None:
+            raise RuntimeError("the JVM has not been started")
         self._kafka_df = kafka_source(self.spark, self.bcfg)
-        return prepare_bronze(self.spark, self.bcfg, self._kafka_df)
+        try:
+            return prepare_bronze(self.spark, self.bcfg, self._kafka_df, topic_check(
+                self.spark, self.bcfg, self._listener, self.should_stop))
+        except TopicIdUnavailable as exc:
+            self._silver_guards_without_kafka(exc)
+            raise
+
+    def _silver_guards_without_kafka(self, exc: TopicIdUnavailable) -> None:
+        """Kafka stayed silent, so the job will not start. If silver would refuse as well,
+        say that instead: waiting for Kafka does not help then (D4.9). Only reads."""
+        from streaming.silver import silver_guards
+
+        log.warning("Kafka is silent; checking silver's guards before giving up",
+                    extra={"fields": {"error": _first_line(exc)}})
+        silver_guards(self.spark, self.scfg)
+        if self.should_stop():       # up to 16 s have passed: a stop still exits 0 (D4.3)
+            raise StopDuringWait("while silver's guards ran") from exc
 
     def prepare_silver(self) -> str:
         from streaming.silver import prepare_silver
@@ -240,6 +269,7 @@ def start_and_supervise(steps: Steps, poll_s: float = 2.0) -> int:
     """
     stop = StopRequest()
     stop.install()           # first of all: a stop during start-up exits 0, not 143 (D4.3)
+    steps.should_stop = lambda: stop.requested
     try:
         return _start_and_supervise(steps, stop, poll_s)
     finally:
@@ -298,6 +328,9 @@ def _start_and_supervise(steps: Steps, stop: StopRequest, poll_s: float) -> int:
             return stopped(current)
         current = STEPS[5]
         queries.append(step(current, steps.start_silver))
+    except StopDuringWait as exc:      # Kafka was silent, and a stop ended the wait (D4.9)
+        log.info("the wait for Kafka was cut short", extra={"fields": {"why": str(exc)}})
+        return stopped(STEPS[STEPS.index(current) - 1])      # this step was not finished
     except BronzeStartupError as exc:  # also SilverStartupError (subclass)
         log.error("start-up refused", extra={"fields": {"error": str(exc)}})
         _clean_up(steps, queries, jvm_started)

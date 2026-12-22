@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from streaming.topic_guard import CHECK_OFF_VAR
+
 _TRUE = {"1", "true", "yes"}
 
 
@@ -32,6 +34,9 @@ class BronzeJobConfig:
     # re-reads the topic from `starting_offsets` and appends every message again
     # (see the checkpoint-reset guard in streaming/bronze.py, DECISIONS D2.2).
     allow_rebuild: bool = False
+    # TEST ONLY: let a recreated topic through (streaming/topic_guard.py refuses this for a
+    # checkpoint outside the scratch folder; no compose file may set it).
+    topic_id_check_off: bool = False
     log_level: str = "INFO"
 
     def __post_init__(self) -> None:
@@ -68,6 +73,7 @@ class BronzeJobConfig:
             trigger_interval=get("TRIGGER_INTERVAL", d.trigger_interval),
             query_name=get("QUERY_NAME", d.query_name),
             allow_rebuild=get("BRONZE_ALLOW_REBUILD", "0").lower() in _TRUE,
+            topic_id_check_off=env.get(CHECK_OFF_VAR) == "1",
             log_level=get("LOG_LEVEL", d.log_level),
         )
 

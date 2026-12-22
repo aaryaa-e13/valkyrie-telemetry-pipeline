@@ -1296,7 +1296,7 @@
   },
   "late_events": [],
   "late_events_omitted_reason": null,
-  "manifest_version": 5,
+  "manifest_version": 6,
   "matches": {
    "0799fb3e-0434-4f08-a91d-9a1c398c8574": {
     "event_ids": [
@@ -1652,6 +1652,7 @@
   "shuffle": null,
   "start_time": "2026-11-28T11:57:12.423000+00:00",
   "topic": "game-events",
+  "topic_id": "F_rleh6QQ-G9C3_3-lxn9w",
   "totals": {
    "events_delivered": 239,
    "events_failed": 0,

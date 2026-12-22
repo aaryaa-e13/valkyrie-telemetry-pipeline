@@ -24,8 +24,10 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
-from confluent_kafka import KafkaError, KafkaException, Message, Producer
+from confluent_kafka import KafkaError, KafkaException, Message, Producer, TopicCollection
+from confluent_kafka.admin import AdminClient
 
+from common.topic_id import canonical_topic_id
 from simulator.events import GameEvent
 
 log = logging.getLogger(__name__)
@@ -139,6 +141,7 @@ class EventProducer:
         conf.update(extra_config or {})
         self.topic = topic
         self.tracker = DeliveryTracker()
+        self._admin_conf = {k: conf[k] for k in ("bootstrap.servers", "client.id", "logger")}
         self._producer = Producer(conf)
 
     def check_topic(self, timeout_s: float = 10.0) -> int:
@@ -159,6 +162,21 @@ class EventProducer:
             reason = topic_md.error if topic_md is not None else "not found"
             raise RuntimeError(f"topic {self.topic!r} unavailable: {reason}")
         return len(topic_md.partitions)
+
+    def topic_id(self, timeout_s: float = 10.0) -> str:
+        """The ID Kafka gave this topic when it was created, in Kafka's own spelling. A topic
+        that was deleted and created again has another one (manifest v6, D4.9).
+
+        Raises:
+            RuntimeError: Kafka did not give a usable ID.
+        """
+        admin = AdminClient(self._admin_conf)     # held until the answer is read: a client
+        try:                                      # that is garbage-collected drops its requests
+            answer = admin.describe_topics(
+                TopicCollection([self.topic]), request_timeout=timeout_s)[self.topic]
+            return canonical_topic_id(str(answer.result(timeout=timeout_s + 5).topic_id))
+        except (KafkaException, TimeoutError, ValueError) as exc:
+            raise RuntimeError(f"cannot read the ID of topic {self.topic!r}: {exc}") from exc
 
     def send(self, event: GameEvent, value: bytes | None = None,
              copy: str | None = None) -> None:

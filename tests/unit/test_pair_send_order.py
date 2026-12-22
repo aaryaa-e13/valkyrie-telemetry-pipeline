@@ -90,6 +90,9 @@ class _Harness:
             def check_topic(self) -> int:
                 return broker.partitions
 
+            def topic_id(self) -> str:
+                return "F_rleh6QQ-G9C3_3-lxn9w"
+
             def send(self, event: Any, value: bytes | None = None,
                      copy: str | None = None) -> None:
                 self.tracker.on_delivery(event.event_id, event.match_id, None,

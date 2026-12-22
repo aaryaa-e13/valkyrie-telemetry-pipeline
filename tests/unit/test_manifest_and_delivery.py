@@ -22,6 +22,7 @@ from simulator.schedule import PlannedSend, build_schedule
 from simulator.sender import SendStats
 
 START = datetime(2026, 11, 14, 12, 0, 0, tzinfo=UTC)
+TOPIC_ID = "F_rleh6QQ-G9C3_3-lxn9w"
 
 
 class _FakeMsg:
@@ -69,7 +70,8 @@ def _manifest(include_ids: bool = True, drop: int = 0) -> tuple[dict, list]:
     failed = [e.event_id for e in events][:drop]
     by_match: dict[str, set[int]] = {e.match_id: {0} for e in events}
     m = build_manifest(
-        run_id="test", config=cfg.public_dict(), start_time=START, events=events,
+        run_id="test", config=cfg.public_dict(), topic_id=TOPIC_ID, start_time=START,
+        events=events,
         delivered_ids=delivered, failed_ids=failed, partitions_by_match=by_match,
         include_event_ids=include_ids,
     )
@@ -134,12 +136,13 @@ def test_manifest_writes_offsets_with_string_partition_keys() -> None:
     for i, e in enumerate(events):
         tracker.on_delivery(e.event_id, e.match_id, None, _FakeMsg(i % 2, 100 + i))  # type: ignore[arg-type]
     m = build_manifest(
-        run_id="t", config=cfg.public_dict(), start_time=START, events=events,
+        run_id="t", config=cfg.public_dict(), topic_id=TOPIC_ID, start_time=START,
+        events=events,
         delivered_ids=tracker.delivered_ids, failed_ids=[],
         partitions_by_match=tracker.partitions_by_match,
         offsets_by_partition=tracker.offsets_by_partition,
     )
-    assert m["manifest_version"] == 5   # v5 since Phase 4 slice 5a (copies null when off)
+    assert m["manifest_version"] == 6   # v6 since slice 8b (v5: copies null when off)
     assert (m["duplicates"], m["shuffle"], m["bad_copies"]) == (None, None, None)
     assert set(m["kafka_offsets"]) == {"0", "1"}
     assert sum(o["count"] for o in m["kafka_offsets"].values()) == len(events)
@@ -165,7 +168,8 @@ def _v3(
     delivered = [p.event.event_id for p in plan][drop:]
     stats = SendStats(sent=len(plan), future_events=0, max_ahead_ms=-3, max_behind_ms=7)
     m = build_manifest(
-        run_id="v3", config=cfg.public_dict(), start_time=START, events=events,
+        run_id="v3", config=cfg.public_dict(), topic_id=TOPIC_ID, start_time=START,
+        events=events,
         delivered_ids=delivered, failed_ids=[p.event.event_id for p in plan][:drop],
         partitions_by_match={e.match_id: {0} for e in events},
         include_event_ids=include_ids, planned=plan, stats=stats if with_stats else None,
@@ -176,7 +180,7 @@ def _v3(
 def test_v3_pacing_section_records_settings_bands_and_measurements() -> None:
     m, plan = _v3(pace="realtime", time_scale=10.0, late_too_late_share=0.5,
                   assumed_watermark_s=20.0)
-    assert m["manifest_version"] == 5
+    assert m["manifest_version"] == 6
     assert m["pacing"] == {
         "mode": "realtime",
         "time_scale": 10.0,

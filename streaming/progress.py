@@ -45,6 +45,12 @@ class ProgressLogger(StreamingQueryListener):
         # Keep history across restarts: start from what is on disk.
         self._status: dict[str, dict[str, Any] | None] = {
             name: read_status(path) for name, path in self._paths.items()}
+        self._topic_ids: dict[str, str] = {}
+
+    def set_topic_id(self, query_name: str, topic_id: str) -> None:
+        """The Kafka topic ID this query's checkpoint is bound to, for its status file. Known
+        only after bronze's start-up checks, which run after this listener is made (D4.9)."""
+        self._topic_ids[query_name] = topic_id
 
     def onQueryStarted(self, event) -> None:  # noqa: N802 (Spark API name)
         log.info("query started", extra={"fields": {
@@ -81,7 +87,7 @@ class ProgressLogger(StreamingQueryListener):
             )
             self._status[p.name] = update_status(
                 self._status.get(p.name), record, query_name=p.name, query_id=str(p.id),
-                source=kind)
+                source=kind, topic_id=self._topic_ids.get(p.name))
             write_status(self._status[p.name], path)
         except Exception as exc:  # noqa: BLE001 - must not kill the streaming query
             log.warning("could not write status file", extra={"fields": {

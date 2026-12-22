@@ -15,6 +15,9 @@ Key rules (see docs/DECISIONS.md D1.15 and D1.16):
   sent (higher batch_id than the baseline taken before the run, or a new
   query_id), for the manifest's topic. Otherwise an old status file could
   look caught up, e.g. after the topic was recreated and offsets restarted.
+* Topic ID (D4.9): names and offsets cannot tell a recreated topic from the old one. The run's
+  manifest (v6) and the job's status file must name the same Kafka topic ID; if either has
+  none, the run is refused. v1-v5 manifests have no ID: "not checked", and the output says so.
 * Spark 4.1.4 does NOT post progress events while idle (measured, D1.16),
   so a stale `updated_at` means nothing by itself. It only matters while
   offsets are pending.
@@ -28,7 +31,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from common.manifest_reader import OffsetRange
+from common.manifest_reader import TOPIC_ID_VERSION, OffsetRange
 
 # --- contiguity ------------------------------------------------------------
 
@@ -67,6 +70,7 @@ class StatusSnapshot:
     updated_at: datetime | None
     # topic -> partition -> committed end offset (exclusive)
     end_offsets: dict[str, dict[int, int]]
+    topic_id: str | None = None     # None: written by a job older than slice 8b
 
 
 def parse_timestamp(value: str | None) -> datetime | None:
@@ -99,6 +103,7 @@ def snapshot_from_status(status: Mapping[str, Any] | None) -> StatusSnapshot | N
             batch_id=int(last["batch_id"]),
             updated_at=parse_timestamp(status.get("updated_at")),
             end_offsets=end,
+            topic_id=None if status.get("topic_id") is None else str(status["topic_id"]),
         )
     except (KeyError, TypeError, ValueError, AttributeError):
         return None
@@ -127,6 +132,41 @@ def pre_run_conflicts(
                 "restarted) while the Spark checkpoint/status kept the old positions."
             )
     return problems
+
+
+# --- the topic's ID (slice 8b, D4.9) ------------------------------------------------
+
+
+@dataclass(frozen=True)
+class TopicIdCheck:
+    """Is the run's topic the one the job reads? `text` goes to the output either way."""
+
+    verdict: str        # "equal", "not checked" or "refused"
+    text: str
+
+
+def check_topic_id(manifest_version: int, manifest_id: str | None,
+                   status_id: str | None) -> TopicIdCheck:
+    """Compare the manifest's topic ID with the job's.
+
+    Only a manifest too old to have an ID goes unchecked. A missing ID on either side of a
+    v6 run is refused: it can only be a bug (or a job from before slice 8b), and letting it
+    pass would switch this check off without anybody noticing.
+    """
+    if manifest_version < TOPIC_ID_VERSION:
+        return TopicIdCheck("not checked", f"topic ID not checked: a v{manifest_version} "
+                                           "manifest does not have one")
+    if manifest_id is None:
+        return TopicIdCheck("refused", f"the v{manifest_version} manifest has no topic ID")
+    if status_id is None:
+        return TopicIdCheck("refused", f"the manifest names topic ID {manifest_id}, but the "
+                                       "job's status file has none (is the job older than "
+                                       "slice 8b? rebuild its image)")
+    if status_id != manifest_id:
+        return TopicIdCheck("refused", f"the run was sent to topic ID {manifest_id}, but the job "
+                                       f"reads {status_id}: the topic was deleted and created "
+                                       "again (docs/DECISIONS.md D4.9)")
+    return TopicIdCheck("equal", f"topic ID {manifest_id}: the manifest's and the job's are equal")
 
 
 # --- lag and caught-up ---------------------------------------------------------

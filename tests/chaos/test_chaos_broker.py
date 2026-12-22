@@ -5,7 +5,9 @@ because of a broker stop" halts the round."""
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -16,7 +18,8 @@ from e2e import chaos_judge as judge
 from e2e import chaos_plan as plan
 from e2e.docker_ops import CommandError
 from e2e.orchestrator import EXIT_PASS, EXIT_VERIFY
-from tests.chaos_fakes import FakeOps, FakeSend
+from streaming.start_guard import CheckpointState
+from tests.chaos_fakes import QUERY, FakeOps, FakeSend
 
 ROUND = plan.BROKER_ROUND
 LONG = ROUND.data_seed(1)
@@ -44,7 +47,8 @@ class BrokerFake(FakeOps):
     exit_takes {stop: seconds from the signal to the broker's exit}, kill_takes (seconds until
     Docker says a killed broker is down), offsets_fail (how often Kafka's offsets tool fails),
     truncate (messages gone from the end), kafka_loses / lose (event id endings), silent
-    (never answers again), deaf (the event listener's stream broke), no_buffer."""
+    (never answers again), deaf (the event listener's stream broke), no_buffer, too_late (the
+    broker stops that come after bronze's commit)."""
 
     BOOT_S, MESSAGES = 8.0, 230                       # one message every 2.2 s, as the real run
 
@@ -57,6 +61,7 @@ class BrokerFake(FakeOps):
         self.acked: dict[int, float] = {}
         self.down_seen_at, self.job_ended = 0.0, None
         self.offsets_failed = 0
+        self.commits = [(0.0, 0)]                     # (when, rows bronze then held)
 
     def listen(self) -> None:
         pass
@@ -128,11 +133,24 @@ class BrokerFake(FakeOps):
         gone = self.plant.get("truncate", 0) if self.stop_no else 0
         return {0: len(self.kafka) - gone}
 
-    def committed_offsets(self) -> dict[int, int]:
-        return {0: self.done}
+    def bronze_version(self) -> int:
+        return self.done                              # one "version" per row
+
+    def bronze_rows_by(self, after_version: int, t: float) -> int:
+        if self.stop_no in (self.plant.get("too_late") or ()):
+            return len(self.kafka) - after_version
+        return max([d for at, d in self.commits if at <= t], default=0) - after_version
+
+    def bronze_batches(self) -> CheckpointState:
+        self.work()
+        reading = (self.up and self.done < len(self.kafka)
+                   and self.t - self.started > QUERY["bronze"] + 1.3)
+        return CheckpointState("b", self.batch + reading, self.batch)
 
     def work(self) -> None:
         super().work()
+        if self.commits[-1][1] != self.done:
+            self.commits.append((self.t, self.done))
         for o in range(len(self.kafka)):
             if o not in self.created:
                 self.created[o] = self.t
@@ -173,6 +191,7 @@ def test_a_good_round_passes_and_shows_what_it_exercised() -> None:
     assert [s["exit_codes"] for s in ev["stops"]] == [[137], [143], [137], [137], [143], [143]]
     assert all(s["producer"]["exercised"] for s in ev["stops"][:3])
     assert all(s["unread"] == 5 for s in ev["stops"][3:])
+    assert all(s["exercised"] and s["unread_when_answered"] == 5 for s in ev["stops"][3:])
     assert [r["name"] for r in ev["runs"]] == ["long run", *(f"smoke-config run {n}"
                                                             for n in (1, 2, 3))]
     assert len(ev["job_starts"]) == 4 and ops.closed and not ops.up and ops.kafka_up
@@ -310,6 +329,41 @@ def test_a_stop_the_producer_missed_is_reported_not_failed() -> None:
     assert code == EXIT_PASS
     assert [s["producer"]["exercised"] for s in ev["stops"][:3]] == [True, False, False]
     assert [s["still_sending"] for s in ev["stops"][:3]] == [True, False, False]
+
+
+def test_a_stop_after_the_read_is_reported_as_not_exercised() -> None:
+    """Owner, 2026-12-22 (decision 1 A): S8.1's stop 6 was sent 0.2 s after bronze's commit."""
+    code, ev, _ = play(too_late=(6,))
+    assert code == EXIT_PASS and ev["problems"] == []
+    got = [(s["unread"], s["unread_when_answered"], s["exercised"]) for s in ev["stops"][3:]]
+    assert got == [(5, 5, True), (5, 5, True), (0, 0, False)]
+    assert [s["exercised"] for s in chaos_broker.summary_of(ev)["stops"][3:]] == [
+        True, True, False]
+
+
+@pytest.mark.parametrize(("stopped", "answered", "want"), [
+    (0, 0, (12, 12, True)),            # nothing read before the broker was back
+    (0, 7, (12, 5, True)),             # a part was still unread then
+    (0, 12, (12, 0, False)),           # the batch in flight needed the broker no more
+    (12, 12, (0, 0, False))])          # sent after bronze's commit
+def test_backlog_hits(stopped: int, answered: int, want: tuple[int, int, bool]) -> None:
+    out = judge.backlog_hits(12, stopped, answered)
+    assert (out["unread"], out["unread_when_answered"], out["exercised"]) == want
+
+
+def test_rows_are_counted_from_bronzes_own_commits_by_their_time(tmp_path: Path) -> None:
+    log = tmp_path / "_delta_log"
+    log.mkdir()
+    for v, (rows, at) in enumerate([(100, 50.0), (3, 200.0), (4, 300.0)]):
+        add = {"add": {"path": f"f{v}", "dataChange": True,
+                       "stats": json.dumps({"numRecords": rows})}}
+        f = log / f"{v:020d}.json"
+        f.write_text(json.dumps(add) + "\n")
+        os.utime(f, (at, at))
+    by = chaos_broker.rows_committed_by
+    assert [by(tmp_path, 0, t) for t in (199.0, 200.0, 299.9, 301.0)] == [0, 3, 3, 7]
+    assert by(tmp_path, -1, 60.0) == 100 and by(tmp_path, 2, 999.0) == 0
+    assert by(tmp_path / "no_table", -1, 999.0) == 0
 
 
 def test_docker_events_and_delivery_lines_are_parsed() -> None:

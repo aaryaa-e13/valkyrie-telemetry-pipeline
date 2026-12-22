@@ -320,6 +320,8 @@ run is caught up. Two checks:
   what Spark itself does when the topic is recreated under an existing checkpoint (we expect
   `failOnDataLoss=true` to stop it, but that is unverified). Recording the topic ID in both
   files would close this gap. Deferred to Phase 4 (chaos).
+  *Update (Phase 4 slice 8b): closed by D4.9.* Both files now have the ID, and the job itself
+  refuses a recreated topic.
 
 **`spark-tools` service** (profile `tools`): same image, `pull_policy: never`, 1.5 GB limit, no
 ports or `container_name` (runs next to the streaming job), no `depends_on` Kafka, and **`./data`
@@ -3456,8 +3458,8 @@ Plan `docs/plans/phase4-plan.md` section 13 (slice 8); the owner's additions are
 
   - **Stop 6 came too late for the read.** Its evidence says `unread: 10`, because the harness
     counts from Spark's checkpoint, and Spark writes that after the table's commit (here 0.29 s
-    after). So a stop inside a running read was shown once (stop 4), not three times. The counter
-    is not changed yet.
+    after). So a stop inside a running read was shown once (stop 4), not three times. Since
+    slice 8b the harness counts from bronze's table instead (D4.9).
   - **Nobody lost anything.** 309 messages acknowledged, 309 in Kafka, 309 bronze rows. Each of the
     292 ids is once in silver (280) or late (12). No delivery failed, no end offset went back.
     - When the broker died, its last acknowledgement was 0.83 s old in stop 1, 1.84 s in stop 3.
@@ -3487,3 +3489,81 @@ Plan `docs/plans/phase4-plan.md` section 13 (slice 8); the owner's additions are
       `kafka-get-offsets.sh`. Measured: 0.43 GiB with the broker alone, up to 0.54 with one of
       them, up to 0.64 with both.
   - **Left behind (REPORTED):** 10 empty orphan files in late. No standby: `clock_jump_s` was 0.
+
+### D4.9 A recreated Kafka topic is refused (2026-12-22)
+A *topic ID* is a UUID that Kafka gives a topic when it is created. If `game-events` is deleted and
+created again, the name is the same and the ID is not. The offsets start at 0 again, but the job's
+checkpoint still holds the old ones.
+- **Why it matters.** Spark's Kafka source (connector 4.1.4) never looks at the ID (read from its
+  bytecode). It only compares offsets, per partition:
+  - the new topic ends before the checkpoint's offset: "offset was changed", exit 1;
+  - it has grown past that offset: Spark reads on from there. The new topic's first messages are
+    skipped, and nothing says so. **This silent loss is what the check is for.**
+- **The job checks at its start** (`streaming/topic_guard.py`), after the checkpoint guard and
+  before bronze's table is touched. It reads the ID through the Java AdminClient in Spark's JVM, and
+  keeps it in `data/checkpoints/bronze/_topic_id.json`:
+
+  | What it finds | What it does |
+  |---|---|
+  | no file | stores the ID, and logs that this start was not checked |
+  | the same ID | starts |
+  | another ID | refuses, exit 2, nothing written |
+  | a file that does not read | refuses, exit 2; the file is never overwritten |
+  | Kafka does not answer | tries again for up to 30 s, then exit 1 (exit 2 if silver refuses, see below) |
+
+  A stop request ends that wait after the try in progress (at most 5 s), and the job exits 0. It has
+  to: bronze's start-up step alone takes up to 22 s, and Docker kills the job 60 s after asking it
+  to stop (D4.3).
+- **A silent Kafka must not hide a refusal.** Before this slice the job started its checks without
+  asking Kafka anything, so a wrong silver setting was refused (exit 2) even with Kafka away. The
+  topic check comes before silver's guard, so it would have ended the job first, with exit 1.
+  Therefore, if Kafka stays silent, silver's guards (they only read) run before the job gives up,
+  and a refusal wins. They are not simply moved to the front: silver's start-up step takes 15-16 s
+  in the live job, and running its guard twice would slow down every start.
+- **The harness checks too.** Manifest v6 carries the ID that the simulator read before it sent, and
+  bronze's status file carries the one the checkpoint is bound to. The catch-up guard (D1.16) wants
+  them equal:
+  - v1-v5 manifests have no ID: "not checked", and the output says so;
+  - a v6 run is refused if the IDs differ, if the manifest has none, or if the status file has none.
+    Otherwise a bug could switch this check off and nobody would notice (owner, 2026-12-22).
+  - `make smoke-faults` and the chaos rounds judge from checkpoints, not from the status file. For
+    them the job's own refusal counts.
+- **Two spellings of one ID.** confluent-kafka prints base64 (`F/rleh6QQ+G9C3/3+lxn9w`), Kafka and
+  Java print base64url (`F_rleh6QQ-G9C3_3-lxn9w`). `common/topic_id.py` turns both into Kafka's
+  own. It refuses the all-zero ID, which means "no ID".
+- **What to do after a refusal. THIS RECOVERY HAS NOT BEEN TESTED.** The refusal prints it:
+  1. Stop everything that sends to the topic.
+  2. If Kafka's old data can be restored (its volume), restore it. The old ID comes back with it, and
+     the job starts as before.
+  3. If not: move bronze's checkpoint aside (do not delete it). Create a topic with a **new name**.
+     Start the job once with that `TOPIC_NAME` and `BRONZE_ALLOW_REBUILD=1`. Send the messages of
+     the recreated topic again, to the new one.
+
+  Why a new name: a message's identity in bronze is (topic, partition, offset), and so is the key of
+  a dead-letter row without an event id. Under the old name, offset 0 would exist twice. Deleting
+  `_topic_id.json` instead only hides the problem: the next start stores the new ID, unchecked.
+- **Limits.**
+  - **The ID is checked at the start only.** A topic that is recreated while the job runs is found at
+    its next start, not before.
+  - The first start with this code cannot check anything. It stores the ID it finds. For this lake it
+    was compared by hand: today's topic is `F_rleh6QQ-G9C3_3-lxn9w`, and all 4,141 messages still in
+    Kafka have the same text as bronze's row at the same offset.
+  - Older code cannot read v6 manifests.
+- **`make smoke-recreate`** shows it live on a scratch topic and lake, in job containers of its own:
+  the ID is stored; the same topic starts; the recreated one is refused and no file changes; and, with
+  the refusal turned off, both of Spark's behaviours above (REPORTED).
+  - Turning it off needs `VALKYRIE_FAULT_TOPIC_ID_CHECK_OFF=1` and a checkpoint under
+    `/data/scratch/`. No compose file has the variable, and `make faults-config-check` would find it.
+  - It holds the only code in the project that deletes a topic. That code refuses every name except
+    `game-events-p4-recreate` (unit test).
+- **Broker stops are now counted from bronze's table** (owner, 2026-12-22; the reason is D4.8's stop
+  6). Unread = the run's messages minus the rows that bronze's commits had added by then, by the
+  time of each commit file. A stop is *exercised* if something was still unread when the broker
+  answered again. If not, it came too late: REPORTED as not exercised, never a failure.
+- **Round 6, `make chaos-gate`,** is the final gate's short round (plan section 14): 5 SIGKILLs (4
+  while running, 1 in start-up) during a realtime run, then 2 `docker restart` of the broker. Its
+  seed is 20261226, fixed here before it runs. Round 5 drew its delays, and one stop came after the
+  read. These two are sent as soon as bronze has planned the batch with the backlog.
+- **Alternatives not taken:** the cluster's ID (it stays the same when a topic is recreated); the ID as
+  a column in bronze (a schema change for something that is one value per checkpoint); a check in
+  every batch (one more Kafka call each time, for a rare operator error).

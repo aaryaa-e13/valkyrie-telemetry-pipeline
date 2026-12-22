@@ -44,6 +44,10 @@ Versions:
                       order, the DLQ row it must give (`id:<event_id>` for bad_first;
                       none for valid_first, rejected_dup_of_accepted) and its exact
                       Kafka (partition, offset). Null list when left out, with a reason.
+    6  adds `topic_id` (Phase 4 slice 8b, DECISIONS D4.9): the ID Kafka gave the topic when
+       it was created, read before the first message was sent, in Kafka's own spelling
+       (common/topic_id.py). Always written: a v6 file without one is refused by readers,
+       and the catch-up guard compares it with the job's status file.
 Readers must accept all versions (see common/manifest_reader.py).
 """
 
@@ -59,6 +63,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from common.topic_id import canonical_topic_id
 from simulator.corrupt import KINDS, RULES_VERSION_EXPECTED, BadEvent, check_kinds
 from simulator.events import GameEvent
 from simulator.schedule import (
@@ -77,7 +82,7 @@ from simulator.schedule import (
 )
 from simulator.sender import SendStats
 
-MANIFEST_VERSION = 5
+MANIFEST_VERSION = 6
 # Above this many late events the per-event list is left out (about 20 MB of JSON).
 MAX_LATE_EVENTS_LISTED = 100_000
 MAX_BAD_EVENTS_LISTED = 100_000
@@ -295,6 +300,7 @@ def build_manifest(
     *,
     run_id: str,
     config: Mapping[str, Any],
+    topic_id: str,
     start_time: datetime,
     events: list[GameEvent],
     delivered_ids: Iterable[str],
@@ -316,6 +322,7 @@ def build_manifest(
     Args:
         run_id: Unique id of this run.
         config: Effective simulator settings.
+        topic_id: The Kafka ID of the topic the run was sent to (ValueError if it is none).
         start_time: First match start used for generation.
         events: All generated events.
         delivered_ids: Ids acknowledged by the broker.
@@ -368,6 +375,7 @@ def build_manifest(
         "seed": config.get("seed"),
         "start_time": start_time.isoformat(),
         "topic": config.get("topic"),
+        "topic_id": canonical_topic_id(topic_id),
         "config": dict(config),
         "totals": {
             "matches": len(by_match),

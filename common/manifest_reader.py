@@ -14,6 +14,8 @@ Supported versions:
        `messages_delivered` (copies included; v1-v4: None, one message per id),
        `duplicates`, `shuffle` and `bad_copies` (each None when off). event_ids and
        events_delivered keep their meaning: the unique logical ids.
+    6  as v5, plus `topic_id` (Phase 4 slice 8b, D4.9): the Kafka ID of the topic the run was
+       sent to. A v6 file without a usable one is refused. v1-v5: None (not recorded).
 
 What "no lateness information" means depends on the version:
     v1/v2  lateness was NOT RECORDED: `pacing`, `late_counts` and `late_events`
@@ -31,7 +33,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-SUPPORTED_VERSIONS = frozenset({1, 2, 3, 4, 5})
+from common.topic_id import canonical_topic_id
+
+SUPPORTED_VERSIONS = frozenset({1, 2, 3, 4, 5, 6})
+TOPIC_ID_VERSION = 6                 # the first version that must carry the topic's Kafka ID
 BAD_CLASSES = frozenset({"dlq", "flag"})
 KEY_KINDS = frozenset({"id", "offset"})
 PACE_MODES = frozenset({"backfill", "realtime"})
@@ -239,6 +244,8 @@ class Manifest:
     duplicates: Duplicates | None = None
     shuffle: Shuffle | None = None
     bad_copies: BadCopies | None = None
+    # v6 (slice 8b): the topic's Kafka ID, always set; None for v1-v5 (not recorded).
+    topic_id: str | None = None
 
     @property
     def event_ids(self) -> frozenset[str]:
@@ -563,6 +570,14 @@ def parse_manifest(data: dict[str, Any], path: Path | str = "<memory>") -> Manif
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise ManifestError(f"{path}: invalid v5 copies: {exc!r}") from exc
 
+    topic_id: str | None = None
+    if version >= TOPIC_ID_VERSION:
+        try:
+            topic_id = canonical_topic_id(data.get("topic_id"))
+        except ValueError as exc:
+            raise ManifestError(f"{path}: a v{version} manifest must have the topic's Kafka ID "
+                                f"(topic_id): {exc}") from exc
+
     return Manifest(
         path=path,
         version=version,
@@ -577,6 +592,7 @@ def parse_manifest(data: dict[str, Any], path: Path | str = "<memory>") -> Manif
         late_events=late_events,
         late_events_omitted_reason=omitted_reason,
         bad_data=bad_data,
+        topic_id=topic_id,
         **v5,
     )
 

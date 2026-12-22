@@ -675,17 +675,23 @@ def log_protected_tables(cfg: SilverJobConfig) -> dict[str, str]:
             "replays": cfg.replays_path}
 
 
+def silver_guards(spark: SparkSession, cfg: SilverJobConfig) -> str:
+    """Silver's start-up checks that only read: log cleanup off on every existing table of the
+    job (D4.1; JSON logs), then the guard. Returns the guard's mode, raises
+    SilverStartupError. Neither needs Kafka or the bronze table."""
+    if problems := lp.unprotected(log_protected_tables(cfg)):
+        raise SilverStartupError(lp.refusal("silver", problems))
+    return check_silver_guard(spark, cfg)
+
+
 def prepare_silver(spark: SparkSession, cfg: SilverJobConfig) -> str:
-    """Log cleanup off on every existing table of the job (D4.1; JSON logs, before any
-    write), then the guard (it must see the tables as they were), then create/check
-    tables (a new one gets the property from the session default)."""
+    """`silver_guards` (before any write: the guard must see the tables as they were), then
+    create/check tables (a new one gets the property from the session default)."""
     from delta.tables import DeltaTable
 
     if not DeltaTable.isDeltaTable(spark, cfg.bronze_path):
         raise SilverStartupError(f"bronze table {cfg.bronze_path} does not exist")
-    if problems := lp.unprotected(log_protected_tables(cfg)):
-        raise SilverStartupError(lp.refusal("silver", problems))
-    mode = check_silver_guard(spark, cfg)
+    mode = silver_guards(spark, cfg)
     ensure_silver_tables(spark, cfg)
     return mode
 

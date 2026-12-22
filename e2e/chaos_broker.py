@@ -29,15 +29,17 @@ import json
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from common import delta_log
 from common.manifest_reader import Manifest
 from e2e import chaos
 from e2e import chaos_judge as judge
 from e2e import chaos_plan as plan
+from e2e import smoke_faults as sf
 from e2e import smoke_stop as ss
 from e2e.chaos import Halt, log_facts, say
 from e2e.docker_ops import CommandError, container_state, run
@@ -119,9 +121,15 @@ class BrokerOps(chaos.Ops):
         finally:
             c.close()
 
-    def committed_offsets(self) -> dict[int, int]:
-        """The next offset bronze has to read, per partition (its last committed batch)."""
-        return ss.bronze_end_offsets(chaos.DATA / "checkpoints" / "bronze", self.topic) or {}
+    def bronze_version(self) -> int:
+        """Bronze's newest table version (-1: no table yet)."""
+        v = delta_log.current_version(sf.PATHS["bronze"])
+        return -1 if v is None else v
+
+    def bronze_rows_by(self, after_version: int, t: float) -> int:
+        """Rows that bronze's table got after that version and up to the moment `t`: its commit
+        files say how many, their times say when."""
+        return rows_committed_by(sf.PATHS["bronze"], after_version, t)
 
     def read_kafka(self, m: Manifest) -> list[tuple[int, int, str, float]]:
         """The run read back from Kafka: (partition, offset, event_id, CreateTime in s)."""
@@ -137,6 +145,16 @@ class BrokerOps(chaos.Ops):
     def failed_deliveries(self, m: Manifest) -> int:
         doc = json.loads(m.path.read_text(encoding="utf-8"))
         return int(doc["totals"]["events_failed"])
+
+
+def rows_committed_by(table: Path, after_version: int, t: float) -> int:
+    """Rows appended by the commits after `after_version` whose file is not newer than `t`."""
+    newest = delta_log.current_version(table)
+    v = after_version
+    while newest is not None and v < newest and (
+            table / "_delta_log" / f"{v + 1:020d}.json").stat().st_mtime <= t:
+        v += 1
+    return delta_log.appended_between(table, after_version, v).rows
 
 
 def parse_events(lines: Sequence[str]) -> list[dict[str, Any]]:
@@ -345,15 +363,9 @@ def run_round(rnd: plan.Round, ops: Any, ev: dict[str, Any]) -> None:
         judge_sending(ops, ev, long_run, m)
         say("[3] three broker stops while the job reads a backlog")
         for n, stop in enumerate(stops[3:], 2):
-            job.ready()
-            job.rest(f"before broker stop {stop.i}")
-            job.stop(f"before broker stop {stop.i}")
-            name = f"smoke-config run {n - 1}"
-            m = ops.send(name, plan.SMOKE_CONFIG, rnd.data_seed(n))
-            sent.append((name, m))
-            job.start()
-            job.wait_until(job.wait_queries({"bronze"}) + stop.delay_s)
-            broker_stop(stop, ops, ev, unread=unread(m, ops.committed_offsets()))
+            sent.append(backlog_stop(
+                stop, rnd.data_seed(n), f"smoke-config run {n - 1}", ops, ev, job,
+                lambda s=stop: job.wait_until(job.wait_queries({"bronze"}) + s.delay_s)))
         say("[4] until everything sent is through silver; graceful stop")
         job.ready()
         ev["at_rest_after_s"] = job.rest("after the last broker stop")
@@ -365,6 +377,32 @@ def run_round(rnd: plan.Round, ops: Any, ev: dict[str, Any]) -> None:
             say("      waiting for the long run to end, so that its manifest is written")
             ev["long_run_manifest"] = chaos.finish_quietly(long_run)
     say("[5] judging: verify each run, read it back from Kafka, count ids, gold")
+    judge_runs(ops, ev, sent)
+
+
+def backlog_stop(stop: plan.BrokerStop, seed: int, name: str, ops: Any, ev: dict[str, Any],
+                 job: Job, wait: Callable[[], None]) -> tuple[str, Manifest]:
+    """Stop the job at rest, send a small run, start the job, `wait`, and stop the broker while
+    bronze reads that backlog. Nothing else is sent, so every row bronze gets is of this run."""
+    job.ready()
+    job.rest(f"before broker stop {stop.i}")
+    job.stop(f"before broker stop {stop.i}")
+    version = ops.bronze_version()
+    m = ops.send(name, plan.SMOKE_CONFIG, seed)
+    job.start()
+    wait()
+    rec = broker_stop(stop, ops, ev)
+    rec.update(judge.backlog_hits(sum(r.count for r in (m.kafka_offsets or {}).values()),
+                                  ops.bronze_rows_by(version, rec["sent_at"]),
+                                  ops.bronze_rows_by(version, rec["answered_at"])))
+    say(f"      broker stop {stop.i}: {rec['unread']} of the run's messages unread when it was "
+        f"sent, {rec['unread_when_answered']} when the broker answered again"
+        + ("" if rec["exercised"] else ": NOT EXERCISED, it came after the read"))
+    return name, m
+
+
+def judge_runs(ops: Any, ev: dict[str, Any], sent: Sequence[tuple[str, Manifest]]) -> None:
+    """The judging of every round, and each run read back from Kafka."""
     tables = chaos.judge_data(ops, ev, sent)
     for entry, (name, m) in zip(ev["runs"], sent, strict=True):
         entry["failed_deliveries"] = ops.failed_deliveries(m)
@@ -381,12 +419,6 @@ def wait_sending(ops: Any, send: Any, timeout_s: float = 120.0) -> None:
         ops.sleep(0.5)
 
 
-def unread(m: Manifest, committed: Mapping[int, int]) -> int:
-    """How many of the run's messages bronze had not committed yet."""
-    return sum(max(0, r.max + 1 - max(r.min, committed.get(p, 0)))
-               for p, r in (m.kafka_offsets or {}).items())
-
-
 def judge_sending(ops: Any, ev: dict[str, Any], send: Any, m: Manifest) -> None:
     """REPORTED: which of the three stops the producer's own record shows it hit."""
     delivered = delivery_times(ops.send_log(send))
@@ -398,23 +430,31 @@ def judge_sending(ops: Any, ev: dict[str, Any], send: Any, m: Manifest) -> None:
         say(f"      broker stop {rec['i']}: the producer's record: {rec['producer']}")
 
 
-def summary_of(ev: Mapping[str, Any]) -> dict[str, Any]:
-    """The SUMMARY line of round 5."""
+def broker_summary(ev: Mapping[str, Any]) -> dict[str, Any]:
+    """The broker's stops and the job's starts around them, for a SUMMARY line."""
     keys = ("i", "when", "how", "delay_s", "hold_s", "exit_codes", "exit_after_s",
-            "answered_after_s", "over_outage_limit", "still_sending", "producer", "unread")
+            "answered_after_s", "over_outage_limit", "still_sending", "producer", "unread",
+            "unread_when_answered", "exercised")
     starts = ev.get("job_starts") or []
-    segments = [s.get("memory") or {} for s in starts]
-    return {"mode": "chaos-broker", "round": ev["round"], "seed": ev["seed"],
-            "stops": [{k: s[k] for k in keys if k in s} for s in ev["stops"]],
+    return {"stops": [{k: s[k] for k in keys if k in s} for s in ev["stops"]],
             "job_starts": len(starts),
             "job_exits": [{**{k: s["ended"][k] for k in (
                 "exit_code", "after_start_s", "during_outage_of", "after_broker_answered_s")},
                            "error": (s["ended"]["errors"] or [None])[0]}
-                          for s in starts if s.get("ended")],
-            "runs": [{**chaos.run_summary(r), "kafka": r.get("kafka"),
-                      "failed_deliveries": r.get("failed_deliveries")}
-                     for r in ev.get("runs") or []],
-            "gold": ev.get("gold"), "memory": chaos.worst_memory(segments),
+                          for s in starts if s.get("ended")]}
+
+
+def runs_summary(ev: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [{**chaos.run_summary(r), "kafka": r.get("kafka"),
+             "failed_deliveries": r.get("failed_deliveries")} for r in ev.get("runs") or []]
+
+
+def summary_of(ev: Mapping[str, Any]) -> dict[str, Any]:
+    """The SUMMARY line of round 5."""
+    return {"mode": "chaos-broker", "round": ev["round"], "seed": ev["seed"],
+            **broker_summary(ev), "runs": runs_summary(ev), "gold": ev.get("gold"),
+            "memory": chaos.worst_memory([s.get("memory") or {}
+                                          for s in ev.get("job_starts") or []]),
             "problems": ev["problems"]}
 
 

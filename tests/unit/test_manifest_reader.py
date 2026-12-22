@@ -251,7 +251,7 @@ def test_broken_v3_manifests_raise_clear_errors(name: str, mutate: Any) -> None:
         parse_manifest(data)
 
 
-@pytest.mark.parametrize("version", [0, 6, 99, "3", None])
+@pytest.mark.parametrize("version", [0, 7, 99, "3", None])
 def test_unknown_versions_are_still_rejected(version: Any) -> None:
     data = copy.deepcopy(V3)
     data["manifest_version"] = version
@@ -275,8 +275,9 @@ def test_real_v3_manifest_with_late_events_roundtrips(tmp_path: Path) -> None:
     plan = build_schedule(events, cfg.seed, cfg.lateness())
     for include_ids in (True, False):
         manifest = build_manifest(
-            run_id=f"rt3-{include_ids}", config=cfg.public_dict(), start_time=start,
-            events=events, delivered_ids=[e.event_id for e in events], failed_ids=[],
+            run_id=f"rt3-{include_ids}", config=cfg.public_dict(),
+            topic_id="F_rleh6QQ-G9C3_3-lxn9w", start_time=start, events=events,
+            delivered_ids=[e.event_id for e in events], failed_ids=[],
             partitions_by_match={e.match_id: {1} for e in events},
             include_event_ids=include_ids, planned=plan,
             stats=SendStats(sent=len(plan), max_ahead_ms=0, max_behind_ms=1),
@@ -288,7 +289,7 @@ def test_real_v3_manifest_with_late_events_roundtrips(tmp_path: Path) -> None:
             continue
         m = load_manifest(path)
         late = [p for p in plan if p.band is not None]
-        assert m.version == 5 and m.bad_data is None   # the writer is v5 now (slice 5a)
+        assert m.version == 6 and m.bad_data is None   # the writer is v6 now (slice 8b)
         assert m.pacing is not None and m.pacing.mode == "realtime"
         assert m.pacing.max_behind_ms == 1
         assert m.late_events is not None
@@ -311,12 +312,13 @@ def test_real_manifest_written_by_simulator_roundtrips(tmp_path: Path) -> None:
     ids = [e.event_id for e in events]
     offsets = {1: PartitionOffsets(0, len(ids) - 1, len(ids))}
     manifest = build_manifest(
-        run_id="rt", config=cfg.public_dict(), start_time=datetime(2026, 11, 14, tzinfo=UTC),
-        events=events, delivered_ids=ids, failed_ids=[],
+        run_id="rt", config=cfg.public_dict(), topic_id="F_rleh6QQ-G9C3_3-lxn9w",
+        start_time=datetime(2026, 11, 14, tzinfo=UTC), events=events,
+        delivered_ids=ids, failed_ids=[],
         partitions_by_match={e.match_id: {1} for e in events}, offsets_by_partition=offsets,
     )
     m = load_manifest(write_manifest(manifest, tmp_path))
-    assert m.version == 5 and m.bad_data is None   # current writer: v5
+    assert m.version == 6 and m.bad_data is None   # current writer: v6
     assert m.messages_delivered == m.events_delivered and m.copy_messages == 0
     assert m.late_events == {}
     assert m.event_ids == frozenset(ids)

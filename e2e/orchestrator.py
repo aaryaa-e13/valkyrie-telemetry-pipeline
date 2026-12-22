@@ -14,7 +14,7 @@ Exit codes:
     0 PASS
     1 verify failed (missing ids or duplicates)
     2 setup problem (Kafka down, simulator failed, unusable manifest,
-      status file inconsistent with the topic)
+      status file inconsistent with the topic, topic IDs missing or different: D4.9)
     3 Spark did not catch up (timeout, or the container stopped)
     4 contiguity violation (another producer wrote into the run's offsets)
 
@@ -196,11 +196,19 @@ def wait_for_catch_up(
         current, _ = snapshot(args.status_path)
         result = catchup.check_caught_up(baseline, current, offsets, topic)
         waited = time.monotonic() - start
+        # Judged on a batch committed after the run was sent: an older status file may have
+        # been written by a job that did not know the ID yet.
+        ids = catchup.check_topic_id(manifest.version, manifest.topic_id,
+                                     current.topic_id if current else None)
+        if result.fresh and ids.verdict == "refused":
+            raise Abort(EXIT_SETUP, f"run {manifest.run_id}: {ids.text}")
         if result.caught_up:
+            say(f"      {ids.text}")
             if verbose:
                 say(catchup.format_lag_table(result.lag, remaining_at_start))
             return {"wait_s": round(waited, 1), "batch_id": current.batch_id if current else None,
-                    "notes": list(result.reasons)}
+                    "notes": list(result.reasons),
+                    "topic_id": {"check": ids.verdict, "manifest": manifest.topic_id}}
         spark = container_state(SPARK_CONTAINER)
         if not spark.running or waited >= timeout:
             raise Abort(EXIT_TIMEOUT, timeout_report(

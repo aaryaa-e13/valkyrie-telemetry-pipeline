@@ -258,6 +258,17 @@ def sending_hits(rec: Mapping[str, Any], sent: Iterable[Mapping[str, Any]]) -> d
             "longest_wait_s": round(max(waits), 2) if waits else None}
 
 
+def backlog_hits(messages: int, read_when_stopped: int, read_when_answered: int
+                 ) -> dict[str, Any]:
+    """Did a broker stop hit the read of a backlog? The rows are counted in bronze's own table
+    (owner, 2026-12-22): Spark's checkpoint is written after the table, so it can still call a
+    message unread that bronze has already. Exercised: something was still unread when the
+    broker answered again. Else the stop came too late: REPORTED, never a failure."""
+    return {"unread": messages - read_when_stopped,
+            "unread_when_answered": messages - read_when_answered,
+            "exercised": messages > read_when_answered}
+
+
 def job_exit_problems(rec: Mapping[str, Any]) -> list[str]:
     """The job may end with exit 1 because of a broker stop; the harness then starts it
     again. Any other end is a STOP."""
@@ -304,6 +315,31 @@ def kafka_problems(c: Mapping[str, Any]) -> list[str]:
 
 def broker_round_problems(ev: Mapping[str, Any]) -> list[str]:
     """Every problem of round 5, from its evidence document."""
+    p = broker_part_problems(ev)
+    if ev.get("halted"):
+        return [*p, f"the round halted: {ev['halted']}"]
+    return p + broker_count_problems(ev) + not_read_back(ev) + data_problems(ev)
+
+
+def gate_round_problems(ev: Mapping[str, Any]) -> list[str]:
+    """Every problem of round 6: the job's kills as in rounds 1-4, then the broker's restarts
+    (ev["broker"]) as in round 5."""
+    broker = ev.get("broker")
+    p = [f"stop {rec['i']}: {x}" for rec in ev["stops"] for x in stop_problems(rec)]
+    p += broker_part_problems(broker or {"stops": [], "job_starts": []})
+    if ev.get("halted"):
+        return [*p, f"the round halted: {ev['halted']}"]
+    if len(ev["stops"]) != ev["planned_stops"]:
+        p.append(f"{len(ev['stops'])} stops ran, {ev['planned_stops']} were planned")
+    p += (["no broker restarts in the evidence"] if not broker
+          else broker_count_problems(broker))
+    if not ev.get("final_stop"):
+        p.append("no final_stop in the evidence")
+    return p + not_read_back(ev) + data_problems(ev)
+
+
+def broker_part_problems(ev: Mapping[str, Any]) -> list[str]:
+    """The broker's stops and the job's starts around them, as far as they ran."""
     p: list[str] = []
     for rec in ev["stops"]:
         p += [f"broker stop {rec['i']}: {x}" for x in broker_stop_problems(rec)]
@@ -313,12 +349,18 @@ def broker_round_problems(ev: Mapping[str, Any]) -> list[str]:
               for x in (rec.get("memory") or {}).get("over_thresholds") or []]
         if rec.get("ended"):
             p += [f"job start {n}: {x}" for x in job_exit_problems(rec["ended"])]
-    if ev.get("halted"):
-        return [*p, f"the round halted: {ev['halted']}"]
+    return p
+
+
+def broker_count_problems(ev: Mapping[str, Any]) -> list[str]:
+    p: list[str] = []
     if len(ev["stops"]) != ev["planned_stops"]:
         p.append(f"{len(ev['stops'])} broker stops ran, {ev['planned_stops']} were planned")
     if not ev["job_starts"]:
         p.append("no job start in the evidence")
-    p += [f"{r['name']}: not read back from Kafka" for r in ev.get("runs") or []
-          if "kafka" not in r]
-    return p + data_problems(ev)
+    return p
+
+
+def not_read_back(ev: Mapping[str, Any]) -> list[str]:
+    return [f"{r['name']}: not read back from Kafka" for r in ev.get("runs") or []
+            if "kafka" not in r]

@@ -985,3 +985,30 @@ None of this touches the pipeline.
   VACUUM and smoke-faults tests and a chaos round with a failing last read cover the rest.
 - **Lesson:** a reader that runs after a kill has to expect what a kill leaves, including a file
   with nothing in it. And code that runs in two places needs a test for the poorer one.
+
+### An admin client was thrown away before its answer came (Phase 4 slice 8b; my bug, before any commit)
+- **Symptom:** the simulator's first try to read the topic's ID failed at once with `_DESTROY: Broker
+  handle destroyed for termination`, with Kafka up and healthy.
+- **Cause:** `AdminClient(conf).describe_topics(...)` returns a future, an answer that comes later.
+  Nothing else held the client, so Python destroyed it on the spot, and its open requests with it.
+- **Fix:** the client stays in a variable until the answer has been read, in the simulator and in
+  `e2e/smoke_recreate.py`.
+- **Test:** none that would have caught it: the unit tests use a fake client. The first call against
+  the real broker did, before the code was committed.
+- **Lesson:** try a new client call once against the real service before writing tests around a fake.
+
+### Kafka's silence hid silver's refusal (Phase 4 slice 8b; my bug, before any commit)
+- **Symptom:** in the Spark gate, 1 of 298 tests failed:
+  `test_upgrade_from_slice3_then_each_new_guard_refuses_with_exit_2`. It starts the real job with
+  Kafka unreachable and a wrong watermark setting, and expects "start-up refused", exit 2. The job
+  said "Kafka did not give the topic's ID within 30 s", exit 1.
+- **Cause:** the new topic check runs in bronze's start-up step, before silver's guard. Until then no
+  start-up check needed Kafka, so nobody could be kept from seeing silver's refusal.
+- **Why it matters:** exit 1 says "try again when Kafka is back", exit 2 says "a person must fix
+  something". During an outage the job would have given the wrong advice.
+- **Fix:** if Kafka stays silent, silver's guards run before the job gives up, and a refusal wins
+  (`SparkSteps.prepare_bronze`, D4.9). A normal start is unchanged.
+- **Test:** the Spark test above, unchanged, and a unit test with the four outcomes (refusal or not,
+  stop request or not).
+- **Lesson:** a new check that needs another service belongs after the checks that need nothing, or it
+  must let them speak before it fails.

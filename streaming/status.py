@@ -26,6 +26,8 @@ File format (status_version 2; version 1 files = source "kafka", still read):
   "source": "kafka" | "delta",
   "query_name": "bronze",
   "query_id": "...",            # stable across restarts (stored in the checkpoint)
+  "topic_id": "...",            # source "kafka": the ID of the topic the checkpoint is bound
+                                # to (slice 8b, D4.9); absent in older files
   "updated_at": "...Z",
   "last_batch": {batch record},
   "history": [{batch record}, ...]   # oldest first, at most HISTORY_LIMIT
@@ -142,6 +144,7 @@ def update_status(
     query_id: str,
     source: str = "kafka",
     now: datetime | None = None,
+    topic_id: str | None = None,
 ) -> dict[str, Any]:
     """Return a new status with `record` applied (pure function).
 
@@ -151,6 +154,8 @@ def update_status(
       reset) or source kind, history starts fresh: old offsets would mislead.
     * History is kept sorted by batch_id and capped at HISTORY_LIMIT.
     * `last_batch` is always the highest batch_id seen.
+    * `topic_id` is written only when it is known; the catch-up guard refuses a run that has
+      one when the status file has none (e2e/catchup.check_topic_id).
     """
     history: list[dict[str, Any]] = []
     if (previous and previous.get("query_id") == query_id
@@ -166,6 +171,7 @@ def update_status(
         "source": source,
         "query_name": query_name,
         "query_id": query_id,
+        **({} if topic_id is None else {"topic_id": topic_id}),
         "updated_at": stamp,
         "last_batch": history[-1],
         "history": history,

@@ -23,6 +23,10 @@ are added and the count is REPORTED either way.
 
 Round 5 (slice 8, D4.8) stops the Kafka broker instead of the job: six times, `BROKER_STOPS`
 below draws them.
+
+Round 6 (slice 8b, D4.9) is the final gate's short round (plan section 14): 5 KILL (4 running,
+1 start-up) during a realtime run, then 2 `docker restart` of the broker, each while bronze
+reads a backlog. e2e/chaos_gate.py runs it.
 """
 
 from __future__ import annotations
@@ -59,6 +63,7 @@ class Round:
     data: str
     startup_stops: int
     term_stops: int
+    stops: int = STOPS
 
     def data_seed(self, k: int) -> int:
         """The simulator seed of the round's k-th run (1, 2, ...). Fixed by the round's
@@ -117,9 +122,18 @@ def draw_broker(rnd: Round = BROKER_ROUND) -> tuple[BrokerStop, ...]:
     return tuple(out)
 
 
+# --- round 6: the final gate's short round (slice 8b, D4.9) -----------------------------------
+
+GATE = "realtime, then broker restarts"
+GATE_ROUND = Round(6, BASE_SEED + 5, GATE, startup_stops=1, term_stops=0, stops=5)
+# Nothing is drawn here: round 5's third backlog stop, drawn at 3.82 s, came after the read
+# (D4.8). So these are sent as soon as bronze has planned the batch with the backlog.
+GATE_BROKER_STOPS = tuple(BrokerStop(i, BACKLOG, RESTART, 0.0, 0.0) for i in (1, 2))
+
+
 @dataclass(frozen=True)
 class Stop:
-    i: int              # 1..10
+    i: int              # 1..10 (round 6: 1..5)
     when: str           # RUNNING or STARTUP
     delay_s: float
     signal: str         # KILL or TERM
@@ -132,10 +146,10 @@ def draw(rnd: Round) -> tuple[Stop, ...]:
     """The round's stops, from Random(seed) only: which are start-up stops, which are
     TERM, then one delay per stop, in this order."""
     rng = Random(rnd.seed)
-    startup = set(rng.sample(range(STOPS), rnd.startup_stops))
-    term = set(rng.sample(range(STOPS), rnd.term_stops))
+    startup = set(rng.sample(range(rnd.stops), rnd.startup_stops))
+    term = set(rng.sample(range(rnd.stops), rnd.term_stops))
     out = []
-    for k in range(STOPS):
+    for k in range(rnd.stops):
         lo, hi = STARTUP_DELAY_S if k in startup else RUNNING_DELAY_S
         out.append(Stop(k + 1, STARTUP if k in startup else RUNNING,
                         round(rng.uniform(lo, hi), 2), TERM if k in term else KILL))
