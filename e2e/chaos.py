@@ -632,6 +632,7 @@ def play(rnd: plan.Round, ops: Any, ev: dict[str, Any]) -> int:
         ev["halted"] = str(exc)
     except (CommandError, DeltaLogError, OSError, ValueError) as exc:
         ev["halted"] = repr(exc)
+        ev["halt_traceback"] = traceback.format_exc()     # where it came from (S7.3)
     except KeyboardInterrupt:
         ev["halted"] = "interrupted"
     except Exception:  # noqa: BLE001 - a bug in this script: keep the evidence, never PASS

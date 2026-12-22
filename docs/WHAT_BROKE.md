@@ -942,3 +942,46 @@ None of this touches the pipeline.
   checks every run's contiguity. On the old order it fails with the message of S5b.2.
 - **Lesson:** a harness that checks a sequence needs a test of the sequence, not only of its
   parts.
+
+### The chaos harness crashed on an orphan file of 0 bytes (Phase 4 slice 7, S7.3; my reader)
+- **Symptom:** on 2026-12-21 round 3 of `make chaos` halted at its very last step with
+  `ArrowInvalid('Parquet file size is 0 bytes')`, after every data check had passed (both runs
+  verified PASS, every id once, gold's R13 PASS). A halted round never passes, so the round is
+  FAIL, and its evidence keeps that (owner, plan 0e).
+- **Cause:** the harness ends a round by recording each table's state with
+  `e2e/faults_check.table_state`. To count orphan rows, it opens the footer of every data file
+  that no commit names. Two stops of round 3 came while batch 401's control row was being
+  written: stop 3.2 (a SIGTERM, which interrupts the batch in flight) and stop 3.3 (a SIGKILL).
+  Each left a file that was created but never written, 0 bytes in
+  `data/lake/_control/silver_batches`. A Parquet file without its footer cannot be opened, so
+  the reader raised. Earlier kills had only ever left orphans that could be read.
+- **Outcome:** no harm to the data. No commit names either file, so no reader of the table sees
+  them. Batch 401 got exactly one control row from its re-run. The end state, recomputed
+  read-only, matched the round: bronze +256 rows for 242 + 14 messages. The two files stay
+  (owner, 0e).
+- **Why no test saw it:** the tests planted empty orphans and orphans with rows, all written in
+  full. None planted a file cut short.
+- **Fix (commit 36):** an orphan whose footer does not read is counted as *unreadable*, on its
+  own and with its name: never as empty, because a file cut short may have held rows (owner,
+  0e). Two limits keep the excuse small:
+  - It covers only files no commit names. A file a commit names that has 0 bytes, or a size
+    other than its commit records, still raises.
+  - It covers only a damaged file: pyarrow's `ArrowInvalid`, or an `OSError` without an errno (a
+    footer that does not parse). An `OSError` with an errno (no permission, a disk error, too
+    many open files) is a system problem and is raised (owner, 0f).
+
+  The other places that read orphans follow it. smoke-faults' K3 judge counts a new unreadable
+  orphan as a problem, as it does one with rows. VACUUM's checked list refuses one unless the
+  owner approved it, its comparison flags it, and its summary counts it. The chaos harness now
+  also keeps the full traceback of a halt.
+- **The fix's first version failed its own gate (2026-12-22).** It imported pyarrow, only to name
+  the error class. The Spark image has no pyarrow (it is pinned for the laptop's venv only), and
+  `test_maintenance` runs this reader inside that image with a Spark reader in
+  `_parquet_rows`' place: `ModuleNotFoundError`. The unit tests have pyarrow, so they had
+  passed. The reader now imports nothing.
+- **Test:** `tests/unit/test_faults_check.py` plants 0-byte, cut-short and garbled-footer
+  orphans, and a commit-named file cut short, removed or empty. It raises each system error
+  through the reader, and it runs the reader with pyarrow hidden, as in the Spark image. The
+  VACUUM and smoke-faults tests and a chaos round with a failing last read cover the rest.
+- **Lesson:** a reader that runs after a kill has to expect what a kill leaves, including a file
+  with nothing in it. And code that runs in two places needs a test for the poorer one.

@@ -678,9 +678,12 @@ def run_silver_point(point: str, args: argparse.Namespace, out: dict[str, Any]) 
 
 
 def orphan_problems(delta: dict[str, dict[str, int]]) -> list[str]:
-    """K3: no kill may leave a data file with rows that no commit lists."""
-    return [f"{t}: {d['orphan_files_with_rows']} new orphan files with rows"
-            for t, d in delta.items() if d.get("orphan_files_with_rows")]
+    """K3: no kill may leave a data file with rows that no commit lists. An orphan whose
+    footer does not read may have held rows, so it counts as a problem too (D4.7)."""
+    return ([f"{t}: {d['orphan_files_with_rows']} new orphan files with rows"
+             for t, d in delta.items() if d.get("orphan_files_with_rows")]
+            + [f"{t}: {d['orphan_files_unreadable']} new unreadable orphan files (they may "
+               f"have held rows)" for t, d in delta.items() if d.get("orphan_files_unreadable")])
 
 
 def judge_e(report: dict[str, Any]) -> list[str]:

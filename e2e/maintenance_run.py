@@ -452,6 +452,8 @@ def vacuum_allowed(paths: Paths, tables: Sequence[str], approved: Mapping[str, A
                 continue
             elif e["kind"] == "orphan" and e["rows"] == 0:
                 aged.append(e["path"])
+            elif e.get("unreadable"):          # never "0 rows": it may have held rows (D4.7)
+                bad.append(f"{t}: unreadable orphan {e['path']}")
             else:
                 bad.append(f"{t}: {e['kind']} with {e['rows']} rows {e['path']}")
         out[t] = {"paths": sorted(want | set(aged)), "aged_orphans": sorted(aged)}
@@ -563,6 +565,7 @@ def dry_run_result(paths: Paths, lake: Path, records: Sequence[dict[str, Any]], 
             "files": len(rec["files"]), "bytes": sum(e["bytes"] for e in files),
             "kinds": kinds, "eligible": kinds in ([], ["orphan"]),
             "orphans_with_rows": sum(1 for e in files if e["kind"] == "orphan" and e["rows"]),
+            "orphans_unreadable": sum(1 for e in files if e.get("unreadable")),
             "oldest": _iso(min((e["mtime"] for e in files), default=None)),
             "newest": _iso(max((e["mtime"] for e in files), default=None)),
             "young_orphans": ind["young_orphans"], "young_removed": ind["young_removed"],

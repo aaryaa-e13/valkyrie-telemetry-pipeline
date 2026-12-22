@@ -652,6 +652,26 @@ def test_the_checked_list_allows_approved_files_and_aged_orphans_with_0_rows_onl
         mr.vacuum_allowed(paths, ["control"], approved, NOW)
 
 
+def test_an_unreadable_orphan_is_never_an_orphan_with_0_rows(tmp_path: Path) -> None:
+    """D4.7 (S7.3): a footer that does not read may hide rows. The independent list marks
+    it, the comparison flags it, and the checked list refuses it unless it is approved."""
+    paths = lake(tmp_path)
+    ctl = paths.table("control")
+    (ctl / "o-cut.parquet").write_bytes(b"")
+    os.utime(ctl / "o-cut.parquet", (NOW - 8 * DAY, NOW - 8 * DAY))
+    ind = fc.vacuum_candidates(ctl, NOW, 168)
+    e = {x["path"]: x for x in ind["files"]}["o-cut.parquet"]
+    assert (e["kind"], e["rows"], e["unreadable"]) == ("orphan", None, True)
+    assert fc.compare_vacuum_lists(["o-cut.parquet"], ind) == [
+        "unreadable orphan (it may have held rows): o-cut.parquet"]
+    approved = {"tables": {"control": {"eligible": True, "paths": []}}}
+    with pytest.raises(mr.Refused, match="unreadable orphan o-cut.parquet"):
+        mr.vacuum_allowed(paths, ["control"], approved, NOW)
+    readable = {x["path"]: x for x in fc.vacuum_candidates(ctl, NOW, 168)["files"]
+                if x["path"] != "o-cut.parquet"}
+    assert all(x.get("unreadable") is False for x in readable.values() if x["kind"] == "orphan")
+
+
 def test_the_checked_list_refuses_a_removed_file_that_ages_within_the_hour(
         tmp_path: Path) -> None:
     paths = lake(tmp_path)

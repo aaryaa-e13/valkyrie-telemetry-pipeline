@@ -381,6 +381,26 @@ def test_a_bug_in_the_harness_never_passes(monkeypatch: pytest.MonkeyPatch) -> N
     assert code == EXIT_VERIFY and "ZeroDivisionError" in ev["halted"]
 
 
+def test_a_halt_on_the_last_read_keeps_its_traceback_and_never_passes(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """S7.3: the closing lake_state raised (a 0-byte orphan) and only the error's text was
+    kept. The round still fails, and now the evidence says where the error came from."""
+    calls: list[int] = []
+
+    def lake_state(self: FakeOps) -> dict[str, Any]:
+        calls.append(1)
+        if len(calls) > 1:                                  # the start's read works
+            raise ValueError("Parquet file size is 0 bytes")
+        return {}
+
+    monkeypatch.setattr(FakeOps, "lake_state", lake_state)
+    code, ev, _ = play(1)
+    assert code == EXIT_VERIFY
+    assert ev["problems"] == ["the round halted: ValueError('Parquet file size is 0 bytes')"]
+    assert ev["gold_problems"] == [] and "tables_after" not in ev
+    assert "in judge_data" in ev["halt_traceback"] and "lake_state()" in ev["halt_traceback"]
+
+
 def test_a_round_that_cannot_begin_is_not_judged() -> None:
     with pytest.raises(Abort):
         play(1, not_idle=True)

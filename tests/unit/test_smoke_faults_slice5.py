@@ -65,6 +65,15 @@ def test_orphan_problems_only_for_files_with_rows() -> None:
     assert smf.orphan_problems(d) == ["dlq: 2 new orphan files with rows"]
 
 
+def test_orphan_problems_count_an_unreadable_orphan_as_one_that_may_hold_rows() -> None:
+    """D4.7: an orphan whose footer does not read is never taken as empty."""
+    d = {"control": {"rows": 1, "orphan_files_empty": 3, "orphan_files_with_rows": 0,
+                     "orphan_files_unreadable": 2},
+         "late": {"rows": 2, "orphan_files_empty": 1, "orphan_files_with_rows": 0}}
+    assert smf.orphan_problems(d) == [
+        "control: 2 new unreadable orphan files (they may have held rows)"]
+
+
 def test_the_faults_file_is_used_only_through_named_runs_in_launch() -> None:
     """launch_and_kill runs the faults file with a fixed --name and without --rm (so the
     container can be inspected after the SIGKILL)."""

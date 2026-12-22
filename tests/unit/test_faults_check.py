@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import os
+import resource
+import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -152,6 +157,171 @@ def test_table_state_counts_rows_and_orphans(tmp_path: Path) -> None:
     assert fc.deltas(before, after)["t"] == {"rows": 2, "orphan_files_empty": 0,
                                             "orphan_files_with_rows": 1, "orphan_rows": 0}
     assert not list((tmp_path / "t").glob("*.deleted"))     # K3: nothing removed
+
+
+def _record_sizes(t: Path) -> Path:
+    """Give every add its `size`, as Delta does (`_fake_table` leaves it out)."""
+    for log in sorted((t / "_delta_log").glob("*.json")):
+        acts = [json.loads(ln) for ln in log.read_text().splitlines()]
+        for a in acts:
+            if "add" in a:
+                a["add"]["size"] = (t / a["add"]["path"]).stat().st_size
+        log.write_text("".join(json.dumps(a) + "\n" for a in acts))
+    return t
+
+
+def _cut_short(f: Path, keep: int | None = None) -> None:
+    """A write stopped before the footer: 0 bytes (keep None), or its first `keep` bytes."""
+    data = f.read_bytes()
+    f.write_bytes(b"" if keep is None else data[:keep])
+
+
+def _garble_footer(f: Path) -> None:
+    data = f.read_bytes()
+    f.write_bytes(data[:-12] + b"\0" * 8 + data[-4:])
+
+
+def test_unreadable_orphans_get_their_own_count_never_0_rows(tmp_path: Path) -> None:
+    """S7.3: two stops left 0-byte orphans and table_state crashed on them. Now each
+    orphan whose footer does not read is counted and named on its own: never as empty,
+    since one cut short may have held rows (owner, plan 0e)."""
+    whole = fc.table_state(_fake_table(tmp_path / "whole"))
+    assert (whole.orphan_files_unreadable, whole.unreadable_orphans) == (0, ())
+    t = _record_sizes(_fake_table(tmp_path))
+    (t / "zero.parquet").write_bytes(b"")                            # ArrowInvalid
+    pq.write_table(pa.table({"event_id": ["x", "y"]}), t / "cut.parquet")
+    _cut_short(t / "cut.parquet", keep=40)                           # ArrowInvalid
+    pq.write_table(pa.table({"event_id": ["z"]}), t / "garbled.parquet")
+    _garble_footer(t / "garbled.parquet")                            # OSError, no errno
+    st = fc.table_state(t)
+    assert (st.orphan_files_empty, st.orphan_files_with_rows, st.orphan_rows) == (1, 1, 3)
+    assert st.orphan_files_unreadable == 3
+    assert st.unreadable_orphans == ("cut.parquet", "garbled.parquet", "zero.parquet")
+    assert st.as_dict()["unreadable_orphans"] == ["cut.parquet", "garbled.parquet",
+                                                  "zero.parquet"]
+    # their change per table, listed only where it changed; evidence written before the
+    # count existed still compares
+    before = whole.as_dict()
+    assert fc.deltas({"t": before}, {"t": st.as_dict()})["t"] == {
+        "rows": 0, "orphan_files_empty": 0, "orphan_files_with_rows": 0, "orphan_rows": 0,
+        "orphan_files_unreadable": 3}
+    assert "orphan_files_unreadable" not in fc.deltas({"t": before}, {"t": before})["t"]
+    old = {k: v for k, v in before.items()
+           if k not in ("orphan_files_unreadable", "unreadable_orphans")}
+    assert fc.deltas({"t": old}, {"t": st.as_dict()})["t"]["orphan_files_unreadable"] == 3
+
+
+@pytest.mark.parametrize("keep", [None, 40], ids=["0 bytes", "cut short"])
+def test_an_unreadable_file_a_commit_names_is_never_excused(tmp_path: Path,
+                                                            keep: int | None) -> None:
+    """Only orphans may be unreadable (owner, plan 0e): a file a commit names that is not
+    whole fails table_state, and the row reader fails on it too."""
+    t = _record_sizes(_fake_table(tmp_path))
+    assert fc.table_state(t).rows == 3
+    _cut_short(t / "p1.parquet", keep)
+    with pytest.raises(ValueError, match="p1.parquet: a file a commit names has"):
+        fc.table_state(t)
+    with pytest.raises(ValueError):                    # pyarrow's ArrowInvalid
+        fc.live_rows(t, ["event_id"])
+
+
+def test_a_named_file_no_longer_live_is_never_excused_either(tmp_path: Path) -> None:
+    """A file a later commit removed is still named by its add (time travel reads it)."""
+    t = _record_sizes(_fake_table(tmp_path))
+    rm = {"remove": {"path": "p2.parquet", "dataChange": True, "deletionTimestamp": 1}}
+    (t / "_delta_log" / f"{2:020d}.json").write_text(json.dumps(rm) + "\n")
+    assert fc.table_state(t).live_files == 1
+    _cut_short(t / "p2.parquet", keep=40)
+    with pytest.raises(ValueError, match="p2.parquet: a file a commit names has 40 bytes"):
+        fc.table_state(t)
+
+
+def test_a_named_file_without_a_recorded_size_must_still_not_be_empty(tmp_path: Path) -> None:
+    t = _fake_table(tmp_path)                          # its adds record no size
+    assert fc.table_state(t).rows == 3
+    _cut_short(t / "p1.parquet")
+    with pytest.raises(ValueError, match="has 0 bytes on disk, its commit records None"):
+        fc.table_state(t)
+
+
+@pytest.mark.parametrize("code", [errno.ENOENT, errno.EACCES, errno.EIO, errno.EMFILE],
+                         ids=["missing", "no permission", "disk error", "too many open files"])
+def test_an_oserror_with_an_errno_is_raised_never_a_damaged_file(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    """Owner, 2026-12-22: an errno means a system problem. It says nothing about the file, so
+    both places that read orphans raise it; without one, the file is damaged."""
+    t = _fake_table(tmp_path)
+    errors: list[OSError] = [OSError(code, os.strerror(code))]
+
+    def reader(f: Path) -> int:
+        raise errors[-1]
+
+    monkeypatch.setattr(fc, "_parquet_rows", reader)
+    in_8_days = time.time() + 8 * 86400
+    for read in (lambda: fc.table_state(t), lambda: fc.vacuum_candidates(t, in_8_days, 168)):
+        with pytest.raises(OSError) as e:
+            read()
+        assert e.value.errno == code
+    errors.append(OSError("Couldn't deserialize thrift"))              # no errno
+    assert fc.table_state(t).unreadable_orphans == ("empty.parquet", "killed.parquet")
+    assert [e["unreadable"] for e in fc.vacuum_candidates(t, in_8_days, 168)["files"]] == \
+        [True, True]
+
+
+def test_pyarrow_gives_an_errno_to_system_problems_only(tmp_path: Path) -> None:
+    """The same with real files: pins what `_orphan_rows` relies on in pyarrow."""
+    f = tmp_path / "f.parquet"
+    pq.write_table(pa.table({"event_id": ["a", "b"]}), f)
+    whole = f.read_bytes()
+    assert fc._orphan_rows(f) == 2
+    _garble_footer(f)
+    with pytest.raises(OSError) as e:
+        pq.read_metadata(f)
+    assert e.value.errno is None and fc._orphan_rows(f) is None
+    with pytest.raises(FileNotFoundError):
+        fc._orphan_rows(tmp_path / "gone.parquet")
+    f.write_bytes(whole)
+    if os.geteuid() != 0:                              # root reads it anyway
+        f.chmod(0)
+        with pytest.raises(PermissionError):
+            fc._orphan_rows(f)
+        f.chmod(0o644)
+    fd = os.open(os.devnull, os.O_RDONLY)              # the lowest free descriptor
+    os.close(fd)
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (fd, hard))
+    try:
+        with pytest.raises(OSError) as e:
+            fc._orphan_rows(f)
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+    assert e.value.errno == errno.EMFILE and fc._orphan_rows(f) == 2
+
+
+def test_the_orphan_readers_run_without_pyarrow_as_in_the_spark_image(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Spark image has no pyarrow, and test_maintenance puts a Spark reader in
+    `_parquet_rows`' place, so nothing around it may import pyarrow. Commit 36's first gate
+    failed there, while the unit tests, which have pyarrow, passed."""
+    t = _record_sizes(_fake_table(tmp_path))
+    (t / "zero.parquet").write_bytes(b"")
+
+    def reader(f: Path) -> int:
+        if f.stat().st_size == 0:
+            raise ValueError("0 bytes")
+        return {"empty.parquet": 0, "killed.parquet": 3}[f.name]
+
+    monkeypatch.setattr(fc, "_parquet_rows", reader)
+    for name in ("pyarrow", "pyarrow.parquet"):
+        monkeypatch.setitem(sys.modules, name, None)
+    with pytest.raises(ModuleNotFoundError):
+        import pyarrow.parquet  # noqa: F401
+    st = fc.table_state(t)
+    assert (st.rows, st.orphan_files_empty, st.orphan_rows) == (3, 1, 3)
+    assert st.unreadable_orphans == ("zero.parquet",)
+    files = fc.vacuum_candidates(t, time.time() + 8 * 86400, 168)["files"]
+    assert {e["path"]: (e["rows"], e["unreadable"]) for e in files} == {
+        "empty.parquet": (0, False), "killed.parquet": (3, False), "zero.parquet": (None, True)}
 
 
 def test_table_state_refuses_without_commit_0(tmp_path: Path) -> None:
