@@ -3380,3 +3380,61 @@ Plan `docs/plans/phase4-plan.md` section 12 (slice 7); the owner's additions are
   - **Times:**
     - after a start, "query started" came in 41-58 s, once in 106.75 s (cause UNVERIFIED);
     - the last start was at rest after 25.8-50.5 s.
+
+### D4.8 Broker chaos: Kafka is stopped six times under load (2026-12-22)
+Plan `docs/plans/phase4-plan.md` section 13 (slice 8); the owner's additions are in 0d and 0e.
+- **Why.** Slice 7 stops the job; here its source goes away. Two promises are tested: a message
+  Kafka acknowledged is never lost, and the job goes on (or is started again) without a lost or
+  doubled event.
+- **The round** (`e2e/chaos_broker.py`, `make chaos-broker`; round 5, seed 20261225, the next
+  number after R4). Which three stops are SIGKILL, every delay and every down time come from the
+  seed; `tests/chaos/test_chaos_broker.py` pins them.
+
+  | Stop | How | When | Held down |
+  |---|---|---|---|
+  | 1 | SIGKILL | 50.54 s into the send, the job and the broker both working | 6.14 s |
+  | 2 | `docker restart` | 45.54 s after both work again | |
+  | 3 | SIGKILL | 30.19 s after both work again | 0.02 s |
+  | 4 | SIGKILL | 2.25 s after bronze's "query started", a run unread | 8.16 s |
+  | 5 | `docker restart` | 0.45 s after bronze's "query started", a run unread | |
+  | 6 | `docker restart` | 3.82 s after bronze's "query started", a run unread | |
+
+  - Stops 1-3 come while a realtime run is sent (config.chaos.yaml: late events, 5 % duplicates,
+    5 s shuffle). For stops 4-6 the job is stopped, a small run is sent, and the job starts.
+  - An outage should stay under 60 s, half the producer's delivery timeout (120 s); a longer
+    one is REPORTED. It counts from the moment the stop is sent, because a graceful stop closes
+    the broker's listeners seconds before its container exits.
+- **A stop counts only if it is proven** (owner, 0d): Docker's events show one exit with the
+  right code (137 for SIGKILL; 0 or 143 for a graceful stop), no OOM kill, and the container has a
+  new start time. Anything else halts the round.
+  - Docker keeps only its last 256 events, about one minute here, because every health check and
+    sampler `exec` is an event. So a listener writes them to a file during the round. If its
+    stream broke, that last minute is asked instead, and the evidence says so.
+  - A killed broker is started only once Docker says it is down: `docker start` before that does
+    nothing, and the broker would stay down.
+- **Did the producer hit the outage?** Kafka stores when the client created a message
+  (CreateTime), and the simulator logs when each acknowledgement came. A stop was exercised if a
+  message created before the broker answered again was acknowledged after its exit, and waited
+  at least 0.5 s. If there is none, the stop is REPORTED as not exercised; it is not a failure.
+  For stops 4-6, the record is how many of the run's messages bronze had not committed.
+- **Who lost it?** Every run is read back from Kafka and compared with its manifest and the lake.
+  An acknowledged id that is not in the topic: lost by Kafka. In the topic but not in the lake:
+  lost by the job. Both are a STOP. End offsets that go back after a stop are an early alarm only:
+  new messages can hide a small loss.
+- **The job may end with exit 1** when its broker goes away (D2.3: one failed query stops both).
+  The harness starts it again when the broker answers, and counts these restarts. Any other end,
+  or an exit 1 with no broker stop sent during that start, is a STOP. The evidence keeps the
+  error and the time since the broker was back, so that a failure the outage does not explain
+  shows (REPORTED).
+- **Else judged as D4.7:** verify and the count without Spark for every run, no duplicate in the
+  lake, gold and R13, the memory lines per start of the job.
+- **The code that stops Kafka is in `e2e/chaos_broker.py`**, not in `e2e/docker_ops.py` as the plan
+  listed: two Spark test files import `docker_ops` through `maintenance_run`, so D3.5 would add
+  them to this commit's gate for code they never use (owner, 0f).
+- **The laptop must stay awake.** On battery it goes to standby after 3 minutes without a key
+  press, and everything in WSL stands still with it. On 2026-12-22 that happened during two Spark
+  test files (Windows' power events; the wall clock then ran 210 and 248 s ahead of pytest's). In
+  a round, timeouts could then look like failures. So the live batch waits for mains power, where
+  the laptop never sleeps, and every round records `clock_jump_s` (REPORTED).
+- **Limit:** `acks=all` with one broker means the message is in the broker's page cache, not on
+  disk. A process kill keeps that cache; a crash of the machine could lose it. Not tested.

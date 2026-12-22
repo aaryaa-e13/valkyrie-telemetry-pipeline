@@ -1,4 +1,4 @@
-"""The chaos rounds' judge (Phase 4 slice 7, D4.7): pure functions, no Docker, no files.
+"""The chaos rounds' judge (Phase 4 slices 7-8, D4.7, D4.8): pure, no Docker, no files.
 
 Every function returns a list of problems; an empty list means OK. Any problem is a STOP (plan
 section 4b): the round halts, nothing is re-run. What is only reported (where a stop landed,
@@ -19,7 +19,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from e2e.chaos_plan import KILL, TERM
+from e2e.chaos_plan import HARD, KILL, TERM
 
 # Verify's rules that must PASS for every run of a round. R4/R5 (band labels), R11 (runs with
 # copies) and R15 (runs without bad copies) may be "not checkable"; none may FAIL.
@@ -186,12 +186,19 @@ def round_problems(ev: Mapping[str, Any]) -> list[str]:
         if not ev.get(name):
             p.append(f"no {name} in the evidence")
     p += [f"last start: {x}" for x in start_problems(ev.get("last_start") or {})]
-    fs = ev.get("final_stop") or {}
-    if fs and (fs["exit_code"] != 0 or fs["oom_killed"]):
-        p.append(f"the final graceful stop: exit {fs['exit_code']}, OOM {fs['oom_killed']}")
     p += [f"memory line crossed after the last start: {x}"
           for x in ((ev.get("last_start") or {}).get("memory") or {}).get("over_thresholds")
           or []]
+    return p + data_problems(ev)
+
+
+def data_problems(ev: Mapping[str, Any]) -> list[str]:
+    """What must hold after any round: a clean last stop, the lake at rest, every run judged
+    by both readers, no duplicate in the lake, gold judged."""
+    p: list[str] = []
+    fs = ev.get("final_stop") or {}
+    if fs and (fs["exit_code"] != 0 or fs["oom_killed"]):
+        p.append(f"the final graceful stop: exit {fs['exit_code']}, OOM {fs['oom_killed']}")
     p += [f"not at rest after the round: {x}" for x in ev.get("not_idle") or []]
     if not ev.get("runs"):
         p.append("no run was judged")
@@ -200,8 +207,118 @@ def round_problems(ev: Mapping[str, Any]) -> list[str]:
         p += rule_problems(run["name"], run["verify_exit"], run["rules"],
                            run.get("must_also") or ())
         p += list(run.get("own_problems") or [])
+        if "kafka" in run:
+            p += kafka_problems(run["kafka"])
     p += list(ev.get("lake_problems") if ev.get("lake_problems") is not None
               else ["the lake was not checked for duplicates"])
     p += list(ev.get("gold_problems") if ev.get("gold_problems") is not None
               else ["gold was not judged"])
     return p
+
+
+# --- round 5: the broker (slice 8, D4.8) -----------------------------------------------------
+
+GRACEFUL_CODES = (0, 143)           # SIGTERM: Kafka's shutdown hook ran; 137 = killed after all
+MIN_WAIT_S = 0.5                    # an acknowledgement normally takes milliseconds
+
+
+def broker_stop_problems(rec: Mapping[str, Any]) -> list[str]:
+    """Did this broker stop really happen, the way it was meant to? It counts only if proven
+    (owner, 0d): one exit with the right code, no OOM kill, a new start time. And Kafka's end
+    offsets may not go back: that would be acknowledged messages gone. This is only the early
+    alarm: messages sent since then can hide a small loss. `kafka_side` is the proof."""
+    p = []
+    want = (137,) if rec["how"] == HARD else GRACEFUL_CODES
+    if len(rec["exit_codes"]) != 1 or rec["exit_codes"][0] not in want:
+        p.append(f"not proven: exit codes {rec['exit_codes']} in Docker's events, expected one "
+                 f"of {list(want)}")
+    if rec["oom"]:
+        p.append("the broker was OOM killed")
+    if not (rec["started_after"] and rec["started_before"]
+            and rec["started_after"] > rec["started_before"]):
+        p.append(f"not proven: start time {rec['started_before']} -> {rec['started_after']}")
+    if rec["answered_after_s"] is None:
+        p.append("the broker did not answer again")
+    back = {k: (v, (rec["end_after"] or {}).get(k)) for k, v in (rec["end_before"] or {}).items()
+            if (rec["end_after"] or {}).get(k, -1) < v}
+    if rec["answered_after_s"] is not None and back:
+        p.append(f"LOST by Kafka: end offsets went back after the stop: {back}")
+    return p
+
+
+def sending_hits(rec: Mapping[str, Any], sent: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """Did the producer's record show this outage? `sent`: per message its CreateTime (set
+    when it was handed to the client) and the time of its delivery report, epoch seconds. A
+    message hit the outage if it was created before the broker answered again, its report
+    came after the broker's exit, and it waited at least MIN_WAIT_S."""
+    waits = [m["delivered"] - m["created"] for m in sent
+             if m["created"] <= rec["answered_at"] and m["delivered"] >= rec["down_at"]
+             and m["delivered"] - m["created"] >= MIN_WAIT_S]
+    return {"exercised": bool(waits), "messages_that_waited": len(waits),
+            "longest_wait_s": round(max(waits), 2) if waits else None}
+
+
+def job_exit_problems(rec: Mapping[str, Any]) -> list[str]:
+    """The job may end with exit 1 because of a broker stop; the harness then starts it
+    again. Any other end is a STOP."""
+    p = []
+    if rec["oom_killed"]:
+        p.append("the job was OOM killed")
+    if rec["refused"]:
+        p.append(f"the job refused its start: {rec['refused']}")
+    if rec["exit_code"] != 1 or not rec["during_outage_of"]:
+        p.append(f"the job ended on its own with exit {rec['exit_code']}, broker stops during "
+                 f"that start: {rec['during_outage_of'] or 'none'}")
+    return p
+
+
+def kafka_side(run: SentRun, in_kafka: Iterable[tuple[int, int, str]], t: Tables
+               ) -> dict[str, Any]:
+    """The run read back from Kafka (partition, offset, event_id), against its
+    acknowledgements and the lake: which side lost what is missing."""
+    seen = [x for x in in_kafka if x[0] in run.offsets
+            and run.offsets[x[0]][0] <= x[1] <= run.offsets[x[0]][1]]
+    kafka_ids, lake = {e for _, _, e in seen}, set(t.silver) | set(t.late)
+    gone = sorted(run.ids - kafka_ids)
+    job = sorted((run.ids & kafka_ids) - lake)
+    return {"run": run.name, "acknowledged_messages": run.messages, "in_kafka": len(seen),
+            "ids_missing_in_kafka": len(gone), "missing_in_kafka_examples": gone[:5],
+            "of_these_in_the_lake": len(set(gone) & lake),
+            "ids_in_kafka_not_in_the_lake": len(job), "not_in_the_lake_examples": job[:5]}
+
+
+def kafka_problems(c: Mapping[str, Any]) -> list[str]:
+    p = []
+    if c["ids_missing_in_kafka"]:
+        p.append(f"{c['run']}: LOST by Kafka: {c['ids_missing_in_kafka']} acknowledged ids are "
+                 f"not in the topic ({c['of_these_in_the_lake']} of them are in the lake: the "
+                 f"job read them first): {c['missing_in_kafka_examples']}")
+    if c["ids_in_kafka_not_in_the_lake"]:
+        p.append(f"{c['run']}: LOST by the job: {c['ids_in_kafka_not_in_the_lake']} acknowledged "
+                 f"ids are in Kafka but not in the lake: {c['not_in_the_lake_examples']}")
+    if c["in_kafka"] != c["acknowledged_messages"]:
+        p.append(f"{c['run']}: Kafka holds {c['in_kafka']} messages in the run's offsets, the "
+                 f"simulator got {c['acknowledged_messages']} acknowledgements")
+    return p
+
+
+def broker_round_problems(ev: Mapping[str, Any]) -> list[str]:
+    """Every problem of round 5, from its evidence document."""
+    p: list[str] = []
+    for rec in ev["stops"]:
+        p += [f"broker stop {rec['i']}: {x}" for x in broker_stop_problems(rec)]
+    for n, rec in enumerate(ev["job_starts"], 1):
+        p += [f"job start {n}: {x}" for x in start_problems(rec)]
+        p += [f"job start {n}: memory line crossed: {x}"
+              for x in (rec.get("memory") or {}).get("over_thresholds") or []]
+        if rec.get("ended"):
+            p += [f"job start {n}: {x}" for x in job_exit_problems(rec["ended"])]
+    if ev.get("halted"):
+        return [*p, f"the round halted: {ev['halted']}"]
+    if len(ev["stops"]) != ev["planned_stops"]:
+        p.append(f"{len(ev['stops'])} broker stops ran, {ev['planned_stops']} were planned")
+    if not ev["job_starts"]:
+        p.append("no job start in the evidence")
+    p += [f"{r['name']}: not read back from Kafka" for r in ev.get("runs") or []
+          if "kafka" not in r]
+    return p + data_problems(ev)

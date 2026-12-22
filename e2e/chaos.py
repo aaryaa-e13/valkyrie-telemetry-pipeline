@@ -100,8 +100,9 @@ class BackgroundSend:
     def running(self) -> bool:
         return self._proc.poll() is None
 
-    def finish(self, timeout: float = 1200.0) -> Manifest:
-        """Wait for its end (exit 0 required) and load its one new manifest."""
+    def finish(self, timeout: float = 1200.0, failures_ok: bool = False) -> Manifest:
+        """Wait for its end (exit 0 required; `failures_ok`: also 1, "some deliveries
+        failed") and load its one new manifest."""
         try:
             code = self._proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired as exc:
@@ -109,7 +110,7 @@ class BackgroundSend:
                        ) from exc
         finally:
             self._fh.flush()
-        if code != 0:
+        if code != 0 and not (failures_ok and code == 1):
             tail = "\n".join(self.log.read_text(encoding="utf-8").splitlines()[-8:])
             raise Halt(f"the simulator (seed {self.seed}) exited {code}:\n{tail}")
         found = sorted(set(MANIFESTS.glob(f"run_*_seed{self.seed}.json")) - self._before)
@@ -552,19 +553,20 @@ def run_round(rnd: plan.Round, ops: Any, ev: dict[str, Any]) -> None:
             gs.kill()
         if long_run is not None and long_run.running():
             say("      waiting for the long run to end, so that its manifest is written")
-            ev["long_run_manifest"] = _finish_quietly(long_run)
+            ev["long_run_manifest"] = finish_quietly(long_run)
     say("[5] judging: verify each run, count its ids without Spark, gold")
     judge_data(ops, ev, sent)
 
 
-def _finish_quietly(send: Any) -> str | None:
+def finish_quietly(send: Any) -> str | None:
     try:
         return str(send.finish().path)
     except (Halt, ManifestError) as exc:
         return f"not usable: {exc}"
 
 
-def judge_data(ops: Any, ev: dict[str, Any], sent: Sequence[tuple[str, Manifest]]) -> None:
+def judge_data(ops: Any, ev: dict[str, Any], sent: Sequence[tuple[str, Manifest]]
+               ) -> judge.Tables:
     tables = ops.tables()
     ev["lake_problems"] = judge.lake_problems(tables)
     ev["runs"] = []
@@ -588,6 +590,7 @@ def judge_data(ops: Any, ev: dict[str, Any], sent: Sequence[tuple[str, Manifest]
             say(json.dumps(report, indent=1, default=str))
     ev["gold_problems"], ev["gold"] = ops.gold(sent[-1][1])
     ev["tables_after"] = ops.lake_state()
+    return tables
 
 
 # --- main -------------------------------------------------------------------------------------
@@ -597,6 +600,20 @@ def used_seeds(rnd: plan.Round) -> list[str]:
                   for f in MANIFESTS.glob(f"run_*_seed{rnd.data_seed(k)}.json"))
 
 
+def run_summary(r: Mapping[str, Any]) -> dict[str, Any]:
+    return {"name": r["name"], "ids": [r["counts"]["found"], r["counts"]["expected"]],
+            "rows": [r["counts"]["bronze_rows"], r["counts"]["messages"]],
+            "verify": r["rules"].get("result"), "not_checkable": sorted(r["not_checkable"])}
+
+
+def worst_memory(segments: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The highest value of each memory line over the job's start-to-stop segments."""
+    worst = {k: max((m[k] for m in segments if m.get(k) is not None), default=None)
+             for k in ("container_peak_gib", "heap_peak_gib", "gc_share")}
+    return {**worst, "over_thresholds": [x for m in segments
+                                         for x in m.get("over_thresholds") or []]}
+
+
 def summary_of(ev: Mapping[str, Any]) -> dict[str, Any]:
     """The SUMMARY line: one short entry per stop, one per run."""
     stops = [{"i": s["i"], "sig": s["signal"], "exit": s.get("exit_code"),
@@ -604,26 +621,23 @@ def summary_of(ev: Mapping[str, Any]) -> dict[str, Any]:
               "peak_gib": (s.get("memory") or {}).get("container_peak_gib"),
               "heap_gib": (s.get("memory") or {}).get("heap_peak_gib"),
               "gc": (s.get("memory") or {}).get("gc_share")} for s in ev["stops"]]
-    runs = [{"name": r["name"], "ids": [r["counts"]["found"], r["counts"]["expected"]],
-             "rows": [r["counts"]["bronze_rows"], r["counts"]["messages"]],
-             "verify": r["rules"].get("result"), "not_checkable": sorted(r["not_checkable"])}
-            for r in ev.get("runs") or []]
+    runs = [run_summary(r) for r in ev.get("runs") or []]
     segments = [x.get("memory") or {} for x in (*ev["stops"], ev.get("last_start") or {})]
-    worst = {k: max((m[k] for m in segments if m.get(k) is not None), default=None)
-             for k in ("container_peak_gib", "heap_peak_gib", "gc_share")}
     return {"mode": "chaos", "round": ev["round"], "seed": ev["seed"], "stops": stops,
-            "memory": {**worst, "over_thresholds": [x for m in segments
-                                                    for x in m.get("over_thresholds") or []]},
+            "memory": worst_memory(segments),
             "runs": runs, "pair": ev.get("pair"), "coverage": plan.coverage(ev["stops"]),
             "gold": ev.get("gold"), "last_start_memory": (ev.get("last_start") or {}).get("memory"),
             "problems": ev["problems"]}
 
 
-def play(rnd: plan.Round, ops: Any, ev: dict[str, Any]) -> int:
-    """Run and judge one round; the exit code. The whole judge runs on the evidence, also
-    after a halt, so what the SUMMARY says is what the evidence file holds."""
+def play(rnd: plan.Round, ops: Any, ev: dict[str, Any],
+         runner: Callable[..., None] | None = None,
+         judging: Callable[[Mapping[str, Any]], list[str]] = judge.round_problems) -> int:
+    """Run and judge one round (`runner`: run_round, or the broker round's); the exit code.
+    The whole judge runs on the evidence, also after a halt, so what the SUMMARY says is
+    what the evidence file holds."""
     try:
-        run_round(rnd, ops, ev)
+        (runner or run_round)(rnd, ops, ev)
     except Halt as exc:
         ev["halted"] = str(exc)
     except Abort as exc:
@@ -637,7 +651,7 @@ def play(rnd: plan.Round, ops: Any, ev: dict[str, Any]) -> int:
         ev["halted"] = "interrupted"
     except Exception:  # noqa: BLE001 - a bug in this script: keep the evidence, never PASS
         ev["halted"] = "the harness crashed:\n" + traceback.format_exc()
-    ev["problems"] = judge.round_problems(ev)
+    ev["problems"] = judging(ev)
     return EXIT_VERIFY if ev["problems"] else EXIT_PASS
 
 
@@ -652,14 +666,18 @@ def print_coverage(files: Sequence[Path]) -> int:
     return EXIT_PASS
 
 
+def common_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--topic", default=os.environ.get("TOPIC_NAME", "game-events"))
+    p.add_argument("--evidence-dir", type=Path, default=DATA / "e2e")
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--round", type=int, choices=sorted(plan.ROUNDS))
     p.add_argument("--dry-run", action="store_true", help="print the round's plan only")
     p.add_argument("--coverage", type=Path, nargs="+", metavar="EVIDENCE",
                    help="apply the coverage rule to these rounds' evidence files")
-    p.add_argument("--topic", default=os.environ.get("TOPIC_NAME", "game-events"))
-    p.add_argument("--evidence-dir", type=Path, default=DATA / "e2e")
+    common_args(p)
     a = p.parse_args(argv)
     if (a.round is None) == (a.coverage is None):
         p.error("give --round N or --coverage FILES")
@@ -680,6 +698,14 @@ def main(argv: list[str] | None = None) -> int:
         say(f"      sends, the job down: {plan.data_slots(stops)}")
     if args.dry_run:
         return EXIT_PASS
+    return run_and_report(rnd, Ops, args, run_round, judge.round_problems, summary_of)
+
+
+def run_and_report(rnd: plan.Round, make_ops: Callable[[str], Any], args: argparse.Namespace,
+                   runner: Callable[..., None],
+                   judging: Callable[[Mapping[str, Any]], list[str]],
+                   summary: Callable[[Mapping[str, Any]], dict[str, Any]]) -> int:
+    """One round with its NMT sampler, evidence file and SUMMARY line; the exit code."""
     if used := used_seeds(rnd):
         say(f"REFUSED: round {rnd.number} was run before (a round runs once): {used}")
         return EXIT_SETUP
@@ -687,12 +713,12 @@ def main(argv: list[str] | None = None) -> int:
     ev: dict[str, Any] = {"mode": "chaos", "round": rnd.number, "seed": rnd.seed, "started": stamp,
                           "data": rnd.data, "nmt_on": os.environ.get("SPARK_NMT") == "summary",
                           "stops": []}
-    t0 = time.monotonic()
+    t0, wall0 = time.monotonic(), time.time()
     stop_file = Path(tempfile.mkdtemp(prefix="chaos_nmt_")) / "stop"
     native = nmt.Child(stop_file, [SPARK_CONTAINER], max_seconds=7200)
-    ops = Ops(args.topic)
+    ops = make_ops(args.topic)
     try:
-        code = play(rnd, ops, ev)
+        code = play(rnd, ops, ev, runner, judging)
     except Abort as exc:
         say(f"\nFAIL (exit {exc.code}): {exc}")
         ev.update(halted=str(exc), problems=[str(exc)])
@@ -702,6 +728,9 @@ def main(argv: list[str] | None = None) -> int:
         native_memory = native.result()
     ev["nmt"] = native_memory
     ev["total_s"] = round(time.monotonic() - t0, 1)
+    # REPORTED: the laptop slept during the round. WSL stands still then, and afterwards its
+    # wall clock is that much ahead of its monotonic one (D4.8).
+    ev["clock_jump_s"] = round(time.time() - wall0 - ev["total_s"], 1)
     if "before" in ev and container_state(SPARK_CONTAINER).running:      # else not ours
         say("      the job is running after a halt; stopping it gracefully")
         ops.signal(plan.TERM)
@@ -712,9 +741,9 @@ def main(argv: list[str] | None = None) -> int:
     path.write_text(json.dumps(ev, indent=1, default=str) + "\n", encoding="utf-8")
     for x in ev["problems"]:
         say(f"STOP: {x}")
-    out = summary_of(ev)
+    out = summary(ev)
     out.update(result="PASS" if code == 0 else "FAIL", exit_code=code, evidence=str(path),
-               total_s=ev["total_s"], halted=ev.get("halted"),
+               total_s=ev["total_s"], clock_jump_s=ev["clock_jump_s"], halted=ev.get("halted"),
                nmt=nmt.without_series(native_memory))
     say(f"SUMMARY {json.dumps(out, separators=(',', ':'), default=str)}")
     return code

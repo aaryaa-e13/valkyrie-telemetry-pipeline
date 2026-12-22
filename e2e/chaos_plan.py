@@ -1,4 +1,4 @@
-"""The chaos rounds' plan: seeds, stop schedule, data slots, coverage rule (Phase 4 slice 7, D4.7).
+"""The chaos rounds' plan: seeds, stop schedules, data slots, coverage rule (Phase 4, D4.7, D4.8).
 
 Pure: no Docker, no clock. Everything random comes from `Random(seed)` with the seeds below,
 which were committed before any round ran. `python -m e2e.chaos --round N --dry-run` prints a
@@ -20,6 +20,9 @@ Rounds (plan section 12):
 Coverage rule, fixed before any round: rounds 1-3 together need >= 5 stops inside a silver
 batch, >= 3 inside a bronze batch and >= 4 in start-up. If not, round 4 runs once; its stops
 are added and the count is REPORTED either way.
+
+Round 5 (slice 8, D4.8) stops the Kafka broker instead of the job: six times, `BROKER_STOPS`
+below draws them.
 """
 
 from __future__ import annotations
@@ -69,6 +72,49 @@ ROUNDS: dict[int, Round] = {
     3: Round(3, BASE_SEED + 2, REALTIME, startup_stops=2, term_stops=5),
     4: Round(4, BASE_SEED + 3, BACKFILL, startup_stops=0, term_stops=0),
 }
+
+
+# --- round 5: broker stops (slice 8, D4.8) --------------------------------------------------
+
+BROKER = "broker stops"
+BROKER_ROUND = Round(5, BASE_SEED + 4, BROKER, startup_stops=0, term_stops=0)
+RESTART, HARD = "docker restart", "SIGKILL, then docker start"
+SENDING, BACKLOG = "while the simulator sends", "while the job reads a backlog"
+BROKER_STOPS = 6
+# Sending: after the job and the broker both work (again). Three stops with their restarts
+# then fit into the 9-minute send.
+SENDING_GAP_S = (20.0, 60.0)
+# Backlog: after bronze's "query started". Its first batch is done about 5 s later (S6.1).
+BACKLOG_DELAY_S = (0.0, 5.0)
+HOLD_S = (0.0, 20.0)                # a killed broker stays down this long before its start
+OUTAGE_LIMIT_S = 60.0               # below the producer's 120 s delivery timeout
+
+
+@dataclass(frozen=True)
+class BrokerStop:
+    i: int              # 1..6
+    when: str           # SENDING (1-3) or BACKLOG (4-6)
+    how: str            # RESTART or HARD
+    delay_s: float
+    hold_s: float       # 0 for RESTART
+
+    def to_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def draw_broker(rnd: Round = BROKER_ROUND) -> tuple[BrokerStop, ...]:
+    """The broker round's stops, from Random(seed) only: which three are hard kills, then a
+    delay and a hold time per stop, in this order."""
+    rng = Random(rnd.seed)
+    hard = set(rng.sample(range(BROKER_STOPS), BROKER_STOPS // 2))
+    out = []
+    for k in range(BROKER_STOPS):
+        when = SENDING if k < BROKER_STOPS // 2 else BACKLOG
+        delay = rng.uniform(*(SENDING_GAP_S if when == SENDING else BACKLOG_DELAY_S))
+        hold = rng.uniform(*HOLD_S)
+        out.append(BrokerStop(k + 1, when, HARD if k in hard else RESTART, round(delay, 2),
+                              round(hold, 2) if k in hard else 0.0))
+    return tuple(out)
 
 
 @dataclass(frozen=True)

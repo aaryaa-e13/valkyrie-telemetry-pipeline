@@ -34,7 +34,7 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 
 .PHONY: help env up down ps logs topics describe-topic venv sim-dry sim-local sim-tiny sim \
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
-	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes smoke-mixed smoke-validcopy e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop chaos faults-config-check replay replay-unlock smoke-replay \
+	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes smoke-mixed smoke-validcopy e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop chaos chaos-broker faults-config-check replay replay-unlock smoke-replay \
 	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
 	delta-compat jars-lock
 
@@ -300,6 +300,9 @@ smoke-stop: dirs up e2e-images ## Stop the job at fixed moments of its start-up:
 
 chaos: dirs up e2e-images ## One chaos round: 10 seeded kills and restarts under load, then judge (E2E_ARGS="--round 1|2|3|4"; ~25-35 min; D4.7)
 	$(PY) -m e2e.chaos $(E2E_ARGS)
+
+chaos-broker: dirs up e2e-images ## Chaos round 5: six Kafka broker stops (3 graceful, 3 SIGKILL) under load, then judge (~30 min; D4.8)
+	$(PY) -m e2e.chaos_broker $(E2E_ARGS)
 
 faults-config-check: ## Default compose config must not mention the fault hooks or the scratch lake: prints 0
 	@n=$$($(COMPOSE) --profile spark --profile tools --profile sim --profile batch config | grep -c 'VALKYRIE_FAULT\|/data/scratch' || true); \
