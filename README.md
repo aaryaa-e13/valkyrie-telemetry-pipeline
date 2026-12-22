@@ -92,6 +92,9 @@ Each claim is checked by a command you can run, not by reading logs.
   *Phase 3:* also a SIGKILL after the DLQ write, at each of 3 replay steps and after each
   of the 2 gold tables (D3.10). Not tested: a `docker stop` during the job's start-up
   window (about a minute) exits 143, not 0 (WHAT_BROKE).
+  *Phase 4:* also a stop during start-up, which now exits 0 (D4.3), 30 kills and stops at
+  random moments (D4.7), and six Kafka broker stops with outages of 10-28 s (D4.8). Not
+  tested: a longer outage, a crash of the whole machine, a recreated topic.
 - **Recreated topics are only partly detected.** The checks record the topic name, not Kafka's
   topic ID, so a topic that was recreated and has already grown past the old offsets would not
   be noticed (D1.16).
@@ -154,7 +157,7 @@ One Spark process runs two streaming queries, each with a 10 s trigger.
 | `make smoke-late` | Realtime run (4 matches, 30% of events late), judged by R1-R6 | about 250 events | 7.4-9.0 min |
 | `make smoke-faults` | SIGKILL at a write boundary, then recover and judge. Default (`all`): the 4 silver boundaries and once inside bronze (D2.6). `--point after_late` or a comma list runs those; the Phase 3 points are in the Phase 3 section | about 50 events per silver point, 14 per bronze attempt | 17-20 min per silver point on Phase 3 code, 5 min for bronze |
 | `make chaos E2E_ARGS="--round 1"` | One chaos round (1-4): ten kills and restarts at seeded random moments while events arrive, then every run is judged (D4.7) | about 70-260 messages | 22-31 min a round |
-| `make chaos-broker` | Six Kafka broker stops (three `docker restart`, three SIGKILL) while events are sent and while the job reads a backlog, then every run is judged (D4.8) | about 290 messages | first run pending |
+| `make chaos-broker` | Six Kafka broker stops (three `docker restart`, three SIGKILL) while events are sent and while the job reads a backlog, then every run is judged (D4.8) | about 310 messages | 32 min (one run) |
 | `make verify MANIFEST=... [LAYER=bronze\|silver\|all]` | Read-only check of one run against its manifest (Phase 3's rules and options are in the Phase 3 section) | nothing | about 5-6.5 min |
 | `make timing-check MANIFEST=...` | Reads a run back from Kafka: was any event sent before its `event_time`? | nothing | seconds |
 | `make faults-config-check` | Counts mentions of the fault hooks in the default Compose config (must print 0) | nothing | seconds |
@@ -201,7 +204,8 @@ boundaries and once inside bronze), not for every possible failure.
 - **Faults are injected at chosen points.** One kill at each silver write boundary and one
   inside bronze, each on a tiny run. Not tested: kills at random instants or inside one file
   write, Kafka restarts, a recreated topic, a full disk, network partitions, clock jumps,
-  losing the broker's data (D2.6).
+  losing the broker's data (D2.6). *Phase 4:* kills at random instants (D4.7) and Kafka
+  restarts (D4.8) are tested.
 - **A silver failure also stops bronze.** Both queries run in one process; Kafka's 7-day
   retention is the buffer until the job is restarted (D2.3).
 - **Batches can take longer than the 10 s trigger.** In smoke-late run 2, 9 of 25 silver

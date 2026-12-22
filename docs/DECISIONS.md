@@ -3438,3 +3438,52 @@ Plan `docs/plans/phase4-plan.md` section 13 (slice 8); the owner's additions are
   the laptop never sleeps, and every round records `clock_jump_s` (REPORTED).
 - **Limit:** `acks=all` with one broker means the message is in the broker's page cache, not on
   disk. A process kill keeps that cache; a crash of the machine could lose it. Not tested.
+- **Landed (live, S8.0-S8.2 at `8220518`, 2026-12-22): PASS.** Every event once, no memory line
+  crossed, nothing run twice.
+  - **S8.0, the copy of Kafka's volume** (`valkyrie_kafka-data`): a graceful stop (exit 143), then
+    `data/backup/20261222T092446Z-pre-broker-chaos-kafka.tgz`. Read back from the archive, 406 of
+    406 files have the same sha256. The end offsets were the same before and after.
+  - **S8.1, round 5:** PASS in 31.9 min, 309 messages with 292 ids.
+
+    | Stop | Exit | Answered after | What the outage hit |
+    |---|---|---|---|
+    | 1 SIGKILL | 137 | 27.72 s | 14 messages waited, at most 27.14 s; bronze waited 22.5 s to plan a batch |
+    | 2 `docker restart` | 143 | 12.23 s | 9 messages, at most 9.85 s; bronze waited 11.5 s to plan |
+    | 3 SIGKILL | 137 | 19.23 s | 14 messages, at most 17.14 s; bronze waited 11.8 s to plan |
+    | 4 SIGKILL | 137 | 26.65 s | a running read: batch 518 was planned, its 13 rows came after the outage |
+    | 5 `docker restart` | 143 | 10.53 s | bronze waited 10.9 s to plan batch 519 (12 rows) |
+    | 6 `docker restart` | 143 | 12.31 s | **no read:** batch 520 had committed its 10 rows 0.19 s before the stop |
+
+  - **Stop 6 came too late for the read.** Its evidence says `unread: 10`, because the harness
+    counts from Spark's checkpoint, and Spark writes that after the table's commit (here 0.29 s
+    after). So a stop inside a running read was shown once (stop 4), not three times. The counter
+    is not changed yet.
+  - **Nobody lost anything.** 309 messages acknowledged, 309 in Kafka, 309 bronze rows. Each of the
+    292 ids is once in silver (280) or late (12). No delivery failed, no end offset went back.
+    - When the broker died, its last acknowledgement was 0.83 s old in stop 1, 1.84 s in stop 3.
+    - Kafka's log says that it repaired its files after each SIGKILL ("no clean shutdown file was
+      found"; 56 logs in 0.7-1.1 s), and skipped that after each graceful stop.
+    - Lake-wide, bronze holds each of the topic's 16,472 offsets exactly once.
+  - **No outage ended the job:** its Kafka clients retried until the broker was back. So the
+    restart after an exit 1 is tested only with fakes, and no outage longer than 28 s was tested.
+  - **Judged:** verify PASS for the four runs; gold run 19, R13 PASS; 34 silver batches (406-439),
+    one control row each.
+    - "Not checkable" (REPORTED): R4/R5 on the long run (labels may not hold) and on the first two
+      small runs (not isolated), while the last small run passed both; R11 on the long run
+      (copies); R15 (no bad copies).
+  - **S8.2, the full audit** (`LAYER=all --gold --all-replays`, 10 replays, 19 gold runs): PASS in
+    658 s. Its container peaked at 2.083 GiB of 2.5 (S6.3: 2.202).
+  - **Memory** (no OOM kill, no swap):
+    - **The job peaked at 2.705 GiB, its highest so far** (docker stats; line 2.8). The cgroup's own
+      peak was 2.727. In smoke-late (S6.1) it was 2.537.
+      - The difference is the heap: 1,530 of its 1,536 MiB were committed, 206 more than in
+        smoke-late. All the rest together was a little lower than there.
+      - So the heap cannot grow further. What a longer run would add outside it is not known.
+      - Heap in use was at most 1.347 GiB, GC 2.1 %.
+    - **Kafka's broker holds 0.41-0.48 GiB of anon:** 0.481 before S8.0's stop (two days up), 0.425
+      when it answered again, 0.410 a minute later, 0.417 after the round.
+    - The 0.63-0.66 GiB in D4.7 are the highest readings of each round, and they include other Java
+      processes in Kafka's container: its health check (every 10 s) and the harness's
+      `kafka-get-offsets.sh`. Measured: 0.43 GiB with the broker alone, up to 0.54 with one of
+      them, up to 0.64 with both.
+  - **Left behind (REPORTED):** 10 empty orphan files in late. No standby: `clock_jump_s` was 0.
