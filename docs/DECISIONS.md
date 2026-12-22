@@ -3567,3 +3567,24 @@ checkpoint still holds the old ones.
 - **Alternatives not taken:** the cluster's ID (it stays the same when a topic is recreated); the ID as
   a column in bronze (a schema change for something that is one value per checkpoint); a check in
   every batch (one more Kafka call each time, for a rare operator error).
+- **Landed (live, S8b.1-S8b.2 at `3a5023d`, 2026-12-22): PASS.**
+  - **S8b.1, `make smoke-recreate`,** 5.1 min, 33 messages on the scratch topic:
+
+    | Start | Result |
+    |---|---|
+    | 1, a new checkpoint | stored the ID. Kafka, the file, the manifest and the status file agreed |
+    | 2, the same topic | started |
+    | 3, the topic deleted and created again | **refused, exit 2, after 11.6 s; 0 of 48 files changed** (sha256) |
+    | 4, refusal off, new topic shorter (ends at 5, checkpoint at 13) | exit 1, "offset was changed", no new row |
+    | 5, refusal off, new topic grown to 20 | **no error, and 13 messages never read** (5 of 5 in the second run, 8 of 15 in the third) |
+
+    - Start 5 is the silent loss, shown once. Verify found the 13 missing ids, and the catch-up guard
+      refused the run.
+    - The live topic, checkpoints and table versions were the same before and after.
+  - **S8b.2, `make smoke`:** PASS, 13 messages, 13 ids. The job's first start with this code logged
+    "THIS START WAS NOT CHECKED" and stored `F_rleh6QQ-G9C3_3-lxn9w`: the ID that was compared by hand.
+    So nothing was missed. Job peak 1.248 GiB.
+  - **Left in place:** the scratch topic, `data/scratch/p4-recreate/` and `manifests/p4-recreate/`.
+  - **Not tested:** the recovery steps above, and a topic recreated while the job runs.
+  - **Gate:** lint 0; 1489 unit and chaos tests; faults-config-check 0; all 27 Spark test files, 298
+    tests, one container each, 0 OOM kills, 0 swap, 12,465 s. The commit's tree is the tested one.

@@ -160,7 +160,7 @@ One Spark process runs two streaming queries, each with a 10 s trigger.
 | `make chaos E2E_ARGS="--round 1"` | One chaos round (1-4): ten kills and restarts at seeded random moments while events arrive, then every run is judged (D4.7) | about 70-260 messages | 22-31 min a round |
 | `make chaos-broker` | Six Kafka broker stops (three `docker restart`, three SIGKILL) while events are sent and while the job reads a backlog, then every run is judged (D4.8) | about 310 messages | 32 min (one run) |
 | `make chaos-gate` | The final gate's short round: five SIGKILLs of the job while events arrive, then two broker restarts while it reads (D4.9) | about 270 messages | not run yet |
-| `make smoke-recreate` | Deletes and recreates a scratch topic: the job must refuse it and write nothing; then what Spark does without that check (D4.9) | 33 messages, scratch topic only | not run yet |
+| `make smoke-recreate` | Deletes and recreates a scratch topic: the job must refuse it and write nothing; then what Spark does without that check (D4.9) | 33 messages, scratch topic only | 5 min (one run) |
 | `make verify MANIFEST=... [LAYER=bronze\|silver\|all]` | Read-only check of one run against its manifest (Phase 3's rules and options are in the Phase 3 section) | nothing | about 5-6.5 min |
 | `make timing-check MANIFEST=...` | Reads a run back from Kafka: was any event sent before its `event_time`? | nothing | seconds |
 | `make faults-config-check` | Counts mentions of the fault hooks in the default Compose config (must print 0) | nothing | seconds |
