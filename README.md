@@ -153,7 +153,7 @@ One Spark process runs two streaming queries, each with a 10 s trigger.
 | `make smoke-restart` | Graceful stop, a run sent while Spark is down, restart: nothing re-read, skipped or stored twice | 10-16 events | 3.2-6.7 min |
 | `make smoke-late` | Realtime run (4 matches, 30% of events late), judged by R1-R6 | about 250 events | 7.4-9.0 min |
 | `make smoke-faults` | SIGKILL at a write boundary, then recover and judge. Default (`all`): the 4 silver boundaries and once inside bronze (D2.6). `--point after_late` or a comma list runs those; the Phase 3 points are in the Phase 3 section | about 50 events per silver point, 14 per bronze attempt | 17-20 min per silver point on Phase 3 code, 5 min for bronze |
-| `make chaos E2E_ARGS="--round 1"` | One chaos round (1-4): ten kills and restarts at seeded random moments while events arrive, then every run is judged (D4.7) | about 60-260 events | first runs pending |
+| `make chaos E2E_ARGS="--round 1"` | One chaos round (1-4): ten kills and restarts at seeded random moments while events arrive, then every run is judged (D4.7) | about 70-260 messages | 22-31 min a round |
 | `make verify MANIFEST=... [LAYER=bronze\|silver\|all]` | Read-only check of one run against its manifest (Phase 3's rules and options are in the Phase 3 section) | nothing | about 5-6.5 min |
 | `make timing-check MANIFEST=...` | Reads a run back from Kafka: was any event sent before its `event_time`? | nothing | seconds |
 | `make faults-config-check` | Counts mentions of the fault hooks in the default Compose config (must print 0) | nothing | seconds |

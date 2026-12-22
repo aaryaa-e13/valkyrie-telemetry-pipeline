@@ -3282,3 +3282,101 @@ Plan `docs/plans/phase4-plan.md` section 12 (slice 7); the owner's additions are
 - **At the first problem the round halts:** the job is not started again and nothing is re-run.
 - **Memory:** the lines of D2.5 (container 2.8 GiB, heap 1.6 GiB, GC 10 %) per start-to-stop
   segment. The growth line needs warm-up runs on one Spark start, so it does not apply here.
+- **Landed (live rounds S7.1-S7.3 at `23e25a6`, 2026-12-21; the owner's answer is plan 0e):**
+  - **S7.0** `make lake-backup BACKUP=pre-chaos`: `data/backup/20261221T203239Z-pre-chaos`,
+    12,781 files, 87,337,291 bytes. An independent sha256 comparison found its 12,773 lake and
+    checkpoint files equal to the live ones.
+
+    | Round | Runs: ids found / expected, none twice | Verify | Gold | Time | Result |
+    |---|---|---|---|---|---|
+    | R1 | long run 236/236, smoke 13/13 | PASS × 2 | run 16, R13 PASS | 24.9 min | PASS |
+    | R2 | pair 20/20, smoke 13/13, 14/14, 14/14 | PASS × 4 | run 17, R13 PASS | 30.7 min | PASS |
+    | R3 | long run 227/227, smoke 14/14 | PASS × 2 | run 18, R13 PASS | 22.0 min | **FAIL**: halted on its last read |
+
+  - **Round 3's evidence keeps FAIL** (owner, 0e). Its data checks all passed:
+    - both runs verified PASS, with every id once and bronze rows equal to messages;
+    - the lake had no duplicate offset, id or control row;
+    - gold's R13 passed.
+
+    Then the harness halted on its last read, the end-of-round table state
+    (`ArrowInvalid('Parquet file size is 0 bytes')`). Two stops had left orphan files of 0
+    bytes in the control table. The reader is fixed (commit 36, WHAT_BROKE). Round 3 was not
+    run again, and the two files stay.
+  - **Over all 30 stops:**
+    - every SIGKILL exited 137 and every SIGTERM exited 0, with no early 143;
+    - every restart was accepted;
+    - no OOM kill and no swap;
+    - at most 1.792 GiB job container, 0.700 GiB heap and 2.1 % GC.
+  - **Coverage** (the rule fixed before the rounds): 16 stops inside a silver batch (5
+    needed), 7 inside a bronze batch (3 needed), 6 in start-up (4 needed) and 8 idle. R4 was not
+    needed.
+  - **Every stop that came with a silver batch in flight** (P > C), its batch, and that batch's
+    control rows at the end. Batches are of silver query `667ca428`.
+    - **In flight before:** the batch was already in flight at the previous stop, so the start
+      that this stop ended was re-running it. This is `rerun` in the evidence files; the
+      slice 7 report's legend for it was wrong.
+    - The column does not say what the next start did. Every batch a stop left in flight ran
+      again at the next start, and the last column shows each one ended with exactly one
+      control row.
+    - Last write: the last completed write of that batch.
+
+    | Stop | Signal | Landed | Last write | Batch | In flight before | Control rows at the end |
+    |---|---|---|---|---|---|---|
+    | 1.3 | KILL | silver batch | none | 391 | no | 1 |
+    | 1.4 | KILL | silver + bronze batch | none | 391 | yes | 1 |
+    | 1.5 | KILL | silver batch | none | 392 | no | 1 |
+    | 1.6 | KILL | silver batch | late | 392 | yes | 1 |
+    | 1.7 | KILL | silver batch | late | 392 | yes | 1 |
+    | 1.8 | KILL | silver batch | late | 393 | no | 1 |
+    | 2.5 | KILL | silver batch (the pair's 11 valid copies) | none | 396 | no | 1 |
+    | 2.7 | KILL | silver batch | none | 397 | no | 1 |
+    | 2.8 | KILL | start-up, 397 pending | none | 397 | yes | 1 |
+    | 3.1 | TERM | silver batch | none | 400 | no | 1 |
+    | 3.2 | TERM | silver batch | silver | 401 | no | 1 |
+    | 3.3 | KILL | silver + bronze batch | silver | 401 | yes | 1 |
+    | 3.4 | KILL | silver + bronze batch | silver | 401 | yes | 1 |
+    | 3.5 | KILL | silver + bronze batch | none | 404 | no | 1 |
+    | 3.6 | KILL | silver + bronze batch | none | 404 | yes | 1 |
+    | 3.7 | TERM | silver + bronze batch | silver | 404 | yes | 1 |
+    | 3.8 | KILL | silver + bronze batch | silver | 404 | yes | 1 |
+    | 3.9 | TERM | start-up, 404 pending | silver | 404 | yes | 1 |
+    | 3.10 | TERM | start-up, 404 pending | silver | 404 | yes | 1 |
+
+    The other 11 stops had no silver batch in flight: 8 idle, and 3 in start-up (1.1, 1.2,
+    2.4). Batch 404 was in flight at six stops in a row, and batch 401 at three.
+  - **What R2 showed, and what it did not.** Stop 2.5 hit batch 396, which held the pair's 11
+    valid copies, before its first write. After the restart, all 11 resolved to silver.
+    - A crash *between silver and resolutions* was therefore not shown live for valid copies
+      going to silver. That case is shown live only for valid copies going to late (S5b.2,
+      D4.5).
+    - For silver, it is shown only by the Spark test
+      `test_dlq_recovery.py::test_any_crash_point_then_rerun_equals_a_crash_free_run[silver
+      write]`, in which batch 2's valid copy of `d0` goes to silver.
+  - **"Not checkable" (REPORTED):**
+    - R4/R5 on the long runs: labels may not hold, the run spans several batches and more than
+      the watermark;
+    - R4/R5 on the pair: a bad-data run;
+    - R4/R5 on R2's first two smoke runs: not isolated. Every last smoke run passed R4 and R5;
+    - R11 on runs with copies;
+    - R15 on runs without bad copies.
+  - **Memory and NMT** (REPORTED; no line crossed):
+    - verify and gold containers peaked at 1.05-2.18 GiB of 2.5;
+    - Kafka sat at its 1 GiB limit through file cache, with anon 0.63-0.66 GiB.
+    - At the job's highest anon (1468-1642 MiB):
+      - NMT counted 1157-1370 MiB, of which heap 624-820;
+      - Python held 54-112 MiB;
+      - the rest was 199-218 MiB (at most 279 MiB in a round);
+      - NMT's own cost was 18-19 MiB;
+      - up to 478 Java threads.
+  - **Left behind by the stops (REPORTED):**
+    - silver: 1 orphan with 20 rows;
+    - late: 1 orphan with 1 row, and 9 empty;
+    - dlq: 1 empty;
+    - control: the 2 unreadable 0-byte ones.
+
+    Two stray Delta log temp files also stay, `late/_delta_log/.00000000000000000100.json.<id>.tmp`
+    (R1) and `silver/_delta_log/.00000000000000000371.json.<id>.tmp` (R2). A kill landed inside
+    a commit's temp-file write, and both logs still read.
+  - **Times:**
+    - after a start, "query started" came in 41-58 s, once in 106.75 s (cause UNVERIFIED);
+    - the last start was at rest after 25.8-50.5 s.
