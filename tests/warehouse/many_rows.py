@@ -44,10 +44,13 @@ values (%(load)s, %(load)s, 'generated', %(load)s, 0, 0, 0, 's', 'l', 1, %(rows)
 """
 
 
+def note_load(conn: psycopg.Connection[Any], load_id: int, rows: int) -> None:
+    conn.execute(_LOAD, {"load": load_id, "rows": rows})
+
+
 def add_load(conn: psycopg.Connection[Any], load_id: int, first: int, matches: int) -> None:
     """Load `load_id`: `matches` new matches, the first one with the number `first`."""
-    values = {"load": load_id, "first": first, "last": first + matches - 1,
-              "rows": matches * EVENTS_PER_MATCH}
+    values = {"load": load_id, "first": first, "last": first + matches - 1}
     with conn.transaction():
         conn.execute(_EVENTS, values)
-        conn.execute(_LOAD, values)
+        note_load(conn, load_id, matches * EVENTS_PER_MATCH)

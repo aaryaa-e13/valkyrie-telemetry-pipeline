@@ -4056,3 +4056,31 @@ nothing, and no session, lock or temporary table is left.
 - **The tests can fail** (each fault in a copy of the repo): the loader commits table by table; dbt lives on when its wrapper dies; both facts ask
   `fct_match` what was built last. All three red.
 - **Not a `test_*.py` file on purpose.** It kills `valkyrie-postgres`, so it cannot run next to other tests, and it is not part of CI.
+
+### D6.6b Four fixes after the mentor's second review (2026-12-23)
+The mentor (Claude, on a second machine) reviewed slices 6.4 to 6.6 and found four faults. Each fix has a test that was red before.
+- **1. "Released", but the marts were empty.** A rebuild drops the marts and loads everything again in one transaction; dbt builds
+  the marts afterwards. Killed in between, `ops.status` still named the old build and said `released`. Our own two tests of that
+  moment (K10) expected it, so they were wrong too. Now the rebuild notes the new load in `ops.builds` in its own transaction. From
+  the moment the old marts are gone, the status says "not released".
+- **2. One open transaction could stop the warehouse for everybody.** Somebody runs `select * from ops.status` and leaves the transaction
+  open. Replacing a table or a view waits for that reader without a limit, and every new reader waits behind us. Three changes:
+  - *A limit of 10 s* on each wait for a lock (`lock_timeout`), for the pipeline's own session and for dbt's (`PGOPTIONS`). Then the step
+    ends with exit 1 and a line that says what to do and who has a transaction open. Exit 1 and not 2, because trying again helps.
+  - *The files in `warehouse/sql/` only run if they changed or one of our schemas is gone.* Before, every run replaced the view
+    `ops.status` by the same view, and needed that lock for nothing. The files' hash stands in the database's comment. Not in a
+    table: a copy of a database gets neither its comment nor its rights, so a copy runs the files again, as it must.
+  - *A dbt that takes over 10 minutes* is a failed step with its line, no longer a Python error without one.
+- **3. A test looked at the whole server.** `pg_locks` shows the locks of every database, so the test for "no lock is left" was red when another test
+  held one. It now asks for its own database. The other tests were checked: no second case.
+- **4. The tests noticed only 29 of 39 SQL rules that the mentor broke.** The fixture has 23 matches, chosen by hand, and a rule needs a
+  match in which it matters. `tests/warehouse/test_random_matches.py` makes 2,000 random matches with a fixed seed: starts, ends
+  and picks missing or doubled, several patches or regions, gaps in the numbers, missing ids. They come in three loads, with a build after each.
+  - *Two references, both plain Python:* matches and champion stats against `streaming/oracle_gold.py`, which verify uses against Spark;
+    players against a small one written from the text of D6.2. Every column of the four tables is compared.
+  - *The marts were right:* no difference after any load. The hole was in the tests, not in the SQL.
+  - *Shown able to fail:* 51 rules of the SQL were broken one at a time in copies of the repo, among them the nine cases that the
+    mentor named. This test alone is red for all 51. The first try gave 50: no match had an end that names no winner. That case is in now.
+  - A second test counts the odd cases in the data (each at least 10 times), so a new seed cannot quietly lose one.
+  - *Found on the way:* a pick without a player id makes dbt's own test `facts_have_their_dimension_rows` red. The quality gates let none
+    through, so on real data that alarm is right and stays. The random test expects exactly this alarm, with exactly the right count.

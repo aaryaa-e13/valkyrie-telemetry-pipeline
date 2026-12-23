@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from tests import gold_corpus as gc
 from warehouse.compare import MATCH_COLUMNS, STAT_COLUMNS, differences
-from warehouse.pipeline import main
+from warehouse.pipeline import main, step
 
 COLUMNS = ("id", "wins", "flags")
 GOLD = [("a", 1, ["x", "y"]), ("b", 2, [])]
@@ -47,3 +48,12 @@ def test_refused_before_anything_is_touched(argv: list[str], why: str,
     assert main([*argv, "--lake", str(tmp_path)]) == 2
     said = json.loads(capsys.readouterr().out.split(" ", 1)[1])
     assert said["status"] == "refused" and why in said["why"]
+
+
+def test_a_dbt_that_takes_too_long_is_a_failed_step_with_its_line() -> None:
+    def hangs() -> dict[str, object]:
+        raise subprocess.TimeoutExpired(["dbt", "build"], 600)
+
+    lines: list[str] = []
+    code, out = step("build", hangs, lines.append)
+    assert (code, out["status"], len(lines)) == (1, "failed", 1) and "600" in out["why"]

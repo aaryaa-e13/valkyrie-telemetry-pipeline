@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -31,7 +32,7 @@ import psycopg
 
 from warehouse.compare import compare
 from warehouse.config import ConfigError, WarehouseConfig
-from warehouse.dbt_run import PROJECT, run_dbt
+from warehouse.dbt_run import LOCK_TIMEOUT_S, PROJECT, lock_option, run_dbt
 from warehouse.loader.errors import LoadFailed, Refused
 from warehouse.loader.load import CUT_COLUMNS, load, prepare_database, replace_warehouse
 
@@ -76,6 +77,7 @@ class Run:
     project: Path = PROJECT                               # tests: a copy with other seeds
     output: Path | None = None
     wait_s: float = 15                                    # for a killed run's last session
+    lock_timeout_s: float = LOCK_TIMEOUT_S                # for a table that somebody reads
     after_step: Callable[[str], None] = field(default=lambda _name: None)     # only tests
 
     # --- before every step ----------------------------------------------------------------
@@ -91,6 +93,20 @@ class Run:
             if time.monotonic() > until:
                 raise Refused(f"a killed run still has sessions in Postgres: {left}")
             time.sleep(0.3)
+
+    def blocked(self, **more: Any) -> StepFailed:
+        """A reader who leaves a transaction open keeps his tables. What to do about it, and who
+        has one open here. Not their statements: those can hold anything."""
+        cur = self.conn.execute(
+            "select pid, usename, application_name, state, xact_start from pg_stat_activity "
+            "where datname = current_database() and pid <> pg_backend_pid() "
+            "and xact_start is not null order by xact_start")
+        names = [c.name for c in cur.description or ()]
+        return StepFailed(
+            f"a table was in use for more than {self.lock_timeout_s:g} s: another session has a "
+            "transaction open on it. End that one (commit, rollback, or close its window), then "
+            "run the same command again", open_transactions=[
+                dict(zip(names, r, strict=True)) for r in cur.fetchall()], **more)
 
     def one(self, sql: str, *args: Any) -> dict[str, Any] | None:
         cur = self.conn.execute(sql, args or None)                 # type: ignore[arg-type]
@@ -127,11 +143,13 @@ class Run:
         row = self.one("insert into ops.builds (load_id) values (%s) returning build_id", load_id)
         assert row
         r = run_dbt(["build"], self.connect_args, load_id=load_id, project=self.project,
-                    output=self.output)
+                    output=self.output, lock_timeout_s=self.lock_timeout_s)
         if r.returncode != 0:
             text = r.stdout + r.stderr
             if "REFUSED: " in text:                       # warehouse/dbt/macros/load_id.sql
                 raise Refused(text.split("REFUSED: ", 1)[1].splitlines()[0].strip())
+            if "due to lock timeout" in text:
+                raise self.blocked(failed=self.failed_nodes())
             raise StepFailed(f"dbt ended with {r.returncode}", failed=self.failed_nodes(),
                              dbt=text.strip()[-600:])
         self.conn.execute("update ops.builds set built_at = clock_timestamp() "
@@ -190,6 +208,9 @@ def step(name: str, run: Callable[[], dict[str, Any]], say: Callable[[str], None
         out, code = {"status": "refused", "why": str(exc)}, EXIT_REFUSED
     except StepFailed as exc:
         out, code = {"status": "failed", "why": str(exc), **exc.more}, EXIT_FAILED
+    except subprocess.TimeoutExpired as exc:
+        out, code = {"status": "failed", "why": f"dbt did not end within {exc.timeout:.0f} s and "
+                     "was stopped"}, EXIT_FAILED
     except (LoadFailed, psycopg.Error, OSError, ValueError) as exc:
         out, code = {"status": "failed", "error": type(exc).__name__,
                      "why": str(exc).strip()[:500]}, EXIT_FAILED
@@ -208,16 +229,22 @@ def run_steps(connect_args: dict[str, Any], lake: Path, names: tuple[str, ...],
 
     def do(name: str) -> dict[str, Any]:
         nonlocal conn, run
+        first = run is None
         if run is None:
+            limit = lock_option(options.get("lock_timeout_s", LOCK_TIMEOUT_S))
             conn = psycopg.connect(**connect_args, application_name="warehouse", autocommit=True,
-                                   options="-c timezone=UTC")
+                                   options=f"-c timezone=UTC {limit}")
             run = Run(conn, connect_args, lake, **options)
-            run.take_lock()
-            prepare_database(conn)
-        if name in ("load", "rebuild"):
-            return dict(getattr(run, name)())
-        assert load_id is not None
-        return dict(getattr(run, name)(load_id))
+        try:
+            if first:
+                run.take_lock()
+                prepare_database(run.conn)
+            if name in ("load", "rebuild"):
+                return dict(getattr(run, name)())
+            assert load_id is not None
+            return dict(getattr(run, name)(load_id))
+        except psycopg.errors.LockNotAvailable as exc:
+            raise run.blocked() from exc
 
     try:
         for name in names:

@@ -15,12 +15,14 @@ The lake is only read. If a load fails or is refused, nothing was written.
 
 from __future__ import annotations
 
+import hashlib
 import time
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
 import psycopg
+from psycopg import sql
 
 from warehouse.loader.delta_files import REBUILD, TableCut, list_files, table_id_at
 from warehouse.loader.errors import LoadFailed, Refused
@@ -29,6 +31,7 @@ from warehouse.loader.parquet_rows import UnreadableValue, read_rows
 
 EXIT_OK, EXIT_FAILED, EXIT_REFUSED = 0, 1, 2
 SQL_FOLDER = Path(__file__).resolve().parents[1] / "sql"
+SCHEMAS = ["raw", "staging", "marts", "ops"]              # what the SQL files create
 LOAD_LOCK = 6001                 # pg_try_advisory_xact_lock: one load at a time
 SOURCES = {"silver": "silver/game_events", "late": "silver/late_events"}
 GOLD_RUNS = "gold/_runs"
@@ -62,12 +65,27 @@ def take_lock(conn: psycopg.Connection[Any]) -> None:
         raise Refused("another load is running")
 
 
-def prepare_database(conn: psycopg.Connection[Any]) -> None:
-    """Runs warehouse/sql/*.sql, in name order. Safe to repeat."""
+def prepare_database(conn: psycopg.Connection[Any]) -> bool:
+    """Runs warehouse/sql/*.sql, in name order, and says whether it did. Safe to repeat, but only
+    done if a file changed or a schema is gone: "create or replace view" waits for everybody who
+    reads ops.status (D6.6b). The files' hash stands in the database's comment, because a copy of
+    a database gets neither its comment nor its rights, and needs the files again."""
+    files = {f.name: f.read_text(encoding="utf-8") for f in sorted(SQL_FOLDER.glob("*.sql"))}
+    note = "warehouse/sql " + hashlib.sha256(repr(files).encode()).hexdigest()[:16]
+    row = conn.execute(
+        "select shobj_description(oid, 'pg_database') = %s and (select count(*) from pg_namespace "
+        "where nspname = any(%s)) = %s, datname from pg_database "
+        "where datname = current_database()", (note, SCHEMAS, len(SCHEMAS))).fetchone()
+    assert row
+    if row[0]:
+        return False
     with conn.transaction():
         take_lock(conn)
-        for f in sorted(SQL_FOLDER.glob("*.sql")):
-            conn.execute(f.read_text(encoding="utf-8"))          # type: ignore[arg-type]
+        for text in files.values():
+            conn.execute(text)                                     # type: ignore[arg-type]
+        conn.execute(sql.SQL("comment on database {} is {}").format(
+            sql.Identifier(row[1]), sql.Literal(note)))
+    return True
 
 
 def last_load(conn: psycopg.Connection[Any]) -> dict[str, Any] | None:
@@ -134,13 +152,15 @@ def next_load_id(conn: psycopg.Connection[Any]) -> int:
 def replace_warehouse(conn: psycopg.Connection[Any], lake: Path) -> dict[str, Any]:
     """The whole warehouse again, from the newest gold run's cut, in one transaction: the old
     tables, or the new events with no marts yet. dbt builds the marts afterwards. Drops only our
-    own schemas raw, staging and marts; ops keeps its history, and load ids go on."""
+    own schemas raw, staging and marts; ops keeps its history, and load ids go on.
+    The same transaction notes the new load in ops.builds. The marts are empty now, and if this
+    run is killed before dbt starts, ops.status must not say "released" (D6.6b)."""
     prepare_database(conn)
     with conn.transaction():
         load_id = next_load_id(conn)
-        conn.execute("set local lock_timeout = '10s'")            # a reader may hold a table
         conn.execute("drop schema raw, staging, marts cascade")
         out = load(conn, lake, first_id=load_id)
+        conn.execute("insert into ops.builds (load_id) values (%s)", (load_id,))
     return {**out, "status": "reloaded"}
 
 

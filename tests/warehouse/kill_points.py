@@ -34,6 +34,7 @@ from tests.warehouse.checks import e1_problems, e2_problems, gold_table, rows, t
 from tests.warehouse.conftest import scratch_database
 from tests.warehouse.lakes import RUNS, lake_at, rewrite_data, set_value
 from tests.warehouse.pipelines import (
+    OUR_ADVISORY_LOCKS,
     REBUILD,
     Result,
     execute,
@@ -252,9 +253,7 @@ def heals(db: dict[str, Any], lake: Path, tmp: Path, first_load: int = 1) -> Non
     assert build(db, tmp / "full", "full_", seeds=PROJECT_SEEDS) == {}                # E4
     assert without_load_ids(got) == without_load_ids(snapshot(db, "full_"))
     assert [s for a in ("dbt", "warehouse", "warehouse-loader") for s in session(db, a)] == []
-    left = "select * from pg_locks where locktype = 'advisory' and database = " \
-           "(select oid from pg_database where datname = current_database())"
-    assert query(db, left) == []                                                      # E5
+    assert query(db, OUR_ADVISORY_LOCKS) == []                                        # E5
     assert query(db, "select relname from pg_class where relpersistence = 't'") == []
     assert query(db, "select tablename from pg_tables where schemaname = 'marts' "
                      "and tablename like '%\\_\\_dbt\\_%'") == []
@@ -357,7 +356,7 @@ def test_wrapper_killed_in_a_rebuild(point: str, db: dict[str, Any], lake: Path,
     else:
         assert query(db, "select load_id from raw.loads") == [{"load_id": 2}]    # ids go on
         assert query(db, "select * from pg_tables where schemaname = 'marts'") == []
-        assert status(db) == (*before.status[:2], 2)   # the marts of the old load are noted
+        assert status(db) == (2, False, 2)             # nothing says "released" over empty marts
         heals(db, lake, tmp_path, first_load=2)
 
 

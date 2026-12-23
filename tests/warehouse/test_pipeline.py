@@ -12,6 +12,7 @@ from urllib.parse import unquote
 import psycopg
 import pytest
 
+import warehouse.loader.load as loader
 from common.delta_log import live_adds, read_commits
 from tests.warehouse import fixture_rows as fx
 from tests.warehouse.builds import SEEDS, TABLES, build, snapshot
@@ -19,6 +20,7 @@ from tests.warehouse.checks import e1_problems, e2_problems, table_problems
 from tests.warehouse.conftest import scratch_database
 from tests.warehouse.lakes import lake_at
 from tests.warehouse.pipelines import (
+    OUR_ADVISORY_LOCKS,
     REBUILD,
     execute,
     later_gold_run,
@@ -70,7 +72,7 @@ def test_two_runs_end_released_and_equal_to_the_hand_written_tables(newer: dict[
     releases = query(newer, "select * from ops.releases order by build_id")
     assert [(r["load_id"], r["gold_run_id"], r["silver_version"], r["matches"],
              r["champion_rows"]) for r in releases] == [(1, 2, 4, 15, 8), (2, 3, 6, 22, 13)]
-    assert query(newer, "select * from pg_locks where locktype = 'advisory'") == []
+    assert query(newer, OUR_ADVISORY_LOCKS) == []
 
 
 def test_nothing_new_to_load_still_builds_so_a_changed_seed_arrives(at2: dict[str, Any],
@@ -199,6 +201,49 @@ def test_one_run_at_a_time_and_never_next_to_a_killed_runs_dbt(at2: dict[str, An
     assert pipeline(at2, lake, tmp_path, "load").code == 0
 
 
+# --- a reader who leaves a transaction open ----------------------------------------------------
+def test_a_reader_of_the_status_never_stops_a_run(at2: dict[str, Any], tmp_path: Path) -> None:
+    """`create or replace view` waits for every open reader, so the SQL files run only if needed.
+    A copied database needs them once, so that comes first."""
+    with psycopg.connect(**at2, autocommit=True) as conn:
+        assert loader.prepare_database(conn)
+    with psycopg.connect(**at2) as reader:
+        reader.execute("select * from ops.status")
+        r = pipeline(at2, lake_at(2, tmp_path), tmp_path, lock_timeout_s=1)
+        assert (r.code, r.last["status"]) == (0, "released"), r
+
+
+@pytest.mark.parametrize("names, stopped", [((), "build"), (REBUILD, "rebuild")])
+def test_a_reader_of_a_mart_ends_the_run_with_advice(names: tuple[str, ...], stopped: str,
+                                                     at2: dict[str, Any], tmp_path: Path) -> None:
+    """The run gives up instead of waiting for ever, with every other reader queued behind it.
+    The scratch database's own limit is off, or it would hide that ours is missing."""
+    execute(at2, f"alter database {at2['dbname']} set lock_timeout = 0")
+    lake = lake_at(2, tmp_path)
+    with psycopg.connect(**at2, application_name="a forgotten window") as reader:
+        reader.execute("select * from marts.dim_patch")
+        r = pipeline(at2, lake, tmp_path, *names, lock_timeout_s=1)
+        assert (r.code, list(r.steps)[-1], r.last["status"]) == (1, stopped, "failed"), r
+        assert "transaction open" in r.last["why"] and "run the same command again" in r.last["why"]
+        who = [x["application_name"] for x in r.last["open_transactions"]]
+        assert who == ["a forgotten window"]
+    r = pipeline(at2, lake, tmp_path)
+    assert (r.code, r.last["status"]) == (0, "released"), r
+
+
+def test_the_sql_files_run_again_if_one_changed_or_a_schema_is_gone(
+        at2: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    files = tmp_path / "sql"
+    shutil.copytree(loader.SQL_FOLDER, files)
+    monkeypatch.setattr(loader, "SQL_FOLDER", files)
+    (files / "003_new.sql").write_text("create table if not exists ops.new (n int);")
+    with psycopg.connect(**at2, autocommit=True) as conn:
+        assert [loader.prepare_database(conn) for _ in range(2)] == [True, False]
+        conn.execute("drop schema marts cascade")
+        assert [loader.prepare_database(conn) for _ in range(2)] == [True, False]
+    assert query(at2, "select to_regclass('ops.new') is not null as made") == [{"made": True}]
+
+
 def test_postgres_does_not_answer(at2: dict[str, Any], tmp_path: Path) -> None:
     r = pipeline({**at2, "port": 1}, tmp_path, tmp_path)
     assert (r.code, list(r.steps), r.last["status"]) == (1, ["load"], "failed")
@@ -220,8 +265,8 @@ def test_a_rebuild_after_a_new_lake_with_a_kill_before_its_build(at3: dict[str, 
 
     r = pipeline(at3, lake, tmp_path, "rebuild")               # and nothing after it
     assert (r.code, r.last["status"], r.last["load_id"]) == (0, "reloaded", 3)   # ids go on
-    s = query(at3, "select * from ops.status")[0]
-    assert (s["load_id"], s["newest_load"]) == (2, 3)          # the newest load is not released
+    assert status(at3) == (3, False, 3)                        # the marts are empty: not released
+    assert query(at3, "select * from pg_tables where schemaname = 'marts'") == []
 
     r = pipeline(at3, lake, tmp_path)
     assert (r.code, r.steps["load"]["status"], r.last["load_id"]) == (0, "up_to_date", 3), r

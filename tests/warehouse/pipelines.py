@@ -15,6 +15,9 @@ from tests.warehouse.lakes import FIXTURE
 from warehouse.pipeline import STEPS, run_steps
 
 REBUILD = ("rebuild", *STEPS[1:])
+# pg_locks shows the whole server; other tests have locks too, in their own databases.
+OUR_ADVISORY_LOCKS = "select * from pg_locks where locktype = 'advisory' and database = " \
+                     "(select oid from pg_database where datname = current_database())"
 
 
 class Result:

@@ -1105,3 +1105,13 @@ The mentor (Claude, on a second machine) looked for what the tests of slices 6.0
   when two systems hold the same data, ask what the second one cannot store.
 - **A new clone could not log in,** because the volume keeps the first password. *Lesson:* test the second start, not only the first.
 
+### Four more, from the mentor's second review
+The mentor (Claude, on a second machine) read slices 6.4 to 6.6. Details and fixes: D6.6b.
+- **After a killed rebuild the status said "released" over empty tables.** Two tests of exactly that moment were green, because they
+  expected the wrong answer. *Lesson:* a test that writes down what the program does is not yet a test of what it should do. Ask what a
+  reader would believe.
+- **One forgotten window could stop the warehouse and all its readers.** *Lesson:* a program that waits for others needs a limit and a sentence
+  that says whom it waited for. And do not take a lock to write what is there already.
+- **A test was red because another one was running.** *Lesson:* "nothing is left" must say where it looks.
+- **Ten of 39 broken SQL rules were not noticed.** The hand-made matches were too tidy. *Lesson:* break your own rules one by one and count.
+  Random data with a second, independent answer finds what nobody thought of.
