@@ -102,6 +102,11 @@ models:
         data_type: bigint
         constraints:
           - type: not_null
+      - name: patch_key
+        data_type: text
+        description: The row in dim_patch; unknown if the match has no single known patch
+        constraints:
+          - type: not_null
       - name: built_load_id
         data_type: bigint
         description: The newest load among its events
@@ -154,6 +159,16 @@ models:
       - name: gold_spent
         data_type: bigint
         description: NULL if the player is not known
+      - name: champion_key
+        data_type: text
+        description: The row in dim_champion that was valid on the pick's own patch
+        constraints:
+          - type: not_null
+      - name: patch_key
+        data_type: text
+        description: The row in dim_patch
+        constraints:
+          - type: not_null
       - name: built_load_id
         data_type: bigint
         description: The newest load among the match's events
@@ -189,6 +204,74 @@ models:
         constraints:
           - type: not_null
       - name: games_with_flags
+        data_type: bigint
+        constraints:
+          - type: not_null
+
+  - name: dim_champion
+    description: >
+      One champion for a span of patches in which nothing about it changed (SCD2). One more row, unknown, takes every pick whose champion or patch no seed knows.
+    constraints:
+      - type: primary_key
+        columns: [champion_key]
+    columns:
+      - name: champion_key
+        data_type: text
+        description: champion_id@patch, or unknown
+      - name: champion_id
+        data_type: text
+        constraints:
+          - type: not_null
+      - name: first_patch
+        data_type: text
+        description: The patch that brought this version
+      - name: role
+        data_type: text
+      - name: power
+        data_type: integer
+      - name: note
+        data_type: text
+      - name: valid_from
+        data_type: timestamptz
+        description: Release of first_patch
+      - name: valid_to
+        data_type: timestamptz
+        description: Release of the patch with the next change; NULL for the newest version
+
+  - name: dim_patch
+    description: >
+      One patch. One more row, unknown, takes the matches whose patch no seed knows.
+    constraints:
+      - type: primary_key
+        columns: [patch_version]
+    columns:
+      - name: patch_version
+        data_type: text
+      - name: released_at
+        data_type: timestamptz
+      - name: replaced_at
+        data_type: timestamptz
+        description: Release of the next patch; NULL for the newest one
+
+  - name: dim_player
+    description: >
+      One player id that was picked for at least one match.
+    constraints:
+      - type: primary_key
+        columns: [player_id]
+    columns:
+      - name: player_id
+        data_type: text
+      - name: is_placeholder
+        data_type: boolean
+        description: An id like 0, which can stand for many players
+        constraints:
+          - type: not_null
+      - name: first_pick_at
+        data_type: timestamptz
+      - name: last_pick_at
+        data_type: timestamptz
+      - name: n_matches
         data_type: bigint
         constraints:
           - type: not_null

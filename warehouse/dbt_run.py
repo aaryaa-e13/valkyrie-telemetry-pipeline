@@ -17,11 +17,12 @@ PROJECT = ROOT / "warehouse" / "dbt"
 DBT = ROOT / ".venv-dbt" / "bin" / "dbt"
 
 
-def dbt_command(args: Sequence[str], output: Path | None = None) -> list[str]:
+def dbt_command(args: Sequence[str], output: Path | None = None, project: Path = PROJECT
+                ) -> list[str]:
     """`output`: a folder for dbt's compiled files and logs (default: inside the project)."""
-    folder = output or PROJECT
+    folder = output or project
     return [os.environ.get("DBT_BIN") or str(DBT), "--no-version-check", "--no-use-colors", *args,
-            "--project-dir", str(PROJECT), "--profiles-dir", str(PROJECT),
+            "--project-dir", str(project), "--profiles-dir", str(project),
             "--target-path", str(folder / "target"), "--log-path", str(folder / "logs")]
 
 
@@ -36,7 +37,10 @@ def dbt_env(connect_args: Mapping[str, Any], schema_prefix: str = "") -> dict[st
 
 
 def run_dbt(args: Sequence[str], connect_args: Mapping[str, Any], *, schema_prefix: str = "",
-            output: Path | None = None, timeout_s: float = 600) -> subprocess.CompletedProcess[str]:
+            project: Path = PROJECT, output: Path | None = None, timeout_s: float = 600
+            ) -> subprocess.CompletedProcess[str]:
     """dbt's own exit codes: 0 fine, 1 a model or test failed, 2 an unhandled error."""
-    return subprocess.run(dbt_command(args, output), env=dbt_env(connect_args, schema_prefix),
-                          cwd=ROOT, capture_output=True, text=True, timeout=timeout_s, check=False)
+    env = dbt_env(connect_args, schema_prefix)
+    command = dbt_command(args, output, project)
+    return subprocess.run(command, env=env, cwd=ROOT, capture_output=True,
+                          text=True, timeout=timeout_s, check=False)

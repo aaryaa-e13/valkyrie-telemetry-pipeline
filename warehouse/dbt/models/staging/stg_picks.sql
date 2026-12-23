@@ -6,6 +6,7 @@ select
     player_id,
     champion_id,
     team,
+    'player_id_sentinel' = any(quality_flags) as player_is_placeholder,
     coalesce(
         player_id is not null
         and not 'player_id_sentinel' = any(quality_flags)

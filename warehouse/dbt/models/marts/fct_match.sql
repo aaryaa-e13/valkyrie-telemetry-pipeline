@@ -4,6 +4,13 @@
     unique_key='match_id',
     on_schema_change='fail'
 ) }}
+{%- set stale %}
+            select f.match_id
+            from {{ this }} as f
+            left join {{ ref('dim_patch') }} as d on f.patch_version = d.patch_version
+            where f.patch_key <> coalesce(d.patch_version, 'unknown')
+{% endset %}
+
 -- One row per match with at least one accepted event, complete or not. The first 17 columns are
 -- gold's match_results (D3.9), by the same rules, written a third time: gold is Spark, verify's
 -- check is Python. Each field is read only from the event type that owns it.
@@ -12,14 +19,14 @@ with events as (
     select *
     from {{ ref('stg_events') }}
     where true
-    {{ only_touched_matches() }}
+    {{ only_touched_matches(stale) }}
 ),
 
 known_players as (
     select match_id, player_id
     from {{ ref('stg_picks') }}
     where player_known
-    {{ only_touched_matches() }}
+    {{ only_touched_matches(stale) }}
 ),
 
 flags as (
@@ -119,6 +126,8 @@ select
     c.deaths_without_player,
     c.purchases_without_player,
     c.gold_without_player::bigint as gold_without_player,
+    coalesce(d.patch_version, 'unknown') as patch_key,
     c.built_load_id
 from checked as c
 left join flags as f on c.match_id = f.match_id
+left join {{ ref('dim_patch') }} as d on c.n_patches = 1 and c.any_patch = d.patch_version

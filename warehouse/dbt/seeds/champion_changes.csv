@@ -1,0 +1,33 @@
+champion_id,patch_version,role,power,note
+ch_ashkarn,14.2,tank,62,first recorded version
+ch_brinewhisper,14.2,support,48,first recorded version
+ch_cindrel,14.2,mage,71,first recorded version
+ch_duskmantle,14.2,assassin,77,first recorded version
+ch_emberwyn,14.2,mage,69,first recorded version
+ch_frostgale,14.2,mage,66,first recorded version
+ch_gravelock,14.2,tank,58,first recorded version
+ch_hollowmere,14.2,support,51,first recorded version
+ch_ironpetal,14.2,fighter,64,first recorded version
+ch_jadecoil,14.2,assassin,73,first recorded version
+ch_kestrova,14.2,marksman,75,first recorded version
+ch_lumivane,14.2,support,46,first recorded version
+ch_morrowgrim,14.2,fighter,67,first recorded version
+ch_nyxara,14.2,assassin,79,first recorded version
+ch_quillon,14.2,marksman,72,first recorded version
+ch_ravensong,14.2,support,53,first recorded version
+ch_solbrand,14.2,fighter,65,first recorded version
+ch_thornveil,14.2,tank,60,first recorded version
+ch_vexalith,14.2,mage,74,first recorded version
+ch_zephyrin,14.2,marksman,70,first recorded version
+ch_cindrel,14.3,mage,67,burning ground lasts less long
+ch_gravelock,14.3,tank,63,shield grows with armour
+ch_jadecoil,14.3,fighter,70,reworked from assassin to fighter
+ch_lumivane,14.3,support,50,healing costs less
+ch_nyxara,14.3,assassin,74,longer pause between leaps
+ch_quillon,14.3,marksman,75,faster attacks
+ch_ashkarn,14.4,tank,59,less base health
+ch_emberwyn,14.4,mage,72,wider cone of fire
+ch_morrowgrim,14.4,fighter,70,heals on every third hit
+ch_nyxara,14.4,assassin,76,shorter pause between leaps again
+ch_quillon,14.4,marksman,71,faster attacks taken back in part
+ch_zephyrin,14.4,support,64,reworked from marksman to support

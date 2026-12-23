@@ -18,3 +18,11 @@ models:
       +schema: marts
       +contract:
         enforced: true          # names, types and keys are fixed in _marts.yml; Postgres holds them
+
+seeds:
+  valkyrie:
+    +schema: staging
+    patches:
+      +column_types: {patch_version: text, released_at: timestamptz}
+    champion_changes:
+      +column_types: {champion_id: text, patch_version: text, role: text, power: integer, note: text}

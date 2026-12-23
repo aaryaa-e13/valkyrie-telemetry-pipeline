@@ -31,3 +31,12 @@ def test_a_second_build_goes_to_other_schemas_and_folders(tmp_path: Path) -> Non
     assert dbt_env(ARGS)["WAREHOUSE_SCHEMA_PREFIX"] == ""
     assert dbt_env(ARGS, "full_")["WAREHOUSE_SCHEMA_PREFIX"] == "full_"
     assert str(tmp_path / "target") in dbt_command(["build"], tmp_path)
+
+
+def test_no_path_of_the_project_leaves_its_folder() -> None:
+    """dbt writes a compiled copy of every file to target/run/<its path>. With ".." in the path
+    that lies outside of target, and can overwrite the file itself."""
+    text = (PROJECT / "dbt_project.yml").read_text(encoding="utf-8")
+    paths = [p for k, v in yaml.safe_load(text).items() if k.endswith("-paths") for p in v]
+    assert ".." not in text and "env_var" not in text
+    assert not [p for p in paths if Path(p).is_absolute()]

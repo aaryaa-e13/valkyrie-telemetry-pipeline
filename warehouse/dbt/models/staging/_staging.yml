@@ -17,3 +17,14 @@ models:
       One row per accepted champion_pick. `player_known` says whether kills and purchases can be given
       to this pick: not if the player id is a placeholder like "0", and not if two picks of the match
       have the same id.
+  - name: champion_on_patch
+    description: Which version of a champion was live on which patch. One row per pair that exists.
+
+seeds:
+  - name: patches
+    description: >
+      Invented patches and their release times. 14.4's time is a placeholder until slice 6.5 sets it.
+  - name: champion_changes
+    description: >
+      Invented. One row for each patch that changed a champion, with all its values from then on.
+      Nothing in the simulator depends on them.
