@@ -3873,3 +3873,39 @@ The dbt project is `warehouse/dbt/`; `warehouse/dbt_run.py` starts it. Four sche
   match that no load touches, is seen by none of dbt's tests, only by E4.
 - **Extra check on the live lake's cut** (2026-12-23, only read, in a scratch database): 733 matches and 20 champion rows, equal to gold
   in every column. 7 of the 3,240 picks have no known player. The release step that makes this a rule is slice 6.4.
+
+### D6.3 Slice 6.3: champions by patch (SCD Type 2), patches, players, and no date dimension (2026-12-23)
+Two seeds with invented content: `patches.csv` (patch, release time) and `champion_changes.csv` (one row for each patch that
+changed a champion). A unit test ties them to the simulator's 20 champions.
+- **`dim_champion`** has one row for each span of patches in which nothing about a champion changed, with `valid_from` and
+  `valid_to`. The next change closes a version; the newest one is open (`valid_to` is NULL).
+- **A pick joins by its own patch,** through that patch's release time. Not by the time of the match and not by the time the
+  event arrived. A server that is not updated yet still plays 14.3 after 14.4 is out; a join by time would give its picks the
+  14.4 numbers. In the fixture 4 named picks show the difference, and joining by time turns the tests red.
+- **From dates, not a dbt snapshot.** A snapshot compares today's table with its last copy. It cannot be built again from
+  nothing, and it notes at most one new version per run. It fits a source that overwrites itself. Our seed keeps its
+  own history, so the same seed always gives the same table.
+- **`unknown` is a row, not a NULL.** A champion or patch that no seed knows joins the row `unknown`. No fact row falls out, and the
+  number of such picks is one simple count.
+- **A corrected seed reaches old rows.** The facts store the key of the version. If a seed changes, no load touches the old
+  matches, so the incremental step also takes every match whose stored key no longer fits. Without that rule the test is red.
+- **`dim_player`** is one row per player id, built in full. It has no history, because the events hold nothing about a player that
+  could change. The id "0" is marked as a placeholder: it can stand for many players.
+- **No foreign keys.** dbt replaces a whole dimension at each build, and a foreign key would block that. The dbt test
+  `facts_have_their_dimension_rows` checks the same.
+
+**Why there is no date dimension.** A date dimension is useful if days have attributes of their own: holidays, a fiscal calendar,
+a season. Or if a report needs a row for days on which nothing happened. We have neither.
+- The question of this warehouse is "by patch". Our calendar is `dim_patch`: it says which span of time belongs together.
+- Day, week and month come from `start_time` with `date_trunc`. A date table would only repeat that column and add a join.
+- It would also hide a choice: a match can start on one day and end on the next, and a day depends on the time zone.
+- **When I would add one:** with ranked seasons, tournament days or holidays to compare, or with a BI tool that needs every day. It
+  is then one more seed or `generate_series`, and no fact has to change. Region is left out for the same reason: it has a
+  name and nothing else.
+
+**Tests:** the versions, the version of all 56 picks, and the patches equal tables written by hand from the seeds. Six planted faults:
+`valid_to` one day later, one day earlier, a second open version, a change on a patch without a date, a missing player row, a
+pick joined by time. Each turns exactly one dbt test red.
+
+**The lineage graph** is `docs/dbt-lineage.html`, one file from `dbt docs generate --static`, made on the fixture lake. The paths of
+my laptop are taken out. It opens in a browser without a server.

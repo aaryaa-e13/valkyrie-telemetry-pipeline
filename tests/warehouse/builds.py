@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -10,17 +11,30 @@ from typing import Any
 import psycopg
 
 from tests.warehouse.checks import rows
-from warehouse.dbt_run import run_dbt
+from warehouse.dbt_run import PROJECT, run_dbt
 
 TABLES = {"fct_match": "match_id", "fct_player_match": "pick_event_id",
-          "champion_patch_stats": "champion_id, patch_version"}
+          "champion_patch_stats": "champion_id, patch_version",
+          "dim_champion": "champion_key", "dim_patch": "patch_version", "dim_player": "player_id"}
+SEEDS = Path(__file__).resolve().parent / "seeds"      # champions ch_a to ch_f; 14.4 at t(10, 0)
 Snapshot = dict[str, list[dict[str, Any]]]
 
 
+def project_with(seeds: Path, folder: Path) -> Path:
+    """A copy of the dbt project with other seeds. Not a seed path that points out of the project:
+    dbt writes a compiled copy of each seed to target/run/<that path>, and with ".." in it that
+    can be the seed file itself (WHAT_BROKE, Phase 6)."""
+    ignored = shutil.ignore_patterns("target", "logs", "seeds")
+    shutil.copytree(PROJECT, folder, ignore=ignored, dirs_exist_ok=True)
+    shutil.copytree(seeds, folder / "seeds", dirs_exist_ok=True)
+    return folder
+
+
 def build(db: dict[str, Any], output: Path, prefix: str = "",
-          args: Sequence[str] = ("build",)) -> dict[str, str]:
+          args: Sequence[str] = ("build",), seeds: Path = SEEDS) -> dict[str, str]:
     """Runs dbt; returns each step that is not fine, with its status. Raises if dbt itself broke."""
-    r = run_dbt(args, db, schema_prefix=prefix, output=output)
+    r = run_dbt(args, db, schema_prefix=prefix, output=output,
+                project=project_with(seeds, output / "project"))
     if r.returncode not in (0, 1):
         raise AssertionError(f"dbt exit {r.returncode}: {r.stdout[-3000:]}{r.stderr[-2000:]}")
     results = json.loads((output / "target" / "run_results.json").read_text(encoding="utf-8"))

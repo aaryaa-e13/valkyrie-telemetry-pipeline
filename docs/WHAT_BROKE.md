@@ -1081,3 +1081,15 @@ None of this touches the pipeline.
 - **Test:** `test_a_second_load_at_the_same_time`. The scratch databases of the tests now have a time limit for locks and
   statements, so a mistake like this ends as a failed test and not as a hanging one.
 - **Lesson:** a test that can wait for ever needs a limit, or it reports nothing at all.
+
+### dbt overwrote a seed file with its own SQL
+- **What happened:** in slice 6.3 the tests gave dbt other seeds through a path with `../..` in it. In one run dbt said "Row 3 has 2
+  values, but Table only has 1 columns": the CSV file now held a `create table` statement. It was a temporary copy; no file of the
+  repo was hurt.
+- **Why:** dbt writes a compiled copy of every seed to `target/run/<project>/<path of the seed>`. With `../..` that place can lie
+  outside `target`. From one folder depth it was exactly the seed file.
+- **How it was found:** by luck, and by reading the reason. A rule broken on purpose made the right test red, but with the wrong
+  message. On the repo's own folder depth all tests had passed.
+- **Fix:** no path leaves the dbt project. A test that needs other seeds gets its own copy of the project.
+- **Test:** `test_no_path_of_the_project_leaves_its_folder`.
+- **Lesson:** a red test proves something only if it is red for the reason you expect.
