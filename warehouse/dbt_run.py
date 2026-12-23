@@ -42,8 +42,12 @@ def dbt_env(connect_args: Mapping[str, Any], schema_prefix: str = "") -> dict[st
 def run_dbt(args: Sequence[str], connect_args: Mapping[str, Any], *, load_id: int | None,
             schema_prefix: str = "", project: Path = PROJECT, output: Path | None = None,
             timeout_s: float = 600) -> subprocess.CompletedProcess[str]:
-    """dbt's own exit codes: 0 fine, 1 a model or test failed, 2 an unhandled error."""
+    """dbt's own exit codes: 0 fine, 1 a model or test failed, 2 an unhandled error.
+
+    setpriv: if this process is killed, the kernel kills dbt too. Otherwise dbt would go on
+    building with nobody to check the result, next to the run that comes after."""
     env = dbt_env(connect_args, schema_prefix)
-    command = dbt_command(args, load_id, output, project)
+    command = ["setpriv", "--pdeathsig", "KILL",
+               *dbt_command(args, load_id, output, project)]
     return subprocess.run(command, env=env, cwd=ROOT, capture_output=True,
                           text=True, timeout=timeout_s, check=False)

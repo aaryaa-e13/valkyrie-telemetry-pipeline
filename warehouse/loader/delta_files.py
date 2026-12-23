@@ -53,7 +53,7 @@ def delta_type(field: Mapping[str, Any]) -> str:
     return str(kind if isinstance(kind, str) else kind.get("type"))
 
 
-def check_actions(table: Path, commits: Commits) -> None:
+def check_actions(table: Path, commits: Commits, append_only: bool = True) -> None:
     """Refuses every commit that this reader does not understand."""
     for version, actions in commits:
         where = f"{table} version {version}"
@@ -63,7 +63,7 @@ def check_actions(table: Path, commits: Commits) -> None:
                 raise Refused(f"{where}: unknown action {kind!r}")
             if kind == "protocol" and body != KNOWN_PROTOCOL:
                 raise Refused(f"{where}: unknown protocol {body} (known: {KNOWN_PROTOCOL})")
-            if kind == "remove" and body.get("dataChange", True):
+            if append_only and kind == "remove" and body.get("dataChange", True):
                 raise Refused(f"{where}: removes rows ({body.get('path')}); the table must only "
                               "grow")
             if kind == "add" and body.get("deletionVector"):
@@ -117,7 +117,8 @@ def data_file(table: Path, add: Mapping[str, Any]) -> DataFile:
     return DataFile(path, row_count(table, add))
 
 
-def commits_until(table: Path, until: int) -> list[tuple[int, list[dict[str, Any]]]]:
+def commits_until(table: Path, until: int, append_only: bool = True
+                  ) -> list[tuple[int, list[dict[str, Any]]]]:
     """The table's commits up to one version, all of them of a kind that we know."""
     try:
         commits = delta_log.read_commits(table)
@@ -127,7 +128,7 @@ def commits_until(table: Path, until: int) -> list[tuple[int, list[dict[str, Any
         raise Refused(f"{table}: version {until} is asked for, but the log ends at version "
                       f"{commits[-1][0]}")
     commits = [c for c in commits if c[0] <= until]
-    check_actions(table, commits)
+    check_actions(table, commits, append_only)
     return commits
 
 

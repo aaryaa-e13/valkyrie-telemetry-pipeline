@@ -1,6 +1,6 @@
 """Loads the newest completed gold run's cut of silver and late into Postgres (D6.1).
 
-    .venv/bin/python -m warehouse.loader.load [--lake data/lake]
+    make warehouse-load      (warehouse/pipeline.py; `make warehouse` runs all the steps)
 
 One transaction per load: take the lock, find the new files, copy silver's rows, copy late's
 rows, compare the counts, write one row to raw.loads, commit. So a load is there completely,
@@ -10,15 +10,11 @@ with its record, or not at all.
     later loads  the files that commits after the last load's cut added with NEW rows
                  (delta_files.py: an OPTIMIZE writes old rows into new files; they are skipped)
 
-The lake is only read. Prints one `LOAD {json}` line.
-Exit codes: 0 loaded or up to date, 1 failed, 2 refused. After 1 and 2 nothing was written.
+The lake is only read. If a load fails or is refused, nothing was written.
 """
 
 from __future__ import annotations
 
-import argparse
-import json
-import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
@@ -26,7 +22,6 @@ from typing import Any
 
 import psycopg
 
-from warehouse.config import ConfigError, WarehouseConfig
 from warehouse.loader.delta_files import REBUILD, TableCut, list_files, table_id_at
 from warehouse.loader.errors import LoadFailed, Refused
 from warehouse.loader.gold_runs import CUT_COLUMNS, GoldRun, newest_run
@@ -127,6 +122,28 @@ def copy_files(conn: psycopg.Connection[Any], cut: TableCut, source: str, load_i
                          f"log says {cut.rows}")
 
 
+def next_load_id(conn: psycopg.Connection[Any]) -> int:
+    """Never an id that was used before, not even after a rebuild: the marts and ops remember
+    load ids, and "newer than load 7" must stay true (D6.4)."""
+    row = conn.execute("select greatest((select max(load_id) from raw.loads), "
+                       "(select max(load_id) from ops.builds), 0) + 1").fetchone()
+    assert row
+    return int(row[0])
+
+
+def replace_warehouse(conn: psycopg.Connection[Any], lake: Path) -> dict[str, Any]:
+    """The whole warehouse again, from the newest gold run's cut, in one transaction: the old
+    tables, or the new events with no marts yet. dbt builds the marts afterwards. Drops only our
+    own schemas raw, staging and marts; ops keeps its history, and load ids go on."""
+    prepare_database(conn)
+    with conn.transaction():
+        load_id = next_load_id(conn)
+        conn.execute("set local lock_timeout = '10s'")            # a reader may hold a table
+        conn.execute("drop schema raw, staging, marts cascade")
+        out = load(conn, lake, first_id=load_id)
+    return {**out, "status": "reloaded"}
+
+
 def continues(last: dict[str, Any], run: GoldRun, lake: Path) -> bool:
     """False: the cut is the last load's cut. Refused: another lake, or an older cut.
 
@@ -146,11 +163,12 @@ def continues(last: dict[str, Any], run: GoldRun, lake: Path) -> bool:
 
 
 def load(conn: psycopg.Connection[Any], lake: Path,
-         after_step: Callable[[str], None] | None = None) -> dict[str, Any]:
+         after_step: Callable[[str], None] | None = None, first_id: int | None = None
+         ) -> dict[str, Any]:
     """One load. Raises Refused or LoadFailed; then nothing was written.
 
     `after_step(name)`: called after each of STEPS. Only tests set it, to kill the process
-    at a known moment."""
+    at a known moment. `first_id`: a rebuild's id, which must be read before ops forgets it."""
     step = after_step or (lambda _name: None)
     prepare_database(conn)
     with conn.transaction():
@@ -162,7 +180,7 @@ def load(conn: psycopg.Connection[Any], lake: Path,
         cuts = {name: list_files(lake / path, last[f"{name}_version"] if last else None,
                                  getattr(run, name), COLUMNS)
                 for name, path in SOURCES.items()}
-        load_id = (last["load_id"] if last else 0) + 1
+        load_id = first_id or next_load_id(conn)
         for name in SOURCES:
             copy_files(conn, cuts[name], name, load_id)
             step(f"{name}_copied")
@@ -197,21 +215,3 @@ def run_load(connect_args: dict[str, Any], lake: Path) -> tuple[int, dict[str, A
         out, code = {"status": "failed", "error": type(exc).__name__,
                      "why": str(exc).strip()[:500]}, EXIT_FAILED
     return code, {**out, "seconds": round(time.monotonic() - t0, 2)}
-
-
-def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Load the newest gold run's cut into Postgres")
-    p.add_argument("--lake", type=Path, default=Path("data/lake"))
-    a = p.parse_args(argv)
-    try:
-        args = WarehouseConfig.load().connect_args()
-    except ConfigError as exc:
-        print("LOAD " + json.dumps({"status": "refused", "why": str(exc)}))
-        return EXIT_REFUSED
-    code, out = run_load(args, a.lake)
-    print("LOAD " + json.dumps(out, default=str))
-    return code
-
-
-if __name__ == "__main__":
-    sys.exit(main())

@@ -36,7 +36,8 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
 	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes smoke-mixed smoke-validcopy e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop smoke-recreate chaos chaos-broker chaos-gate faults-config-check replay replay-unlock smoke-replay \
 	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
-	delta-compat jars-lock warehouse-up warehouse-stop test-warehouse
+	delta-compat jars-lock warehouse-up warehouse-stop test-warehouse warehouse warehouse-load \
+	warehouse-build warehouse-compare warehouse-release warehouse-rebuild
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -271,11 +272,28 @@ warehouse-up: env ## Start Postgres (profile warehouse); writes a random passwor
 warehouse-stop: ## Stop Postgres (keeps its data volume)
 	$(COMPOSE) --profile warehouse stop postgres
 
-# Two test files at a time (Postgres allows 20 connections). xargs exits with an error if any
+# Exit codes (in the line that each step prints): 0 done, 1 failed, 2 refused. make itself then
+# reports "Error N" and exits 2. LAKE=<folder>: another lake.
+WAREHOUSE = $(PY) -m warehouse.pipeline
+LAKE ?= data/lake
+
+warehouse: warehouse-up ## Load gold's newest cut into Postgres, build it with dbt, compare it with gold, release it
+	@$(WAREHOUSE) all --lake $(LAKE)
+
+warehouse-load: warehouse-up ## Only the load; prints the load id for the next three steps
+	@$(WAREHOUSE) load --lake $(LAKE)
+
+warehouse-build warehouse-compare warehouse-release: warehouse-up ## One later step: make warehouse-build LOAD_ID=7
+	@$(WAREHOUSE) $(@:warehouse-%=%) $(if $(LOAD_ID),--load-id $(LOAD_ID)) --lake $(LAKE)
+
+warehouse-rebuild: warehouse-up ## Drop raw, staging and marts and do everything again from the lake (needs CONFIRM=1)
+	@$(WAREHOUSE) rebuild --confirm "$(CONFIRM)" --lake $(LAKE)
+
+# Three test files at a time (Postgres allows 20 connections). xargs exits with an error if any
 # file fails, and every file runs to its end.
 test-warehouse: warehouse-up ## Warehouse tests on the fixture lake, in scratch databases (needs Postgres and .venv-dbt)
 	@test -x .venv-dbt/bin/dbt || (echo "dbt is not installed: run make venv-dbt first" >&2 && exit 2)
-	@ls tests/warehouse/test_*.py | xargs -P 2 -n 1 $(PY) -m pytest -q
+	@ls tests/warehouse/test_*.py | xargs -P 3 -n 1 $(PY) -m pytest -q
 
 # --- End-to-end (laptop orchestrator, see e2e/orchestrator.py) -----------------
 # Exit codes of the orchestrator: 0 pass, 1 verify failed, 2 setup problem,

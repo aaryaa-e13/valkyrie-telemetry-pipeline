@@ -15,6 +15,8 @@ CUT_COLUMNS = ("silver_version", "late_version", "dlq_version", "resolutions_ver
 RUN_COLUMNS = {"run_id": "long", "phase": "string", "cut_source": "string",
                **{c: "long" for c in CUT_COLUMNS}}
 
+OUTPUT_COLUMNS = {"match_results_version": "long", "champion_patch_stats_version": "long"}
+
 
 @dataclass(frozen=True)
 class GoldRun:
@@ -31,15 +33,29 @@ class GoldRun:
         return self.cut[1]
 
 
+def read_runs(table: Path, columns: dict[str, str]) -> list[dict[str, Any]]:
+    """Every row of gold/_runs (two per finished run: started, completed); [] without a table."""
+    version = delta_log.current_version(table)
+    if version is None:
+        return []
+    return [dict(zip(columns, r, strict=True))
+            for f in list_files(table, None, version, columns).files
+            for r in read_rows(f.path, columns)]
+
+
+def run_by_id(table: Path, run_id: int) -> dict[str, Any]:
+    """One completed run: its cut, and the versions of the tables that it wrote."""
+    rows = [r for r in read_runs(table, {**RUN_COLUMNS, **OUTPUT_COLUMNS})
+            if r["run_id"] == run_id and r["phase"] == "completed"]
+    if len(rows) != 1:
+        raise Refused(f"{table}: {len(rows)} completed rows for gold run {run_id}")
+    return {**rows[0], "cut": tuple(rows[0][c] for c in CUT_COLUMNS)}
+
+
 def newest_run(table: Path) -> GoldRun:
     """The newest gold run. Refused while it is not completed: its tables may be half written, and
     an older run's cut would be a step back."""
-    version = delta_log.current_version(table)
-    rows: list[dict[str, Any]] = []
-    if version is not None:
-        for f in list_files(table, None, version, RUN_COLUMNS).files:
-            rows += [dict(zip(RUN_COLUMNS, r, strict=True))
-                     for r in read_rows(f.path, RUN_COLUMNS)]
+    rows = read_runs(table, RUN_COLUMNS)
     if not rows:
         raise Refused(f"{table}: no gold run yet: run make gold first")
     newest = max(int(r["run_id"]) for r in rows)

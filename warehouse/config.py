@@ -30,6 +30,13 @@ def read_env_file(path: Path) -> dict[str, str]:
     return out
 
 
+class Secret(str):
+    """A text that no traceback, log or failing test prints. Its value works as usual."""
+
+    def __repr__(self) -> str:
+        return "'***'"
+
+
 @dataclass(frozen=True)
 class WarehouseConfig:
     host: str = "127.0.0.1"
@@ -56,5 +63,5 @@ class WarehouseConfig:
     def connect_args(self, database: str | None = None) -> dict[str, str | int]:
         """Arguments for psycopg.connect."""
         return {"host": self.host, "port": self.port, "user": self.user,
-                "password": self.password, "dbname": database or self.database,
+                "password": Secret(self.password), "dbname": database or self.database,
                 "connect_timeout": 10}

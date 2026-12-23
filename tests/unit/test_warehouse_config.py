@@ -28,7 +28,9 @@ def test_without_a_password_it_says_what_to_do(tmp_path: Path) -> None:
 
 
 def test_the_password_is_not_printed() -> None:
-    assert "geheim" not in repr(WarehouseConfig(password="geheim"))
+    config = WarehouseConfig(password="geheim")
+    assert "geheim" not in repr(config) and "geheim" not in repr(config.connect_args())
+    assert config.connect_args()["password"] == "geheim"
 
 
 @pytest.mark.parametrize("before", [None, "", "A=1\n", "A=1\nWAREHOUSE_PASSWORD=\nB=2"])
