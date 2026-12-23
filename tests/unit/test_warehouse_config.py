@@ -56,6 +56,7 @@ def test_the_postgres_service_is_local_pinned_and_optional() -> None:
     # ":?" would stop Kafka's and Spark's commands too when no password is set
     assert pg["environment"]["POSTGRES_PASSWORD"] == "${WAREHOUSE_PASSWORD:-}"
     assert "client_connection_check_interval=1s" in pg["command"]
+    assert "jit=off" in pg["command"]                          # D6.3b
 
 
 def test_no_password_in_the_example_file() -> None:

@@ -3909,3 +3909,48 @@ pick joined by time. Each turns exactly one dbt test red.
 
 **The lineage graph** is `docs/dbt-lineage.html`, one file from `dbt docs generate --static`, made on the fixture lake. The paths of
 my laptop are taken out. It opens in a browser without a server.
+
+### D6.3b Five fixes after the mentor's review (2026-12-23)
+The mentor (Claude, on a second machine) reviewed slices 6.0 to 6.3 and found five faults that all 62 tests had missed. Each fix has a
+test that was red before.
+- **F5, speed: the incremental build was far slower than a full one.** Nobody could see it with our 16,771 events. Three causes:
+  - *An OR of two lists.* "This match was touched, or its key is stale" were two lists with an OR. Postgres then cannot use a semi join
+    (one pass that asks "is it in the list?"). It hashes each list only while its estimate fits into `work_mem`; above that it
+    walks the whole list for every event. Now it is one list, a `union`.
+  - *All picks were sorted* to find out which player ids are unique, and only then the untouched matches were left out. Now the
+    facts apply the same rule (macro `picks_of`) to the events that they read anyway.
+  - *JIT.* Postgres compiled each query to machine code first, because its cost estimate was high: 2.2 of 2.3 seconds for 40
+    new matches. `jit=off` for this server: our queries are many and short.
+- **F1, correctness: one build reads one load.** If a load came between the two facts, the second fact saw events that the first one had
+  not read, lost them in the join, and noted that load as done: 18 picks were missing for good, and every later build was red. Now
+  the caller passes `load_id`, and every model and check reads up to that load.
+  - There is no default: a build that does not know its load fails.
+  - A build for an older load than the tables hold is refused (Airflow can run an old task again). So is an unknown load.
+  - One guard more than asked: the second fact takes the winner from `fct_match`. If that has not read a match's newest load yet,
+    a NOT NULL ends the build. A wrong order then costs a red build and not a row.
+- **F2: a rebuilt lake could look "up to date".** Version numbers start again in a new lake. The loader now compares the table ids first,
+  then "older", then "up to date".
+- **F3: silver accepts values that the warehouse cannot hold.** One check in the loader names the event, the column and the reason, and
+  ends with exit 2 and nothing loaded. It covers NUL (now in the flags too), times outside the years 1 to 9999, keys over 200
+  characters (an index entry holds at most 2,704 bytes), and gold over 10^12 (found while fixing: a match's sum would not
+  fit into its column).
+  - **Open point for Phase 5: the right place is the quality gate** (rules version 3). There such an event would become a dead letter,
+    and the rest would go on. Now one such event stops the warehouse until someone decides. Phase 6 does not change `streaming/`.
+- **F4: another password.** Postgres takes the password only when its volume is new. A second clone or a deleted `.env` makes a new
+  password, and every test then failed with "password authentication failed". `make warehouse-up` now tries one connection at its
+  end. A wrong password is exit 2 with the two ways out. The volume is never deleted for this.
+
+**Times for 1,000,000 generated events (20,000 matches), then a load of 100 new matches, on this laptop:**
+
+| Build (seconds) | `fct_match` | `fct_player_match` | the whole `dbt build`, without tests |
+|---|---|---|---|
+| Full, before | 20.7 | 16.2 | 49 |
+| Incremental, before | 467 | 449 | 927 |
+| Full, after | 22.5 | 18.9 | 55 |
+| **Incremental, after** | **0.8** | **1.5** | **15** (about 8 s of it is dbt's start) |
+
+One run each. The two "before" rows were measured while tests ran beside them, so they are a little too high.
+
+The mentor's machine: full 20 s, incremental before 422 s. A test keeps it so: 200,000 events with a small `work_mem`, where the old
+code needed 79 s for the two facts and a full build 7 s.
+

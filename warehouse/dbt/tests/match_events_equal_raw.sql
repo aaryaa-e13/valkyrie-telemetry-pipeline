@@ -7,7 +7,7 @@ select
 from (
     select match_id, count(*) as n_events
     from {{ source('raw', 'events') }}
-    where match_id is not null
+    where match_id is not null and load_id <= {{ load_id() }}
     group by match_id
 ) as r
 full outer join {{ ref('fct_match') }} as m on r.match_id = m.match_id

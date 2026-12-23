@@ -22,11 +22,14 @@ with events as (
     {{ only_touched_matches(stale) }}
 ),
 
+picks as (
+    {{ picks_of('events') }}
+),
+
 known_players as (
     select match_id, player_id
-    from {{ ref('stg_picks') }}
+    from picks
     where player_known
-    {{ only_touched_matches(stale) }}
 ),
 
 flags as (

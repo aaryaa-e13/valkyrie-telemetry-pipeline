@@ -30,10 +30,19 @@ def project_with(seeds: Path, folder: Path) -> Path:
     return folder
 
 
+def newest_load(db: dict[str, Any]) -> int:
+    with psycopg.connect(**db) as conn:
+        row = conn.execute("select max(load_id) from raw.loads").fetchone()
+    assert row and row[0]
+    return int(row[0])
+
+
 def build(db: dict[str, Any], output: Path, prefix: str = "",
-          args: Sequence[str] = ("build",), seeds: Path = SEEDS) -> dict[str, str]:
-    """Runs dbt; returns each step that is not fine, with its status. Raises if dbt itself broke."""
-    r = run_dbt(args, db, schema_prefix=prefix, output=output,
+          args: Sequence[str] = ("build",), seeds: Path = SEEDS, load: int | None = None
+          ) -> dict[str, str]:
+    """Runs dbt for one load (default: the newest); returns each step that is not fine, with its
+    status. Raises if dbt itself broke."""
+    r = run_dbt(args, db, load_id=load or newest_load(db), schema_prefix=prefix, output=output,
                 project=project_with(seeds, output / "project"))
     if r.returncode not in (0, 1):
         raise AssertionError(f"dbt exit {r.returncode}: {r.stdout[-3000:]}{r.stderr[-2000:]}")

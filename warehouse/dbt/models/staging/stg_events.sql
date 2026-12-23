@@ -21,3 +21,4 @@ select
     load_id
 from {{ source('raw', 'events') }}
 where match_id is not null
+    and load_id <= {{ load_id() }}      -- this build's load, and nothing that came later

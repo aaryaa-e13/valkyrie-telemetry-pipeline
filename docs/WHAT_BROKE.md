@@ -1093,3 +1093,15 @@ None of this touches the pipeline.
 - **Fix:** no path leaves the dbt project. A test that needs other seeds gets its own copy of the project.
 - **Test:** `test_no_path_of_the_project_leaves_its_folder`.
 - **Lesson:** a red test proves something only if it is red for the reason you expect.
+
+### Five faults that 62 green tests did not see (found by the mentor's review)
+The mentor (Claude, on a second machine) looked for what the tests of slices 6.0 to 6.3 do not ask. Details and fixes: D6.3b.
+- **100 new matches took 20 times as long as everything from nothing.** The incremental step was correct and useless. The tests had 23
+  matches. *Lesson:* "incremental" is a promise about time, so it needs a test with a clock and enough rows.
+- **A load in the middle of a build lost 18 picks for good.** Two tables each noted what they had read, but one of them joins the other.
+  *Lesson:* a build has to say which load it reads, and every step of it must read the same one.
+- **A rebuilt lake with the same version numbers was "up to date".** *Lesson:* compare who it is before you compare how new it is.
+- **An event from the year 12345 ended the loader with a Python error and without its LOAD line.** Spark accepts such a time. *Lesson:*
+  when two systems hold the same data, ask what the second one cannot store.
+- **A new clone could not log in,** because the volume keeps the first password. *Lesson:* test the second start, not only the first.
+

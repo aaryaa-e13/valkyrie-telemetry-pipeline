@@ -28,10 +28,7 @@ with events as (
 ),
 
 picks as (
-    select *
-    from {{ ref('stg_picks') }}
-    where true
-    {{ only_touched_matches(stale) }}
+    {{ picks_of('events') }}
 ),
 
 actions as (
@@ -75,10 +72,12 @@ select
     case when p.player_known then coalesce(a.gold_spent, 0) end::bigint as gold_spent,
     coalesce(c.champion_key, 'unknown') as champion_key,
     coalesce(dp.patch_version, 'unknown') as patch_key,
-    l.built_load_id
+    -- The winner comes from fct_match. If that has not read this match's newest load yet, this is
+    -- NULL, the column's NOT NULL ends the build, and nothing is lost (F1, D6.3b).
+    case when m.built_load_id = l.built_load_id then l.built_load_id end as built_load_id
 from picks as p
 inner join loads as l on p.match_id = l.match_id
-inner join {{ ref('fct_match') }} as m on p.match_id = m.match_id
+left join {{ ref('fct_match') }} as m on p.match_id = m.match_id
 left join {{ ref('dim_patch') }} as dp on p.patch_version = dp.patch_version
 left join {{ ref('champion_on_patch') }} as c
     on p.champion_id = c.champion_id and p.patch_version = c.patch_version

@@ -6,6 +6,8 @@ config-version: 2
 profile: valkyrie
 require-dbt-version: ">=1.12.0,<1.13.0"
 
+on-run-start: "{{ refuse_wrong_load() }}"
+
 flags:
   send_anonymous_usage_stats: false
 

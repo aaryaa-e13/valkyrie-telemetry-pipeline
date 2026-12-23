@@ -6,6 +6,7 @@ file. dbt's usage statistics and its version check are off: it contacts nothing 
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from collections.abc import Mapping, Sequence
@@ -17,13 +18,15 @@ PROJECT = ROOT / "warehouse" / "dbt"
 DBT = ROOT / ".venv-dbt" / "bin" / "dbt"
 
 
-def dbt_command(args: Sequence[str], output: Path | None = None, project: Path = PROJECT
-                ) -> list[str]:
-    """`output`: a folder for dbt's compiled files and logs (default: inside the project)."""
+def dbt_command(args: Sequence[str], load_id: int | None, output: Path | None = None,
+                project: Path = PROJECT) -> list[str]:
+    """`load_id`: the load that this build reads; dbt refuses to build without one (F1, D6.3b).
+    `output`: a folder for dbt's compiled files and logs (default: inside the project)."""
     folder = output or project
     return [os.environ.get("DBT_BIN") or str(DBT), "--no-version-check", "--no-use-colors", *args,
             "--project-dir", str(project), "--profiles-dir", str(project),
-            "--target-path", str(folder / "target"), "--log-path", str(folder / "logs")]
+            "--target-path", str(folder / "target"), "--log-path", str(folder / "logs"),
+            *(["--vars", json.dumps({"load_id": load_id})] if load_id is not None else [])]
 
 
 def dbt_env(connect_args: Mapping[str, Any], schema_prefix: str = "") -> dict[str, str]:
@@ -36,11 +39,11 @@ def dbt_env(connect_args: Mapping[str, Any], schema_prefix: str = "") -> dict[st
             "DBT_SEND_ANONYMOUS_USAGE_STATS": "false", "DO_NOT_TRACK": "1", "NO_COLOR": "1"}
 
 
-def run_dbt(args: Sequence[str], connect_args: Mapping[str, Any], *, schema_prefix: str = "",
-            project: Path = PROJECT, output: Path | None = None, timeout_s: float = 600
-            ) -> subprocess.CompletedProcess[str]:
+def run_dbt(args: Sequence[str], connect_args: Mapping[str, Any], *, load_id: int | None,
+            schema_prefix: str = "", project: Path = PROJECT, output: Path | None = None,
+            timeout_s: float = 600) -> subprocess.CompletedProcess[str]:
     """dbt's own exit codes: 0 fine, 1 a model or test failed, 2 an unhandled error."""
     env = dbt_env(connect_args, schema_prefix)
-    command = dbt_command(args, output, project)
+    command = dbt_command(args, load_id, output, project)
     return subprocess.run(command, env=env, cwd=ROOT, capture_output=True,
                           text=True, timeout=timeout_s, check=False)

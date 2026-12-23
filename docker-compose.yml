@@ -322,6 +322,8 @@ services:
       # No parallel workers: they need more shared memory than Docker gives (64 MB), and more RAM.
       - -c
       - max_parallel_workers_per_gather=0
+      - -c
+      - jit=off                    # compiling took longer than our queries (D6.3b)
       # After a killed client, end its session within a second. Otherwise a killed dbt keeps its
       # locks, and may even finish its statement (D6.0).
       - -c
