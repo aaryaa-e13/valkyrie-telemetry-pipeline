@@ -4048,8 +4048,8 @@ nothing, and no session, lock or temporary table is left.
 | K9 | wrapper | compared, not released | not released, and the next run releases |
 | K10 | wrapper | a rebuild: in the middle of its copy, and right after its commit | the whole old warehouse; or the new events and no marts, which the next run builds |
 
-- **All green on the fixture lake, and with the live lake's rows** (all but K5 and K8, which only ran on the fixture): 14,000 events first,
-  3,000 in the load that is killed. The lake was only read: the list of its 120,307 files, sizes and times was the same afterwards.
+- **All green on the fixture lake, and with the live lake's rows** (all but K5 and K8, which only ran on the fixture): 13,173 events first,
+  3,970 in the load that is killed. The lake was only read: the list of its 120,307 files, sizes and times was the same afterwards.
 - **What the live rows showed:** in the live lake no old match had ever changed between two gold runs, because gold always ran after whole matches had
   arrived. So `delete` had nothing to delete there, and K7 could not take place. The test now gives the older load a late table that is 30 versions
   behind. Then real late rows come to matches that are already in the marts. (The replay of 6.5 did not help: its match was new.)
