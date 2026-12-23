@@ -3767,3 +3767,45 @@ Both were on D4.10's list. The code is in `e2e/smoke_stop.py`; the job itself is
   - Before and after: 17,718 messages in Kafka, 17,718 rows in bronze, and the same version of all 10 tables. The
     job's container peaked at 1.372 GiB in the first start and at 1.027 GiB in the three stops (the kernel's
     counter, file cache included); no OOM kill.
+
+## Phase 6: the warehouse (PostgreSQL and dbt)
+
+### D6.0 Versions, the loader and the shape of the warehouse; what the probes found (2026-12-23)
+Plan `docs/plans/phase6-plan.md`, approved 2026-12-23. The warehouse is a copy of silver and late in Postgres, with
+tables built by dbt that must equal gold at the same cut. The streaming job, `common/` and the simulator do not change.
+- **dbt-core 1.12.8 with dbt-postgres 1.11.0, Postgres 18.7.** dbt 2.0 has no Postgres adapter yet. Postgres 19
+  offers nothing that we need, and its first bug-fix release comes in February 2027.
+- **A loader of our own in Python, not Spark over JDBC and not DuckDB.** All rows and the record of the load go into
+  one transaction. Spark commits each partition on its own, so it would need a staging table and a second step. DuckDB
+  would do it too, but with two extensions whose versions are not in our pinned lists. The price: the loader knows only our
+  kind of Delta table, and refuses everything else.
+- **It loads the cut of the newest completed gold run,** not the newest recorded cut. It is a little older, but every
+  load can be compared with gold.
+- **One row per accepted pick in the player table,** not per match and player id. Bad data can give two picks of one
+  match the player id "0"; one of the two games would be lost.
+- **SCD2 as a model from dates, not as a dbt snapshot.** A snapshot cannot be built again from nothing.
+- **After patch 14.4 the simulator keeps sending 14.3.** Its default is pinned by tests, and no join uses the time.
+- **Anti-cheat is a Phase 6b of its own.** It changes the simulator and the manifest; this phase changes neither.
+- **dbt has its own environment, `.venv-dbt`** (`make venv-dbt`): it brings 60 packages, some in other versions than the
+  tests use. Its usage statistics are off.
+
+**What the probes found (slice 6.0).** The live lake was only read. No answer changed a decision or a gate.
+
+| Question | Answer |
+|---|---|
+| Does dbt-postgres 1.11.0 work with Postgres 18.7? | Yes: a table and an incremental model, built twice |
+| Is dbt's `delete` and `insert` one transaction? | Yes, by Postgres' own statement log: one `BEGIN`, temporary table, `delete`, `insert`, `COMMIT` |
+| Does a killed dbt leave a session behind? | With `client_connection_check_interval` = 1 s it was gone after 0.8 s (waiting for a lock) and 0.9 s (in a long query). **Without it, it was still there after 12 s,** both times |
+| How do Spark's times arrive in pyarrow? | As INT96: nanoseconds without a zone. They are UTC, and the loader has to say so |
+| Does Postgres fit in 0.5 GiB? | Yes. Loading 1,006,260 rows and grouping them by match: at most 193 MiB of its own and shared memory, no OOM kill |
+| Memory on the laptop | Loader 135 MiB for 16,771 rows and 130 MiB for 1,006,260; dbt 153 MiB |
+| How fast is the loader? | About 41,000 rows per second, one process. So 50 million rows would take about 20 minutes (computed, not run) |
+| What do the live files hold? | 16,771 rows in 465 files. **One OPTIMIZE** (silver's version 269: 9 files added, 274 removed, no row changed). No deletion vector, no deleted row, one protocol version. **Files from before Phase 3 lack the columns `quality_flags`, `origin` and `replay_id`** |
+| "0" players and unknown champions? | 7 picks have the player id "0", never two in one match. No unknown champion. Every event is on patch 14.3 |
+
+- **Not measured:** DuckDB's memory and Spark's speed over JDBC. Neither was chosen, and DuckDB was not among the
+  approved downloads.
+- **A trap in the probe itself:** the first try "without the check" looked as good as the one with it. A setting on
+  Postgres' command line beats `ALTER SYSTEM`, so the check had never been off. A setting on the role wins over both.
+- **The image** `postgres:18.7` is pinned by its digest,
+  `sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579`.

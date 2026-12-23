@@ -32,7 +32,7 @@ endif
 dirs: ## Create bind-mount folders owned by you (Docker would create them as root)
 	mkdir -p data data/status data/lake/gold manifests
 
-.PHONY: help env up down ps logs topics describe-topic venv sim-dry sim-local sim-tiny sim \
+.PHONY: help env up down ps logs topics describe-topic venv venv-dbt sim-dry sim-local sim-tiny sim \
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
 	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes smoke-mixed smoke-validcopy e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop smoke-recreate chaos chaos-broker chaos-gate faults-config-check replay replay-unlock smoke-replay \
 	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
@@ -78,6 +78,14 @@ venv: ## Create .venv (Python 3.11 via uv) and install pinned dev dependencies
 	fi
 	$(UV) venv --python 3.11 $(VENV)
 	$(UV) pip install --python $(PY) -r requirements/dev.txt
+
+venv-dbt: ## Create .venv-dbt (Python 3.11 via uv): dbt and its 60 pinned packages, apart from .venv
+	@if [ -z "$(UV)" ]; then \
+		echo "uv not found on PATH. Install it (https://docs.astral.sh/uv/) or pass UV=/path/to/uv." >&2; \
+		exit 1; \
+	fi
+	$(UV) venv --python 3.11 .venv-dbt
+	$(UV) pip install --python .venv-dbt/bin/python -r requirements/dbt.txt
 
 sim-dry: ## Print tiny-run events without Kafka (SEED=42)
 	$(PY) -m simulator.main --config simulator/config.tiny.yaml --seed $(SEED) --dry-run

@@ -3,6 +3,7 @@ CLAUDE.local.md
 # Local environment
 .env
 .venv/
+.venv-dbt/
 __pycache__/
 *.pyc
 .pytest_cache/
