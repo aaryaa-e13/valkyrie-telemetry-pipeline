@@ -3992,3 +3992,39 @@ bad data, nothing is left over:
 **Tests:** four planted differences to gold, two empty sides, a gold file that is gone, old tasks run again, a second run, a killed
 run's dbt, a rebuild from a new lake with a kill in the middle, the reader's rights after the second build.
 
+### D6.5 Slice 6.5: three patches through the whole pipeline (2026-12-23)
+Until now every match in the lake was of patch 14.3. Four small runs went through Kafka, Spark, gold and the warehouse. 14.4 "came out" at a
+fixed time that day, T = 17:00:00 UTC (`warehouse/dbt/seeds/patches.csv`). **Every expected row was written down before anything was
+sent:** 8 matches, 80 picks with their champion version, and the late events.
+
+| Run | Patch | Played | Events | Late | Picks that a join by time would give another champion version |
+|---|---|---|---|---|---|
+| A | 14.2 | 20 October, sent two months later | 38 | 38 | 0 |
+| B | 14.3 | starts 11 s before T, ends 2 min after | 42 | 0 | 6 of 20 |
+| C | 14.4 | from T on | 35 | 28 | 0 |
+| D | 14.3 | starts 1 min after T: a server that is not updated yet | 39 | 3 | 8 of 20 |
+
+- **Result: 0 differences** in every column of both facts, after each run and again after all later runs. Gold and the marts were equal after
+  every load.
+- **Late is normal, and it does not matter for the marts.** Runs C and D play almost at the same time as B, but were sent after it.
+  The watermark had moved on (newest event so far minus 60 s), so parts of them went into the late table. The expected watermarks
+  were right to the millisecond. Silver and late together give the match.
+- **The join by patch is the point of this slice.** The match itself says which patch it was played on. A join by time would have shown 14 of
+  80 picks with a champion that did not exist on their server.
+- **"Matches outside their patch's dates" is reported, not refused.** It rose from 0 to 2 (run D). Since T, every run with the simulator's
+  default patch, 14.3, counts there too: 3 matches of the bad-data run below.
+- **R4 and R5 were not judged for these runs** ("not isolated": the lake holds newer events). That was expected for run A and is the
+  same rule as in Phase 4 (D4.2). Every id was found once, R6 passed.
+
+**An old match that changes.** A bad-data run (`make smoke-bad`) was loaded. Its SEA match was not in the marts: all its 37 events were dead
+letters, because the rules of version 1 do not know that region. Then the replay under rules version 2, gold, and a second load:
+
+| Table | Rows | Changed or new | Expected |
+|---|---|---|---|
+| `fct_match` | 748 → 749 | 1 | the SEA match |
+| `fct_player_match` | 3,351 → 3,357 | 6 | its 6 picks |
+| `champion_patch_stats` | 48 → 48 | 6 | the 6 champions on 14.3 |
+| `dim_player` | 2,419 → 2,420 | 6 | its 6 players, one of them new |
+| `dim_champion`, `dim_patch` | 33, 4 | 0 | 0 |
+
+No row of another match was even written again (Postgres' own row versions are the same).

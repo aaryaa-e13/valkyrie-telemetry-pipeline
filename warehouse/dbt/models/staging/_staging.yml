@@ -23,7 +23,7 @@ models:
 seeds:
   - name: patches
     description: >
-      Invented patches and their release times. 14.4's time is a placeholder until slice 6.5 sets it.
+      Invented patches and their release times. 14.4 came out on the day of slice 6.5's runs (D6.5).
   - name: champion_changes
     description: >
       Invented. One row for each patch that changed a champion, with all its values from then on.
