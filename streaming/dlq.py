@@ -8,8 +8,9 @@ Three append-only Delta tables (`delta.appendOnly=true`, like bronze, silver and
     - `off:<topic>/<partition>/<offset>`     keyless rows (no usable id or time)
   It is the MERGE key, so a NULL never reaches an ON clause (the D2.3 NULL hazard).
 * resolutions (`_control/dlq_resolutions`): one row per DLQ entry whose decision was
-  changed (replay, slice 3; a later valid copy, Phase 4 D3.1). Insert-if-absent on
-  `dlq_key`, so an entry resolves at most once.
+  changed (replay, slice 3; a later valid copy, Phase 4 slice 5b, D3.1 / D4.5: the stream
+  writes it in the batch that accepted the copy). Insert-if-absent on `dlq_key`, so an
+  entry resolves at most once.
 * replays (`_control/replays`): the replay audit trail (slice 3). Created now so the
   schema is fixed before any writer exists.
 
@@ -95,7 +96,11 @@ REPLAYS_SCHEMA = StructType([
     StructField("recorded_at", TimestampType(), True),
 ])
 
+RESOLUTIONS_COLUMNS: tuple[str, ...] = tuple(f.name for f in RESOLUTIONS_SCHEMA.fields)
+RESOLVED_BY_REPLAY, RESOLVED_BY_VALID_COPY = "replay", "valid_copy"
+
 DLQ_VIEW = "valkyrie_dlq_batch"
+RESOLUTIONS_VIEW = "valkyrie_resolutions_batch"
 
 
 class DlqWriteError(RuntimeError):

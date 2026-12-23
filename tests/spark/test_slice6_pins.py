@@ -14,7 +14,9 @@ turned off.
     V4  VACUUM on control, late, the DLQ and resolutions: its commits, then the job and
         verify as in V3; on a gold table, R13g FAILs (finding 1 of the plan).
     V5  Delta 4.4.1 log cleanup at its default retention (30 days): which commit files
-        go, and what our stdlib readers and time travel do then.
+        go, and what our stdlib readers and time travel do then. Nothing went: every aged
+        file had one mtime (cause VERIFIED in Phase 4, pin L1b). Its tables are created
+        with cleanup on (Phase 4 C2), since the session default turns it off.
     V6  (added after V5) Delta refuses time travel to a commit older than
         delta.deletedFileRetentionDuration (7 days) unless it is the newest version,
         with or without VACUUM.
@@ -51,6 +53,7 @@ from tests.spark.dlq_helpers import _cfg  # noqa: E402
 from tests.spark.test_dlq_oracle import FIXTURE, MESSAGES, _append, check, fixture_df  # noqa: E402
 
 LISTING_PARALLELISM = "spark.sql.sources.parallelPartitionDiscovery.parallelism"
+CLEANUP = "delta.enableExpiredLogCleanup"
 THIRD = len(MESSAGES) // 3
 PARTS = (MESSAGES[:THIRD], MESSAGES[THIRD:2 * THIRD], MESSAGES[2 * THIRD:])
 
@@ -302,11 +305,19 @@ def _readers(spark: SparkSession, t: str) -> dict[str, Any]:
 def _cleanup_case(spark: SparkSession, t: str, age_upto: int, age_days: float,
                   retention: str | None) -> dict[str, Any]:
     """Versions 0-24 (checkpoints at 10, 20), log files 0..age_upto aged, then versions
-    25-30: the checkpoint at 30 is when Delta may clean the log."""
+    25-30: the checkpoint at 30 is when Delta may clean the log. Version 0 creates the
+    table with cleanup on (Phase 4 C2: the session default now turns it off), read back
+    from its JSON log."""
     def put(i: int) -> None:
-        (spark.range(i, i + 1).coalesce(1).write.format("delta").mode("append")
-         .option("txnAppId", "q-1").option("txnVersion", i).save(t))
-    for i in range(25):
+        w = (spark.range(i, i + 1).coalesce(1).write.format("delta").mode("append")
+             .option("txnAppId", "q-1").option("txnVersion", i))
+        if i == 0:                       # a writer option sets a property at creation (P2)
+            w = w.option(CLEANUP, "true")
+        w.save(t)
+    put(0)
+    meta0 = next(a["metaData"] for a in dl.read_commit(t, 0) if "metaData" in a)
+    assert (meta0.get("configuration") or {}).get(CLEANUP) == "true", meta0
+    for i in range(1, 25):
         put(i)
     if retention:
         spark.sql(f"ALTER TABLE delta.`{t}` SET TBLPROPERTIES "
@@ -327,6 +338,13 @@ def _cleanup_case(spark: SparkSession, t: str, age_upto: int, age_days: float,
 
 
 def test_v5_log_cleanup_and_what_our_readers_do(spark: SparkSession, tmp_path: Path) -> None:
+    # V5 starts Delta itself, so it passes alone (-k v5) too. Run alone, nothing had used
+    # Delta in the JVM yet, and reading TT_KEY raised SQL_CONF_NOT_FOUND; after V1 it
+    # passed (Phase 4 slice 1 report 2, open item 1). The read before the write is
+    # printed, not asserted: it depends on the tests that ran before.
+    before_delta = _outcome(lambda: spark.conf.get(TT_KEY))
+    spark.range(1).write.format("delta").save(str(tmp_path / "start_delta"))
+    print("V5 TT_KEY read before V5's first Delta write", before_delta)
     # Delta's default for the 7-day check (V6): V2 runs verify in this same session, and
     # verify turns the check off (allow_recorded_cut_reads, D1 A).
     spark.conf.unset(TT_KEY)
@@ -363,8 +381,12 @@ def test_v5_log_cleanup_and_what_our_readers_do(spark: SparkSession, tmp_path: P
     assert a["aged_checkpoints"] and c["aged_checkpoints"]
     assert b["commits_left"] == [0, 30, 31]          # no cleanup: boundary not a checkpoint
     # No case deleted a commit file, not even (a) and (c), whose cleanup boundary is the
-    # aged checkpoint 20 (cause UNVERIFIED). Every stdlib reader works; time travel to
-    # version 5 is refused by the 7-day rule (V6), not by a missing log.
+    # aged checkpoint 20. Cause VERIFIED by pin L1b (Phase 4 slice 1,
+    # test_phase4_log_pins.py): _age_log gives every aged file ONE mtime; with equal mtimes
+    # Delta 4.4.1 deletes nothing, with increasing mtimes (L1) it deletes JSON 0-19. Delta
+    # treats a file whose time is not after the previous version's as 1 ms newer than it
+    # and keeps it with the group (Phase 4 plan 5.2, rule 5). Every stdlib reader works;
+    # time travel to version 5 is refused by the 7-day rule (V6), not by a missing log.
     for o in (a, b, c):
         assert o["commits_left"][0] == 0, o["commits_left"]
         assert {k: o[k][0] for k in ("read_commit_5", "appended_between_3_8",

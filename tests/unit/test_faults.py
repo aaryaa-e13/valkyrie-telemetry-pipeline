@@ -149,7 +149,8 @@ def test_after_dlq_needs_dlq_rows_and_records_them(monkeypatch: pytest.MonkeyPat
     faults.hit("after_dlq", 4, 0, 5, dlq_rows=3)      # no late rows
     assert calls == []
     faults.hit("after_dlq", 4, 5, 6, dlq_rows=3)
-    assert [(c[1], c[2], c[3], c[4]) for c in calls] == [(4, 5, 6, {"dlq_rows": 3})]
+    assert [(c[1], c[2], c[3], c[4]) for c in calls] == [
+        (4, 5, 6, {"dlq_rows": 3, "resolutions": None})]
 
 
 def test_the_other_silver_points_ignore_dlq_rows(monkeypatch: pytest.MonkeyPatch,
@@ -158,7 +159,7 @@ def test_the_other_silver_points_ignore_dlq_rows(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(faults, "fire", lambda *a, **k: calls.append(k))
     faults.configure({**ON, "VALKYRIE_FAULT_DIR": str(tmp_path)})     # after_late
     faults.hit("after_late", 3, 5, 7)                                  # 0 DLQ rows: fires
-    assert calls == [{"dlq_rows": None}]
+    assert calls == [{"dlq_rows": None, "resolutions": None}]
 
 
 def test_fire_records_dlq_rows_only_when_given(tmp_path: Path) -> None:

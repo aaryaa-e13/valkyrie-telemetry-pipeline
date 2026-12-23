@@ -1,6 +1,7 @@
 """smoke-faults: SIGKILL a job at a write boundary, restart or re-run, judge (D2.6, D3.10).
 
-Silver points (after_read, after_dlq, after_late, after_silver, after_control), each:
+Silver points (after_read, after_dlq, after_late, after_silver, after_resolutions,
+after_control), each:
     1. run A (tiny backfill, ends now) -> bronze + silver catch-up
     2. graceful stop (exit 0 asserted); send, while Spark is down:
          B  new seed, --start-time now - 30 min   -> all late   (by >= ~26 min)
@@ -21,6 +22,17 @@ Silver points (after_read, after_dlq, after_late, after_silver, after_control), 
        control row (which attempt wrote what, DLQ terms included); row deltas; orphans.
        after_dlq: the DLQ version is still the killed attempt's; G2 `make gold` holds
        B and C, not E; verify E with --gold
+    Bad-first pair P (Phase 4 slice 5b, D4.5; `--pair` with after_silver, always with
+    after_resolutions): before step 2, P (simulator/config.tiny.yaml, --start-time
+    30 min ago, every event with a bad_first copy) is sent with --two-phase
+    (e2e.gated_send): its bad copies with the job running, dead-lettered (checked); its
+    valid copies are released in step 2, right after the stop and before B, so that
+    nothing is written between its two phases (its offsets stay contiguous). Batch N then
+    holds them: late, like B. F4 adds: batch N's resolutions while down (none at
+    after_silver, one valid_copy per P id at after_resolutions). F3 adds: one valid_copy
+    resolution per P id from batch N, resolved_to late; the re-run wrote the resolutions
+    after after_silver and none after after_resolutions (the resolutions version); verify
+    P: all late, R14 and R15 PASS.
 Replay points (replay_after_start, replay_after_data, replay_after_resolutions), each:
     send R (simulator/config.tiny-sea.yaml: exactly one SEA match) with the job up; stop
     it; a CHILD process (`--child replay`) runs e2e.replay_run (it takes the writer
@@ -79,6 +91,7 @@ from e2e.docker_ops import (
     container_state,
     run_simulator,
 )
+from e2e.gated_send import GatedSend, GatedSendError
 from e2e.orchestrator import (
     EXIT_CONTIGUITY,
     EXIT_PASS,
@@ -97,6 +110,8 @@ from e2e.orchestrator import (
     wait_for_silver,
 )
 from e2e.smoke_late import MemorySampler, memory_stops
+from simulator.config import load_config
+from simulator.generator import max_timeline_span_ms
 from streaming import lease
 from streaming.start_guard import read_checkpoint_state
 
@@ -105,6 +120,8 @@ FAULTS_FILE = "docker-compose.faults.yml"
 TINY = "simulator/config.tiny.yaml"
 TINY_DLQ = "simulator/config.tiny-dlq.yaml"
 TINY_SEA = "simulator/config.tiny-sea.yaml"
+RES_COLUMNS = ("dlq_key", "event_id", "resolved_by", "resolved_to", "replay_id",
+               "resolved_query_id", "resolved_batch_id")
 POINTS = (*fc.SILVER_POINTS, *fc.REPLAY_POINTS, *fc.GOLD_POINTS, "inside_bronze")
 D26_POINTS = ("after_read", "after_late", "after_silver", "after_control", "inside_bronze")
 BATCH_ORDER = ("after_dlq", "replay_after_start", "gold_after_first_table",
@@ -130,7 +147,10 @@ CHILD_TIMEOUT_S = 900.0
 SILVER_CP, BRONZE_CP = Path("data/checkpoints/silver"), Path("data/checkpoints/bronze")
 FAULT_ROOT = Path("data/faults")
 W_S = 60
-MAX_TIMELINE_S = 125          # tiny config: 2 matches x <= 120 s + 5 s (dry runs: <= 123.8 s)
+# Run A's longest span on the tiny config: its computed bound, 138 s (Phase 4 slice 3). It was
+# 125 s, from dry runs; 23 of 300 seeds span more (up to 134.1 s), and a 138 s run A would have
+# left C only 2 s on time. C's wait below needs the bound, not a sample.
+MAX_TIMELINE_S = max_timeline_span_ms(load_config(TINY, env={})) / 1000
 C_MARGIN_S = 15
 B_AGO = timedelta(minutes=30)
 MARKER_TIMEOUT_S = 240.0
@@ -328,12 +348,88 @@ def expected_wm(ctl: list[dict[str, Any]], q: str, n: int) -> Any:
     return max(maxima) - timedelta(seconds=W_S) if maxima else None
 
 
+def send_pair_phase1(seed: int, args: argparse.Namespace, out: dict[str, Any]) -> GatedSend:
+    """Phase 4 slice 5b: P's bad copies with the job running, until each is in the DLQ."""
+    start_p = (datetime.now(UTC) - B_AGO).replace(microsecond=0)
+    v0 = current_version(PATHS["bronze"])
+    gs = GatedSend(TINY, seed, ["--bad-copy-fraction", "1", "--bad-copy-order", "bad_first",
+                                "--start-time", start_p.isoformat().replace("+00:00", "Z")],
+                   args.manifest_dir)
+    try:
+        info = gs.wait_phase1()
+        wait_for_bronze_rows(v0, int(info["messages"]))
+        wait_for_silver(args, False)
+        keys = {r["dlq_key"] for r in fc.live_rows(PATHS["dlq"], ["dlq_key"])}
+        missing = sorted(f"id:{e}" for e in info["event_ids"] if f"id:{e}" not in keys)
+    except GatedSendError as exc:
+        gs.kill()
+        raise Abort(EXIT_SETUP, f"P: {exc}") from exc
+    except BaseException:
+        gs.kill()
+        raise
+    out["pair_phase1"] = {"seed": seed, "messages": info["messages"],
+                          "ids": len(info["event_ids"]), "missing_in_dlq": missing}
+    say(f"      P: {info['messages']} bad copies sent, seed {seed}; "
+        f"{len(info['event_ids']) - len(missing)} of {len(info['event_ids'])} in the DLQ")
+    if missing:
+        gs.kill()
+        raise Abort(EXIT_SETUP, f"P: bad copies not dead-lettered before the stop: {missing[:5]}")
+    return gs
+
+
+def finish_pair(gs: GatedSend) -> Manifest:
+    """Release P's valid copies (the job is down) and load P's manifest."""
+    try:
+        gs.release()
+        m = gs.finish()
+    except GatedSendError as exc:
+        gs.kill()
+        raise Abort(EXIT_SETUP, f"P: {exc}") from exc
+    assert m.kafka_offsets is not None
+    problems = catchup.check_contiguity(m.kafka_offsets)
+    if problems:
+        raise Abort(EXIT_CONTIGUITY, f"P: offsets not contiguous: {problems}")
+    say(f"      P: {m.events_delivered} valid copies sent ({m.messages_delivered} messages "
+        f"in all), {m.path.name}")
+    return m
+
+
+def send_while_down(seeds: dict[str, int], gs: GatedSend | None, t_a_end: float,
+                    args: argparse.Namespace, a_config: str
+                    ) -> tuple[Manifest, Manifest, Manifest, Manifest | None]:
+    """Step 2: stop the job, then send P's valid copies (if any), B, C and A' while it is
+    down. Returns (B, C, A', P). Each send's offsets are checked for contiguity.
+
+    P's second phase goes right after the stop, before any other send: a run's offsets
+    are contiguous only when nothing else is written between its two phases (S5b.2,
+    docs/WHAT_BROKE.md). Batch N is the same either way: all of it is sent while down."""
+    try:
+        stop_gracefully()
+        snapshot(args.status_path)
+        p = finish_pair(gs) if gs is not None else None
+        start_b = (datetime.now(UTC) - B_AGO).replace(microsecond=0)
+        b = send(seeds["B"], ["--start-time", start_b.isoformat().replace("+00:00", "Z")],
+                 "B", args.manifest_dir)
+        wait_s = t_a_end + MAX_TIMELINE_S - W_S + C_MARGIN_S - time.time()
+        if wait_s > 0:
+            say(f"      waiting {wait_s:.0f} s so that C is on time by >= {C_MARGIN_S} s")
+            time.sleep(wait_s)
+        c = send(seeds["C"], [], "C", args.manifest_dir)
+        a2 = send(seeds["A"], [], "A'", args.manifest_dir, a_config)
+    except BaseException:
+        if gs is not None:                    # P may still wait at its gate: end it
+            gs.kill()
+        raise
+    return b, c, a2, p
+
+
 def run_silver_point(point: str, args: argparse.Namespace, out: dict[str, Any]) -> None:
     t0 = time.monotonic()
     base = int(time.time() * 1000)
-    seeds = {"A": base, "B": base + 1, "C": base + 2}
+    seeds = {"A": base, "B": base + 1, "C": base + 2, "P": base + 4}
+    pair = point == "after_resolutions" or (args.pair and point in fc.PAIR_POINTS)
     tag = f"{point}-{base}"
-    say(f"\n===== {point} (tag {tag}) =====")
+    say(f"\n===== {point} (tag {tag}){' with the bad-first pair P' if pair else ''} =====")
     ensure_services(start_spark=True)
     if fault_env_in_container():
         raise Abort(EXIT_SETUP, "the running Spark container has VALKYRIE_FAULT* set")
@@ -347,19 +443,18 @@ def run_silver_point(point: str, args: argparse.Namespace, out: dict[str, Any]) 
     a_args = argparse.Namespace(**{**vars(args), "config": args.config or TINY})
     a = send_and_wait(run_a, a_args, 90.0, False, key="A_")
     t_a_end = time.time()
-    say("[2] graceful stop; send B (30 min ago), C (on time), A' (A again) while down")
-    stop_gracefully()
-    baseline, _ = snapshot(args.status_path)
-    start_b = (datetime.now(UTC) - B_AGO).replace(microsecond=0)
-    b = send(seeds["B"], ["--start-time", start_b.isoformat().replace("+00:00", "Z")], "B",
-             args.manifest_dir)
-    wait_s = t_a_end + MAX_TIMELINE_S - W_S + C_MARGIN_S - time.time()
-    if wait_s > 0:
-        say(f"      waiting {wait_s:.0f} s so that C is on time by >= {C_MARGIN_S} s")
-        time.sleep(wait_s)
-    c = send(seeds["C"], [], "C", args.manifest_dir)
-    a2 = send(seeds["A"], [], "A'", args.manifest_dir, a_args.config)
+    gs: GatedSend | None = None
+    if pair:
+        say("[1b] P, first phase: its bad copies (30 min ago) with the job running")
+        gs = send_pair_phase1(seeds["P"], args, out)
+    say("[2] graceful stop; while down, send " + ("P's valid copies, then " if pair else "")
+        + "B (30 min ago), C (on time), A' (A again)")
+    b, c, a2, pm = send_while_down(seeds, gs, t_a_end, args, a_args.config)
     sends = [("A", a), ("B", b), ("C", c), ("A2", a2)]
+    if pm is not None:
+        sends.append(("P", pm))
+    p_ids = ids(pm) if pm is not None else set()
+    late_ids = ids(b) | p_ids
     e: Manifest | None = None
     want_dlq: dict[fc.DlqKey, str] = {}
     if point == "after_dlq":
@@ -416,10 +511,14 @@ def run_silver_point(point: str, args: argparse.Namespace, out: dict[str, Any]) 
         silver = fc.live_rows(PATHS["silver"], ["event_id", "silver_query_id",
                                                 "silver_batch_id"])
         not_fired = fc.fired_problems(point, marker, killed_logs, st.exit_code, st.oom_killed)
-        not_fired += fc.down_state_problems(point, n, q, ids(b), ids(c), late, silver,
+        not_fired += fc.down_state_problems(point, n, q, late_ids, ids(c), late, silver,
                                             control_rows(), files)
         dlq_down = fc.live_rows(PATHS["dlq"], DLQ_COLUMNS[:-2])
         not_fired += fc.dlq_batch_problems(n, q, dlq_down, want_dlq)
+        if pair:
+            res_down = fc.live_rows(PATHS["resolutions"], RES_COLUMNS)
+            not_fired += fc.resolution_problems(
+                n, q, res_down, p_ids if point == "after_resolutions" else set())
         versions_down = table_versions()
         out["versions_down"] = versions_down
         out.update(batch=n, query_id=q, marker=marker, kill_at=t_kill,
@@ -451,7 +550,7 @@ def run_silver_point(point: str, args: argparse.Namespace, out: dict[str, Any]) 
         # First bronze's Delta log must hold all of B, C, A'; only then is bronze's
         # current version the one silver must pass (wait_for_silver reads it once).
         wait_for_bronze_rows(v_bronze_before, len(ids(b)) + len(ids(c)) + len(ids(a2))
-                             + (len(ids(e)) if e else 0))
+                             + (len(ids(e)) if e else 0) + len(p_ids))
         wait_for_silver(args, False)
     finally:
         memory = sampler.stop()
@@ -479,10 +578,25 @@ def run_silver_point(point: str, args: argparse.Namespace, out: dict[str, Any]) 
     row_n = [r for r in ctl if r["silver_query_id"] == q and r["batch_id"] == n]
     if len(row_n) != 1:
         problems.append(f"{len(row_n)} control rows for batch {n} (want exactly 1)")
-    problems += fc.control_row_problems(point, row_n[0] if row_n else None, len(ids(b)),
+    problems += fc.control_row_problems(point, row_n[0] if row_n else None, len(late_ids),
                                         len(ids(c)), len(ids(a)), expected_wm(ctl, q, n),
                                         (k1, k2), reject_counts)
     out["control_row_n"] = jsonable(row_n[0] if row_n else None)
+    if pair:
+        problems += fc.resolution_problems(n, q, fc.live_rows(PATHS["resolutions"], RES_COLUMNS),
+                                           p_ids)
+        v_res = current_version(PATHS["resolutions"])
+        # after_silver: the re-run wrote them (one commit); after_resolutions: none.
+        want_res = versions_down["resolutions"] + (1 if point == "after_silver" else 0) \
+            if versions_down["resolutions"] is not None else None
+        out["resolutions_version"] = {"down": versions_down["resolutions"], "after": v_res,
+                                      "want": want_res}
+        if v_res != want_res:
+            problems.append(f"resolutions version {versions_down['resolutions']} -> {v_res} "
+                            f"on the re-run, want {want_res}")
+        if row_n and row_n[0].get("resolutions_version") != v_res:
+            problems.append(f"control row {n} resolutions_version "
+                            f"{row_n[0].get('resolutions_version')} != {v_res}")
     if point == "after_dlq":
         v_dlq = current_version(PATHS["dlq"])
         out["dlq_version_after"] = v_dlq
@@ -494,10 +608,23 @@ def run_silver_point(point: str, args: argparse.Namespace, out: dict[str, Any]) 
                             f"the killed attempt's DLQ version {versions_down['dlq']}")
     verdicts: dict[str, Any] = {}
     rules: dict[str, Any] = {}               # slice 6: every rule's verdict, per run
-    for name, m, expect, dup_ok in (("A", a, "silver", True), ("B", b, "late", False),
-                                    ("C", c, "silver", False)):
+    checks = [("A", a, "silver", True), ("B", b, "late", False), ("C", c, "silver", False)]
+    if pm is not None:
+        checks.append(("P", pm, "late", False))
+    for name, m, expect, dup_ok in checks:
         _, rep = verify_report(m, fail_on_duplicates=not dup_ok)
         problems += fc.run_problems(name, rep, expect, len(ids(m)))
+        if name == "P":
+            r = rule_verdicts(rep)
+            r15 = ((rep.get("silver") or {}).get("dlq") or {}).get("r15") or {}
+            out["verify_p"] = {"R14": r.get("R14"), "R15": r.get("R15"),
+                               "resolved": r15.get("resolved")}
+            for rule in ("R14", "R15", "R10c"):
+                if r.get(rule) != "PASS":
+                    problems.append(f"P: {rule} {r.get(rule)!r}, want PASS")
+            if r15.get("resolved") != {"silver": 0, "late": len(p_ids)}:
+                problems.append(f"P: R15 resolved {r15.get('resolved')}, want all "
+                                f"{len(p_ids)} to late")
         verdicts[name] = ((rep.get("silver") or {}).get("oracle") or {}).get("verdicts")
         rules[name] = rule_verdicts(rep)
         if name == "A" and (rep.get("max_copies_of_one_id"), rep.get("missing_ids")) != (2, 0):
@@ -527,9 +654,11 @@ def run_silver_point(point: str, args: argparse.Namespace, out: dict[str, Any]) 
     out["lake_after"] = after
     out["delta"] = fc.deltas(before, after)
     n_e = len(ids(e)) if e else 0
-    out["expected_rows_delta"] = {"bronze": 2 * len(ids(a)) + len(ids(b)) + len(ids(c)) + n_e,
-                                  "silver": len(ids(a)) + len(ids(c)), "late": len(ids(b)),
-                                  "dlq": k1 + k2, "resolutions": 0}
+    n_p = len(p_ids)
+    out["expected_rows_delta"] = {"bronze": 2 * len(ids(a)) + len(ids(b)) + len(ids(c)) + n_e
+                                  + 2 * n_p,
+                                  "silver": len(ids(a)) + len(ids(c)), "late": len(late_ids),
+                                  "dlq": k1 + k2 + n_p, "resolutions": n_p}
     for t, d in out["expected_rows_delta"].items():
         if out["delta"][t]["rows"] != d:
             problems.append(f"{t} rows grew {out['delta'][t]['rows']}, expected {d}")
@@ -544,13 +673,17 @@ def run_silver_point(point: str, args: argparse.Namespace, out: dict[str, Any]) 
                     short="; ".join(problems))
     say(f"PASS {point}: batch {n}; B {len(ids(b))} -> late, C {len(ids(c))} -> silver, A' +0"
         + (f", E {k1} keyless + {k2} keyed -> DLQ" if e else "")
+        + (f", P {n_p} valid copies -> late, {n_p} valid_copy resolutions" if pair else "")
         + f"; one control row per batch; {out['seconds']} s")
 
 
 def orphan_problems(delta: dict[str, dict[str, int]]) -> list[str]:
-    """K3: no kill may leave a data file with rows that no commit lists."""
-    return [f"{t}: {d['orphan_files_with_rows']} new orphan files with rows"
-            for t, d in delta.items() if d.get("orphan_files_with_rows")]
+    """K3: no kill may leave a data file with rows that no commit lists. An orphan whose
+    footer does not read may have held rows, so it counts as a problem too (D4.7)."""
+    return ([f"{t}: {d['orphan_files_with_rows']} new orphan files with rows"
+             for t, d in delta.items() if d.get("orphan_files_with_rows")]
+            + [f"{t}: {d['orphan_files_unreadable']} new unreadable orphan files (they may "
+               f"have held rows)" for t, d in delta.items() if d.get("orphan_files_unreadable")])
 
 
 def judge_e(report: dict[str, Any]) -> list[str]:
@@ -666,10 +799,10 @@ STARTED_MARGIN_S = 2.0
 def startup_state(logs: list[str]) -> dict[str, Any]:
     """Where a job start is, from its own log lines (pure; slice 5 run 1, WHAT_BROKE).
 
-    The job installs its SIGTERM handler only after both queries have started
-    (`streaming/pipeline.py`): a `docker stop` before that exits 143, not 0. So a start
-    counts as done only at `tables ready` plus a `query started` line for bronze and for
-    silver, not at the silver guard's `start-up state` line (logged earlier)."""
+    A start counts as done only at `tables ready` plus a `query started` line for bronze
+    and for silver, not at the silver guard's `start-up state` line (logged earlier): the
+    fault points need both queries running. (Until Phase 4 slice 4 a `docker stop` before
+    that also exited 143; since D4.3 the job stops during start-up with exit 0.)"""
     guard = [r for r in fc.log_records(logs, "start-up state")
              if r.get("logger") == "streaming.silver"]
     started = {r.get("name") for r in fc.log_records(logs, "query started")}
@@ -1082,6 +1215,9 @@ def main(argv: list[str] | None = None) -> int:
     add_common_args(p)
     p.add_argument("--point", default="all",
                    help="all (D2.6), phase3-batch (D3.10), or a comma list of points")
+    p.add_argument("--pair", action="store_true",
+                   help="add the bad-first pair P (after_silver; implied for "
+                        "after_resolutions). Phase 4 slice 5b, D4.5")
     p.add_argument("--child", choices=["replay", "gold"], help=argparse.SUPPRESS)
     p.add_argument("--child-point", help=argparse.SUPPRESS)
     p.add_argument("--child-tag", help=argparse.SUPPRESS)
@@ -1096,6 +1232,9 @@ def main(argv: list[str] | None = None) -> int:
         points = parse_points(args.point)
     except argparse.ArgumentTypeError as exc:
         p.error(str(exc))
+    if args.pair and [x for x in points if x not in fc.PAIR_POINTS]:
+        p.error(f"--pair works with {list(fc.PAIR_POINTS)} only, not "
+                f"{[x for x in points if x not in fc.PAIR_POINTS]}")
     code = EXIT_PASS
     summary: dict[str, Any] = {"mode": "smoke-faults", "points": {}, "order": points}
     ctx: dict[str, Any] = {}

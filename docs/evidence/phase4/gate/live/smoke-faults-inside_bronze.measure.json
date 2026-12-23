@@ -1,0 +1,271 @@
+{
+ "label": "p4-G4.08b-faults",
+ "target": "smoke-faults",
+ "exit_code": 0,
+ "seconds": 407.3,
+ "window": [
+  "2026-12-23T05:40:20.552096+00:00",
+  "2026-12-23T05:47:10.401644+00:00"
+ ],
+ "spark_started_by_this_run": true,
+ "silver_batches": 1,
+ "first_after_start_ms": 18344,
+ "silver_add_batch_ms": [],
+ "silver_median_ms": null,
+ "silver_max_ms": null,
+ "silver_over_10s": 0,
+ "bronze_add_batch_ms": [
+  3164
+ ],
+ "steps": {
+  "batches": 0,
+  "wm_read_ms": {
+   "ms": [],
+   "median": null
+  },
+  "d_open_read_ms": {
+   "ms": [],
+   "median": null
+  },
+  "merge_ms": {
+   "ms": [],
+   "median": null
+  },
+  "cut_ms": {
+   "ms": [],
+   "median": null
+  },
+  "dlq_ms": {
+   "ms": [],
+   "median": null
+  }
+ },
+ "files_read": null,
+ "memory": {
+  "label": "p4-G4.08b-faults",
+  "container_peak_limit_gib": 2.8,
+  "samples": 125,
+  "container_peak_gib": 1.326,
+  "container_end_gib": 1.259,
+  "jvm": {
+   "measured": true,
+   "heap_peak_bytes": 459538448,
+   "offheap_peak_bytes": 338296472,
+   "max_storage_memory_bytes": 777623961,
+   "gc_ms": 1164,
+   "uptime_ms": 327903
+  },
+  "container_state": {
+   "status": "running",
+   "oom_killed": false,
+   "exit_code": 0
+  },
+  "heap_peak_gib": 0.428,
+  "gc_share": 0.0035,
+  "over_thresholds": []
+ },
+ "containers": {
+  "containers": {
+   "valkyrie-kafka": {
+    "anon_gib": 0.568,
+    "anon_max": 610312192,
+    "at_current_max": {
+     "anon": 610312192,
+     "current": 647864320,
+     "file": 27701248
+    },
+    "at_current_max_gib": {
+     "anon": 0.568,
+     "current": 0.603,
+     "file": 0.026
+    },
+    "current_max": 647864320,
+    "file_gib": 0.026,
+    "file_max": 27738112,
+    "limit_bytes": 1073741824,
+    "name": "valkyrie-kafka",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.671,
+    "peak_max": 720605184,
+    "samples": 238,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-kafka-init-run-bb097e3b69f0": {
+    "anon_gib": 0.091,
+    "anon_max": 97357824,
+    "at_current_max": {
+     "anon": 97357824,
+     "current": 101326848,
+     "file": 45056
+    },
+    "at_current_max_gib": {
+     "anon": 0.091,
+     "current": 0.094,
+     "file": 0.0
+    },
+    "current_max": 101326848,
+    "file_gib": 0.0,
+    "file_max": 45056,
+    "limit_bytes": 536870912,
+    "name": "valkyrie-kafka-init-run-bb097e3b69f0",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.099,
+    "peak_max": 106078208,
+    "samples": 3,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-simulator-run-ec50ba75c47d": {
+    "anon_gib": 0.017,
+    "anon_max": 18182144,
+    "at_current_max": {
+     "anon": 18182144,
+     "current": 20189184,
+     "file": 0
+    },
+    "at_current_max_gib": {
+     "anon": 0.017,
+     "current": 0.019,
+     "file": 0.0
+    },
+    "current_max": 20189184,
+    "file_gib": 0.0,
+    "file_max": 0,
+    "limit_bytes": 268435456,
+    "name": "valkyrie-simulator-run-ec50ba75c47d",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.023,
+    "peak_max": 24449024,
+    "samples": 1,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-spark": {
+    "anon_gib": 1.316,
+    "anon_max": 1412550656,
+    "at_current_max": {
+     "anon": 1412550656,
+     "current": 1432907776,
+     "file": 2592768
+    },
+    "at_current_max_gib": {
+     "anon": 1.316,
+     "current": 1.334,
+     "file": 0.002
+    },
+    "current_max": 1432907776,
+    "file_gib": 0.003,
+    "file_max": 2756608,
+    "limit_bytes": 3221225472,
+    "name": "valkyrie-spark",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 1.522,
+    "peak_max": 1634185216,
+    "samples": 233,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-spark-tools-run-0fde167ed4c0": {
+    "anon_gib": 1.862,
+    "anon_max": 1999466496,
+    "at_current_max": {
+     "anon": 1999466496,
+     "current": 2043199488,
+     "file": 18030592
+    },
+    "at_current_max_gib": {
+     "anon": 1.862,
+     "current": 1.903,
+     "file": 0.017
+    },
+    "current_max": 2043199488,
+    "file_gib": 0.017,
+    "file_max": 18030592,
+    "limit_bytes": 2684354560,
+    "name": "valkyrie-spark-tools-run-0fde167ed4c0",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 1.906,
+    "peak_max": 2046869504,
+    "samples": 139,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   }
+  },
+  "errors": 2,
+  "laptop_sum_at": "05:46:45",
+  "laptop_sum_max_gib": 3.696,
+  "sum_of_peaks_gib": 4.221,
+  "ticks": 238
+ },
+ "nmt": {
+  "measured": true,
+  "containers": {
+   "valkyrie-spark": {
+    "at_max_anon": null,
+    "errors": [],
+    "failed": 0,
+    "last": null,
+    "max_committed_kb": {},
+    "own_kb_max": null,
+    "own_within_limit": null,
+    "rest_kb_max": null,
+    "samples": 15,
+    "samples_with_nmt": 0,
+    "series": "<left out: 15 entries>",
+    "thread_groups_at_max": {
+     "QueryStageCreat": 16,
+     "ResultQueryStag": 26,
+     "Thread": 11,
+     "block-manager-a": 100,
+     "block-manager-s": 100,
+     "broadcast-excha": 12,
+     "map-output-disp": 8,
+     "shuffle-exchang": 26
+    },
+    "threads_max": {
+     "java": 390,
+     "python": 7
+    }
+   },
+   "valkyrie-spark-tools-run-0fde167ed4c0": {
+    "at_max_anon": null,
+    "errors": [],
+    "failed": 0,
+    "last": null,
+    "max_committed_kb": {},
+    "own_kb_max": null,
+    "own_within_limit": null,
+    "rest_kb_max": null,
+    "samples": 8,
+    "samples_with_nmt": 0,
+    "series": "<left out: 8 entries>",
+    "thread_groups_at_max": {
+     "QueryStageCreat": 16,
+     "ResultQueryStag": 19,
+     "Thread": 20,
+     "block-manager-a": 100,
+     "block-manager-s": 100,
+     "broadcast-excha": 49,
+     "map-output-disp": 8,
+     "shuffle-exchang": 42
+    },
+    "threads_max": {
+     "java": 423,
+     "python": 3
+    }
+   }
+  },
+  "interval_s": 30.0
+ }
+}

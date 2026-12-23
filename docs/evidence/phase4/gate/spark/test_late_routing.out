@@ -1,0 +1,132 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-526cd87fca37 Creating 
+ Container valkyrie-spark-run-526cd87fca37 Created 
+...........................                                              [100%]
+==================================== PASSES ====================================
+________ test_least_skips_null_which_is_why_the_clamp_checks_kafka_time ________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/22 16:06:49 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+_____________ test_snapshot_status_error_makes_the_pipeline_exit_2 _____________
+----------------------------- Captured stderr call -----------------------------
+26/12/22 16:13:37 ERROR MicroBatchExecution: Query bad2 [id = fda8104d-b70f-4034-949f-1179b4fe67ce, runId = cd911c50-c016-4bb6-9b1c-81850e2ac6a8] terminated with error
+org.apache.spark.sql.execution.streaming.sources.ForeachBatchUserFuncException: [FOREACH_BATCH_USER_FUNCTION_ERROR] An error occurred in the user provided function in foreach batch sink. Reason: An exception was raised by the Python Proxy. Return Message: Traceback (most recent call last):
+  File "/usr/local/lib/python3.11/site-packages/py4j/clientserver.py", line 644, in _call_proxy
+    return_value = getattr(self.pool[obj_id], method)(*params)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/site-packages/pyspark/sql/utils.py", line 165, in call
+    raise e
+  File "/usr/local/lib/python3.11/site-packages/pyspark/sql/utils.py", line 162, in call
+    self.func(DataFrame(jdf, wrapped_session_jdf), batch_id)
+  File "/app/tests/spark/test_late_routing.py", line 307, in boom
+    raise SnapshotStatusError("offsets/4 is gone")
+streaming.watermark.SnapshotStatusError: SnapshotStatusError: offsets/4 is gone
+ SQLSTATE: 39000
+	at org.apache.spark.sql.execution.streaming.sources.ForeachBatchSink.callBatchWriter(ForeachBatchSink.scala:60)
+	at org.apache.spark.sql.execution.streaming.sources.ForeachBatchSink.addBatch(ForeachBatchSink.scala:49)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.$anonfun$runBatch$19(MicroBatchExecution.scala:1079)
+	at org.apache.spark.sql.execution.SQLExecution$.$anonfun$withNewExecutionId0$8(SQLExecution.scala:177)
+	at org.apache.spark.sql.execution.SQLExecution$.withSessionTagsApplied(SQLExecution.scala:285)
+	at org.apache.spark.sql.execution.SQLExecution$.$anonfun$withNewExecutionId0$7(SQLExecution.scala:139)
+	at org.apache.spark.JobArtifactSet$.withActiveJobArtifactState(JobArtifactSet.scala:94)
+	at org.apache.spark.sql.artifact.ArtifactManager.$anonfun$withResources$1(ArtifactManager.scala:112)
+	at org.apache.spark.sql.artifact.ArtifactManager.withClassLoaderIfNeeded(ArtifactManager.scala:106)
+	at org.apache.spark.sql.artifact.ArtifactManager.withResources(ArtifactManager.scala:111)
+	at org.apache.spark.sql.execution.SQLExecution$.$anonfun$withNewExecutionId0$6(SQLExecution.scala:139)
+	at org.apache.spark.sql.execution.SQLExecution$.withSQLConfPropagated(SQLExecution.scala:308)
+	at org.apache.spark.sql.execution.SQLExecution$.$anonfun$withNewExecutionId0$1(SQLExecution.scala:138)
+	at org.apache.spark.sql.SparkSession.withActive(SparkSession.scala:804)
+	at org.apache.spark.sql.execution.SQLExecution$.withNewExecutionId0(SQLExecution.scala:92)
+	at org.apache.spark.sql.execution.SQLExecution$.withNewExecutionId(SQLExecution.scala:250)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.$anonfun$runBatch$18(MicroBatchExecution.scala:1070)
+	at org.apache.spark.sql.execution.streaming.runtime.ProgressContext.reportTimeTaken(ProgressReporter.scala:200)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.runBatch(MicroBatchExecution.scala:1070)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.$anonfun$executeOneBatch$2(MicroBatchExecution.scala:516)
+	at scala.runtime.java8.JFunction0$mcV$sp.apply(JFunction0$mcV$sp.scala:18)
+	at org.apache.spark.sql.execution.streaming.runtime.ProgressContext.reportTimeTaken(ProgressReporter.scala:200)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.executeOneBatch(MicroBatchExecution.scala:481)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.$anonfun$runActivatedStream$1(MicroBatchExecution.scala:461)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.$anonfun$runActivatedStream$1$adapted(MicroBatchExecution.scala:461)
+	at org.apache.spark.sql.execution.streaming.runtime.TriggerExecutor.runOneBatch(TriggerExecutor.scala:40)
+	at org.apache.spark.sql.execution.streaming.runtime.TriggerExecutor.runOneBatch$(TriggerExecutor.scala:38)
+	at org.apache.spark.sql.execution.streaming.runtime.ProcessingTimeExecutor.runOneBatch(TriggerExecutor.scala:71)
+	at org.apache.spark.sql.execution.streaming.runtime.ProcessingTimeExecutor.execute(TriggerExecutor.scala:83)
+	at org.apache.spark.sql.execution.streaming.runtime.MicroBatchExecution.runActivatedStream(MicroBatchExecution.scala:461)
+	at org.apache.spark.sql.execution.streaming.runtime.StreamExecution.$anonfun$runStream$1(StreamExecution.scala:347)
+	at scala.runtime.java8.JFunction0$mcV$sp.apply(JFunction0$mcV$sp.scala:18)
+	at org.apache.spark.sql.SparkSession.withActive(SparkSession.scala:804)
+	at org.apache.spark.sql.execution.streaming.runtime.StreamExecution.org$apache$spark$sql$execution$streaming$runtime$StreamExecution$$runStream(StreamExecution.scala:307)
+	at org.apache.spark.sql.execution.streaming.runtime.StreamExecution$$anon$1.run(StreamExecution.scala:230)
+Caused by: py4j.Py4JException: An exception was raised by the Python Proxy. Return Message: Traceback (most recent call last):
+  File "/usr/local/lib/python3.11/site-packages/py4j/clientserver.py", line 644, in _call_proxy
+    return_value = getattr(self.pool[obj_id], method)(*params)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/site-packages/pyspark/sql/utils.py", line 165, in call
+    raise e
+  File "/usr/local/lib/python3.11/site-packages/pyspark/sql/utils.py", line 162, in call
+    self.func(DataFrame(jdf, wrapped_session_jdf), batch_id)
+  File "/app/tests/spark/test_late_routing.py", line 307, in boom
+    raise SnapshotStatusError("offsets/4 is gone")
+streaming.watermark.SnapshotStatusError: SnapshotStatusError: offsets/4 is gone
+
+	at py4j.Protocol.getReturnValue(Protocol.java:476)
+	at py4j.reflection.PythonProxyHandler.invoke(PythonProxyHandler.java:108)
+	at jdk.proxy3/jdk.proxy3.$Proxy48.call(Unknown Source)
+	at org.apache.spark.sql.execution.streaming.sources.PythonForeachBatchHelper$.$anonfun$callForeachBatch$1(ForeachBatchSink.scala:87)
+	at org.apache.spark.sql.execution.streaming.sources.PythonForeachBatchHelper$.$anonfun$callForeachBatch$1$adapted(ForeachBatchSink.scala:87)
+	at org.apache.spark.sql.execution.streaming.sources.ForeachBatchSink.callBatchWriter(ForeachBatchSink.scala:56)
+	... 34 more
+------------------------------ Captured log call -------------------------------
+ERROR    py4j.clientserver:clientserver.py:648 There was an exception while executing the Python Proxy on the Python Side.
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.11/site-packages/py4j/clientserver.py", line 644, in _call_proxy
+    return_value = getattr(self.pool[obj_id], method)(*params)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.11/site-packages/pyspark/sql/utils.py", line 165, in call
+    raise e
+  File "/usr/local/lib/python3.11/site-packages/pyspark/sql/utils.py", line 162, in call
+    self.func(DataFrame(jdf, wrapped_session_jdf), batch_id)
+  File "/app/tests/spark/test_late_routing.py", line 307, in boom
+    raise SnapshotStatusError("offsets/4 is gone")
+streaming.watermark.SnapshotStatusError: SnapshotStatusError: offsets/4 is gone
+ERROR    streaming.pipeline:pipeline.py:379 query terminated with error; stopping the pipeline (D2.3)
+_________ test_late_rows_replay_restart_recompute_and_checkpoint_reset _________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.silver:silver.py:624 silver rebuild from bronze (idempotent): the checkpoint has no batches but silver has rows; every write is insert-if-absent and nothing is late while the snapshot is re-read
+WARNING  streaming.silver:silver.py:624 silver rebuild from bronze (idempotent): the checkpoint has no batches but silver has rows; every write is insert-if-absent and nothing is late while the snapshot is re-read
+_______ test_upgrade_from_slice3_then_each_new_guard_refuses_with_exit_2 _______
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.silver:silver.py:438 upgrade: control columns added (slice 4 D2.4 / Phase 3)
+WARNING  streaming.silver:silver.py:468 upgrade: late table created for an existing silver (slice 4, D2.4); earlier batches had no watermark
+=========================== short test summary info ============================
+PASSED tests/spark/test_late_routing.py::test_least_skips_null_which_is_why_the_clamp_checks_kafka_time
+PASSED tests/spark/test_late_routing.py::test_first_batch_routes_nothing_and_records_why
+PASSED tests/spark/test_late_routing.py::test_boundary_wm_minus_1ms_and_wm_are_late_wm_plus_1ms_is_on_time
+PASSED tests/spark/test_late_routing.py::test_future_dated_row_moves_the_wm_only_to_its_kafka_time
+PASSED tests/spark/test_late_routing.py::test_rows_without_kafka_time_or_key_do_not_move_the_wm
+PASSED tests/spark/test_late_routing.py::test_late_and_silver_merge_bounds_are_separate
+PASSED tests/spark/test_late_routing.py::test_silver_and_late_stay_disjoint[late first, on-time copy later]
+PASSED tests/spark/test_late_routing.py::test_silver_and_late_stay_disjoint[on-time first, late copy later]
+PASSED tests/spark/test_late_routing.py::test_silver_and_late_stay_disjoint[one batch, late copy has the lower offset]
+PASSED tests/spark/test_late_routing.py::test_silver_and_late_stay_disjoint[one batch, on-time copy has the lower offset]
+PASSED tests/spark/test_late_routing.py::test_silver_and_late_stay_disjoint[late copy in two batches]
+PASSED tests/spark/test_late_routing.py::test_silver_and_late_stay_disjoint[on-time copy in two batches]
+PASSED tests/spark/test_late_routing.py::test_split_check_fails_the_batch_before_any_write
+PASSED tests/spark/test_late_routing.py::test_unreadable_snapshot_status_fails_the_batch_before_any_write
+PASSED tests/spark/test_late_routing.py::test_snapshot_status_error_makes_the_pipeline_exit_2
+PASSED tests/spark/test_late_routing.py::test_any_crash_point_then_replay_equals_a_crash_free_run[plan]
+PASSED tests/spark/test_late_routing.py::test_any_crash_point_then_replay_equals_a_crash_free_run[late write]
+PASSED tests/spark/test_late_routing.py::test_any_crash_point_then_replay_equals_a_crash_free_run[silver write]
+PASSED tests/spark/test_late_routing.py::test_any_crash_point_then_replay_equals_a_crash_free_run[control row]
+PASSED tests/spark/test_late_routing.py::test_snapshot_batches_route_nothing_and_a_replayed_one_is_identical
+PASSED tests/spark/test_late_routing.py::test_snapshot_ending_mid_batch_with_a_tail_file
+PASSED tests/spark/test_late_routing.py::test_snapshot_ending_exactly_at_a_batch_boundary
+PASSED tests/spark/test_late_routing.py::test_late_rows_replay_restart_recompute_and_checkpoint_reset
+PASSED tests/spark/test_late_routing.py::test_upgrade_from_slice3_then_each_new_guard_refuses_with_exit_2
+PASSED tests/spark/test_late_routing.py::test_write_control_row_is_skipped_for_a_batch_already_recorded
+PASSED tests/spark/test_late_routing.py::test_verify_counts_late_rows_and_catches_an_id_in_both_tables
+PASSED tests/spark/test_late_routing.py::test_verify_reports_a_missing_late_table
+27 passed in 1452.80s (0:24:12)

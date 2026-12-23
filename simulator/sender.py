@@ -9,6 +9,9 @@ at the moment of sending. `future_events` must stay 0: an event sent before its
 own event_time is "from the future" (the bug recorded in DECISIONS D1.7c).
 
 All clocks are parameters, so unit tests use a fake clock and never sleep.
+
+`send` gets the whole PlannedSend (slice 5a): its `copy` field says whether the message is
+the original or an extra copy (simulator.main picks the bytes).
 """
 
 from __future__ import annotations
@@ -18,7 +21,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from simulator.events import GameEvent
 from simulator.schedule import PlannedSend
 
 _ONE_MS = timedelta(milliseconds=1)
@@ -33,7 +35,7 @@ class SendStats:
     """What the send loop measured. Updated in place, so it survives Ctrl+C.
 
     Attributes:
-        sent: Events handed to the producer.
+        sent: Messages handed to the producer (copies included, slice 5a).
         future_events: Events sent before their own event_time (should be 0).
         max_ahead_ms: Largest `event_time - wall clock at send`. Zero or negative
             means every event_time was already in the past when it was sent.
@@ -62,7 +64,7 @@ class SendStats:
 
 def send_backfill(
     plan: Sequence[PlannedSend],
-    send: Callable[[GameEvent], None],
+    send: Callable[[PlannedSend], None],
     *,
     rate_per_s: float = 0.0,
     stats: SendStats | None = None,
@@ -74,7 +76,7 @@ def send_backfill(
 
     Args:
         plan: Output of `build_schedule`.
-        send: Called once per event (normally `EventProducer.send`).
+        send: Called once per planned message (simulator.main's send).
         rate_per_s: Optional throttle in events/second; 0 = unlimited.
         stats: Object to update; a new one is created if omitted.
         wall_now, monotonic, sleep: Clock functions (replaced in tests).
@@ -87,13 +89,13 @@ def send_backfill(
             if delay > 0:
                 sleep(delay)
         stats.record(planned, wall_now(), track_behind=False)
-        send(planned.event)
+        send(planned)
     return stats
 
 
 def send_realtime(
     plan: Sequence[PlannedSend],
-    send: Callable[[GameEvent], None],
+    send: Callable[[PlannedSend], None],
     *,
     wait: Callable[[float], None],
     stats: SendStats | None = None,
@@ -118,7 +120,7 @@ def send_realtime(
 
     Args:
         plan: Output of `build_schedule` (sorted by `send_at`).
-        send: Called once per event (normally `EventProducer.send`).
+        send: Called once per planned message (simulator.main's send).
         wait: Waits up to the given seconds (normally `EventProducer.poll`).
         stats: Object to update; a new one is created if omitted.
         wall_now, monotonic: Clock functions (replaced in tests).
@@ -134,5 +136,5 @@ def send_realtime(
         while (early := (planned.event.event_time - (wall := wall_now())).total_seconds()) > 0:
             wait(min(early, max_wait_s))
         stats.record(planned, wall, track_behind=True)
-        send(planned.event)
+        send(planned)
     return stats

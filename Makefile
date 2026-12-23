@@ -16,6 +16,16 @@ SEED ?= 42
 # generated in Python like `make smoke` does).
 FRESH_SEED = $(if $(filter file,$(origin SEED)),$(shell $(PY) -c "import time; print(time.time_ns() // 1_000_000)"),$(SEED))
 
+# NMT=1: Spark's JVM counts its own native memory (Native Memory Tracking, D4.6), for the job,
+# verify and the Spark tests: make smoke NMT=1. e2e/nmt.py reads it. Off by default. Pass it to
+# EVERY command of a sequence: without it `up -d` sees another setting and recreates the job.
+ifneq ($(filter-out 0 1,$(NMT)),)
+$(error NMT must be 1 (on) or 0 (off), got '$(NMT)')
+endif
+ifeq ($(NMT),1)
+export SPARK_NMT := summary
+endif
+
 .DEFAULT_GOAL := help
 
 .PHONY: dirs
@@ -24,8 +34,8 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 
 .PHONY: help env up down ps logs topics describe-topic venv sim-dry sim-local sim-tiny sim \
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
-	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes e2e-images smoke-restart smoke-late smoke-bad smoke-faults faults-config-check replay replay-unlock smoke-replay \
-	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup \
+	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes smoke-mixed smoke-validcopy e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop smoke-recreate chaos chaos-broker chaos-gate faults-config-check replay replay-unlock smoke-replay \
+	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
 	delta-compat jars-lock
 
 help: ## List available targets
@@ -93,8 +103,8 @@ timing-check: ## Read a run back from Kafka: was any event sent before its event
 	@test -n "$(MANIFEST)" || (echo "usage: make timing-check MANIFEST=manifests/run_X.json" && exit 2)
 	@$(PY) -m e2e.timing_check --manifest $(MANIFEST) $(TIMING_ARGS)
 
-test-unit: ## Run unit tests (no Docker needed)
-	$(PY) -m pytest tests/unit -q
+test-unit: ## Run unit tests and the chaos harness's own tests (no Docker needed)
+	$(PY) -m pytest tests/unit tests/chaos -q
 
 lint: ## Run ruff
 	$(VENV)/bin/ruff check .
@@ -104,7 +114,9 @@ lint: ## Run ruff
 spark-build: dirs ## Build the Spark image (pyspark 4.1.4 + Kafka connector + Delta)
 	$(COMPOSE) --profile spark build spark
 
-spark-up: dirs ## Start the streaming job Kafka -> bronze -> silver + late Delta (background)
+# spark-up builds the image first (cached: a few seconds), as gold, verify and the smokes do:
+# without it, a code change would start the job on the old image (Phase 4 slice 1, S1.2).
+spark-up: dirs spark-image ## Build the image if code changed, then start the streaming job (background)
 	$(COMPOSE) --profile spark up -d spark
 
 spark-stop: ## Stop the streaming job gracefully (checkpoint keeps its position)
@@ -168,6 +180,19 @@ vacuum: dirs spark-image ## VACUUM RETAIN 168 HOURS (CONFIRM=1 APPROVED=data/sta
 	@test -n "$(CONFIRM)" -a -n "$(APPROVED)" -a -n "$(TABLES)" || \
 		(echo "usage: make vacuum CONFIRM=1 APPROVED=data/status/vacuum-dry-X.json TABLES=a,b" && exit 2)
 	$(MAINT) --op vacuum --confirm --approved $(APPROVED)
+
+# Log protection (Phase 4 slice 1, D4.0 D1): delta.enableExpiredLogCleanup=false on every table,
+# one ALTER per table that lacks it, in spark-batch, with the maintenance wrapper's rules (job
+# stopped, both leases, preconditions, BACKUP=label first, checks after). A failed or killed run
+# is finished by the same command: it takes over its own stale leases. LAKE=data/.../lake runs
+# on a copy, with the copy's checkpoints/ beside its lake. log-check reads the JSON logs only.
+log-protect: dirs spark-image ## Turn Delta's log cleanup off on every table (job stopped; CONFIRM=1 [BACKUP=label] [LAKE=copy])
+	@test -n "$(CONFIRM)" || \
+		(echo "usage: make log-protect CONFIRM=1 [BACKUP=pre-log-protect] [LAKE=data/scratch/X/lake]" && exit 2)
+	$(MAINT) --op log-protect --confirm
+
+log-check: ## Read-only: every table's JSON commits 0..N and its cleanup property ([LAKE=copy])
+	$(PY) -m e2e.maintenance_run --op log-check $(if $(LAKE),--lake $(LAKE),) $(if $(TABLES),--tables $(TABLES),)
 
 # One pytest process (one JVM) per Spark test file: a single JVM keeps every Delta table
 # path it opened (DeltaLog + plans, ~5 MB each) and ran out of its 2 GB heap after ~120
@@ -246,6 +271,12 @@ smoke: dirs up e2e-images ## Quick end-to-end check (tiny run), one JSON SUMMARY
 smoke-dupes: dirs up e2e-images ## Same seed sent twice: bronze 2 rows/id, silver 1 (first send)
 	$(PY) -m e2e.smoke_dupes $(E2E_ARGS)
 
+smoke-mixed: dirs up e2e-images ## Smoke with 30 % duplicates and a 5 s shuffle: bronze rows == messages, unique in == rows out (D4.4)
+	$(PY) -m e2e.orchestrator --mode mixed $(E2E_ARGS)
+
+smoke-validcopy: dirs up e2e-images ## Bad copies sent in two phases, bad_first and valid_first: the valid copy is accepted, its DLQ entry resolved (D4.5)
+	$(PY) -m e2e.smoke_validcopy $(E2E_ARGS)
+
 smoke-restart: dirs up e2e-images ## Graceful stop/restart: no re-read, no skip (~3-7 min)
 	$(PY) -m e2e.smoke_restart $(E2E_ARGS)
 
@@ -261,9 +292,24 @@ smoke-replay: dirs up e2e-images spark-image ## Bad-data run, then replay its SE
 smoke-gold: dirs up e2e-images spark-image ## Bad-data run; gold before and after the replay of its SEA match + R13, both lease probes; leaves Spark stopped (~20 min)
 	$(PY) -m e2e.smoke_gold $(E2E_ARGS)
 
-smoke-faults: dirs up e2e-images ## SIGKILL a job at a write boundary, recover, judge (E2E_ARGS="--point all|phase3-batch|p1,p2"; D2.6, D3.10)
+smoke-faults: dirs up e2e-images ## SIGKILL a job at a write boundary, recover, judge (E2E_ARGS="--point all|phase3-batch|p1,p2 [--pair]"; D2.6, D3.10, D4.5)
 	$(PY) -m e2e.smoke_faults $(E2E_ARGS)
 
-faults-config-check: ## Default compose config must not mention the fault hooks: prints 0
-	@n=$$($(COMPOSE) --profile spark --profile tools --profile sim --profile batch config | grep -c VALKYRIE_FAULT || true); \
+smoke-stop: dirs up e2e-images ## Stop the job at fixed moments of its start-up: exit 0, nothing written (E2E_ARGS="--fresh": scratch lake; D4.3)
+	$(PY) -m e2e.smoke_stop $(E2E_ARGS)
+
+smoke-recreate: dirs up e2e-images ## Delete and recreate a scratch Kafka topic: the job must refuse it (exit 2), nothing written (~6 min; D4.9)
+	$(PY) -m e2e.smoke_recreate $(E2E_ARGS)
+
+chaos: dirs up e2e-images ## One chaos round: 10 seeded kills and restarts under load, then judge (E2E_ARGS="--round 1|2|3|4"; ~25-35 min; D4.7)
+	$(PY) -m e2e.chaos $(E2E_ARGS)
+
+chaos-broker: dirs up e2e-images ## Chaos round 5: six Kafka broker stops (3 graceful, 3 SIGKILL) under load, then judge (~30 min; D4.8)
+	$(PY) -m e2e.chaos_broker $(E2E_ARGS)
+
+chaos-gate: dirs up e2e-images ## The final gate's short chaos round 6: 5 SIGKILLs of the job, 2 broker restarts, then judge (~25 min; D4.9)
+	$(PY) -m e2e.chaos_gate $(E2E_ARGS)
+
+faults-config-check: ## Default compose config must not mention the fault hooks or the scratch lake: prints 0
+	@n=$$($(COMPOSE) --profile spark --profile tools --profile sim --profile batch config | grep -c 'VALKYRIE_FAULT\|/data/scratch' || true); \
 		echo $$n; test "$$n" = "0"

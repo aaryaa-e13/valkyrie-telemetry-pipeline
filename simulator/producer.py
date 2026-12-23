@@ -24,8 +24,10 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
-from confluent_kafka import KafkaError, KafkaException, Message, Producer
+from confluent_kafka import KafkaError, KafkaException, Message, Producer, TopicCollection
+from confluent_kafka.admin import AdminClient
 
+from common.topic_id import canonical_topic_id
 from simulator.events import GameEvent
 
 log = logging.getLogger(__name__)
@@ -60,6 +62,17 @@ class DeliveryTracker:
     # stays small at 50M events.
     offsets_for: frozenset[str] = frozenset()
     message_offsets: dict[str, tuple[int, int]] = field(default_factory=dict)
+    # Slice 5a (manifest v5): extra messages, by copy kind ("dup", "bad_copy"). They are
+    # never in delivered_ids / failed_ids (those mean the original send), but every
+    # acknowledged copy is in offsets_by_partition (it is one of the run's messages).
+    copies_delivered: dict[str, list[str]] = field(default_factory=lambda: defaultdict(list))
+    copies_failed: dict[str, list[str]] = field(default_factory=lambda: defaultdict(list))
+    copy_offsets: dict[str, tuple[int, int]] = field(default_factory=dict)   # bad copies
+
+    @property
+    def messages_delivered(self) -> int:
+        """Every acknowledged message: originals and copies."""
+        return len(self.delivered_ids) + sum(len(v) for v in self.copies_delivered.values())
 
     def _record_offset(self, partition: int, offset: int) -> None:
         current = self.offsets_by_partition.get(partition)
@@ -69,29 +82,36 @@ class DeliveryTracker:
             current.add(offset)
 
     def on_delivery(
-        self, event_id: str, match_id: str, err: KafkaError | None, msg: Message | None
+        self, event_id: str, match_id: str, err: KafkaError | None, msg: Message | None,
+        copy: str | None = None,
     ) -> None:
-        """Delivery callback. Called once per message by librdkafka."""
+        """Delivery callback. Called once per message by librdkafka. `copy`: None for
+        the original send, else the copy kind (slice 5a)."""
         if err is not None:
-            self.failed_ids.append(event_id)
+            (self.failed_ids if copy is None else self.copies_failed[copy]).append(event_id)
             log.error(
                 "delivery failed",
                 extra={"fields": {
-                    "event_id": event_id, "match_id": match_id,
+                    "event_id": event_id, "match_id": match_id, "copy": copy,
                     "error": str(err), "retriable": err.retriable(),
                 }},
             )
             return
         assert msg is not None
-        self.delivered_ids.append(event_id)
+        if copy is None:
+            self.delivered_ids.append(event_id)
+            if event_id in self.offsets_for:
+                self.message_offsets[event_id] = (msg.partition(), msg.offset())
+        else:
+            self.copies_delivered[copy].append(event_id)
+            if copy == "bad_copy":
+                self.copy_offsets[event_id] = (msg.partition(), msg.offset())
         self.partitions_by_match[match_id].add(msg.partition())
         self._record_offset(msg.partition(), msg.offset())
-        if event_id in self.offsets_for:
-            self.message_offsets[event_id] = (msg.partition(), msg.offset())
         log.debug(
             "delivered",
             extra={"fields": {
-                "event_id": event_id, "match_id": match_id,
+                "event_id": event_id, "match_id": match_id, "copy": copy,
                 "partition": msg.partition(), "offset": msg.offset(),
             }},
         )
@@ -121,6 +141,7 @@ class EventProducer:
         conf.update(extra_config or {})
         self.topic = topic
         self.tracker = DeliveryTracker()
+        self._admin_conf = {k: conf[k] for k in ("bootstrap.servers", "client.id", "logger")}
         self._producer = Producer(conf)
 
     def check_topic(self, timeout_s: float = 10.0) -> int:
@@ -142,14 +163,32 @@ class EventProducer:
             raise RuntimeError(f"topic {self.topic!r} unavailable: {reason}")
         return len(topic_md.partitions)
 
-    def send(self, event: GameEvent, value: bytes | None = None) -> None:
+    def topic_id(self, timeout_s: float = 10.0) -> str:
+        """The ID Kafka gave this topic when it was created, in Kafka's own spelling. A topic
+        that was deleted and created again has another one (manifest v6, D4.9).
+
+        Raises:
+            RuntimeError: Kafka did not give a usable ID.
+        """
+        admin = AdminClient(self._admin_conf)     # held until the answer is read: a client
+        try:                                      # that is garbage-collected drops its requests
+            answer = admin.describe_topics(
+                TopicCollection([self.topic]), request_timeout=timeout_s)[self.topic]
+            return canonical_topic_id(str(answer.result(timeout=timeout_s + 5).topic_id))
+        except (KafkaException, TimeoutError, ValueError) as exc:
+            raise RuntimeError(f"cannot read the ID of topic {self.topic!r}: {exc}") from exc
+
+    def send(self, event: GameEvent, value: bytes | None = None,
+             copy: str | None = None) -> None:
         """Queue one event. Blocks briefly (serving callbacks) if the local queue is full.
 
         `value`: the bytes to send instead of the event's JSON (bad-data mode). The key
         stays the event's match_id, so partitioning does not change. The delivery
-        callback gets the event's logical id either way.
+        callback gets the event's logical id either way. `copy`: None for the original
+        send, "dup" or "bad_copy" for an extra message (slice 5a; tracked apart).
         """
-        callback = functools.partial(self.tracker.on_delivery, event.event_id, event.match_id)
+        callback = functools.partial(self.tracker.on_delivery, event.event_id, event.match_id,
+                                     copy=copy)
         payload = event.to_json_bytes() if value is None else value
         while True:
             try:

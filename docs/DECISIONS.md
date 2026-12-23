@@ -320,6 +320,8 @@ run is caught up. Two checks:
   what Spark itself does when the topic is recreated under an existing checkpoint (we expect
   `failOnDataLoss=true` to stop it, but that is unverified). Recording the topic ID in both
   files would close this gap. Deferred to Phase 4 (chaos).
+  *Update (Phase 4 slice 8b): closed by D4.9.* Both files now have the ID, and the job itself
+  refuses a recreated topic.
 
 **`spark-tools` service** (profile `tools`): same image, `pull_policy: never`, 1.5 GB limit, no
 ports or `container_name` (runs next to the streaming job), no `depends_on` Kafka, and **`./data`
@@ -1486,6 +1488,13 @@ said "heap peak <= 0.66 GiB", but after_silver's heap peak was 0.781 GiB.)
   the gap is provable now.
 - **Tradeoff:** until Phase 4, such a case fails verification loudly instead of being
   repaired. It cannot occur with Phase 3's simulator modes.
+- **Built in Phase 4 slice 5b (D4.5, 2026-12-21).** As planned above, with one point made
+  exact: the step finds its ids from batch N's own stream rows in silver and late (by
+  query and batch id, `origin IS NULL`), never from what an attempt inserted, so a re-run
+  after a kill between the silver write and the step still writes them. R15 judges it; R14
+  stays as the detector and now PASSes. The real-path tests flipped to "accepted and
+  resolved"; the R14 tamper test now builds the stranded state by hand and still fails
+  exactly R14.
 
 ### D3.2 Slice 0: what Spark 4.1.4 and Delta 4.4.1 do, pinned before building (2026-11-26)
 Throwaway probes ran in `spark-tools` (`./data` read-only) and wrote only to the container's
@@ -2284,7 +2293,7 @@ log-file times back; no retention is shortened and no safety check is turned off
 | V2 | Then R12 (`replay_section`) raises; R13 catches the read and says "not checkable" |
 | V3 | OPTIMIZE of silver and control, then one more batch: guard `resume`, the same verify result (no failing rule) and the same ids as a lake without OPTIMIZE |
 | V4 | VACUUM writes `VACUUM START` and `VACUUM END` even when it deletes nothing; on control, late, DLQ and resolutions the job and verify are unchanged; on a gold table R13g FAILs, and only R13g |
-| V5 | No commit file was deleted by Delta's log cleanup in any case tried: commits and checkpoints 0-20 forty days old (the boundary on checkpoint 20); 0-24 forty days old; `logRetentionDuration` 7 days with 0-20 ten days old; each time a checkpoint at 30 and a second listing 20 s later. Why: UNVERIFIED. A `logRetentionDuration` below 7 days is refused (it must be ≥ `deletedFileRetentionDuration`) |
+| V5 | No commit file was deleted by Delta's log cleanup in any case tried: commits and checkpoints 0-20 forty days old (the boundary on checkpoint 20); 0-24 forty days old; `logRetentionDuration` 7 days with 0-20 ten days old; each time a checkpoint at 30 and a second listing 20 s later. Why: UNVERIFIED here; found in Phase 4 (D4.1): V5 gave every aged file one file time. A `logRetentionDuration` below 7 days is refused (it must be ≥ `deletedFileRetentionDuration`) |
 | V6 | `spark.databricks.delta.vacuum.enforceTimeTravelWithinDeletedFileRetentionDuration` is `true` by default: Delta refuses time travel to a version whose commit (file time; no in-commit timestamps here) is older than 168 h, unless it is the newest version, **with or without VACUUM**. With the setting `false` the version reads |
 | V7 | The silver stream, with Delta's default, resumes when its next bronze version is 8 days old and bronze has moved past it (the whole lake aged 8 days, then a fresh bronze commit): guard `resume`, every rule PASS |
 
@@ -2512,6 +2521,8 @@ Plan `docs/plans/phase3-slice6-plan.md` section 11, run at **`393f6b6`** with a 
   when commit 0 is missing or a version is skipped, so the log readers fail loudly instead
   of under-counting) lands **right after the merge, as Phase 4's first commit, by
   2026-12-18**. It is not in this gate.
+- **Landed (Phase 4's first commit, 2026-12-18):** `read_commits` raises `DeltaLogError` when the log has no JSON commit 0 (an empty log too) or skips a version; `DeltaLogError` is now a `ValueError`, so `maintenance_run`'s rule #6 and checked list, which refuse on `ValueError`, still refuse cleanly. Tradeoff: after a cleanup, readers that need only recent commits (`operations_after`, `data_change_commits`, `last_operation`, `gold.version_of_txn`) stop too, and the smoke's MERGE scan evidence raises instead of reporting "not measured", until checkpoint-aware reads (6a report section 8, fix 2). Superseded by D4.1: Delta's log cleanup is off on every table, so no commit file of ours is deleted, and checkpoint-aware reads are not built.
+- **Phase 4 commit 2 (2026-12-18, owner's ruling: option A, narrowed):** `e2e/silver_checks.merge_scan_evidence` catches `DeltaLogError` from `read_commits`, by name, and returns `measured: false` with its message, so `make smoke` reports the MERGE scan as not measured after a log cleanup instead of ending in a traceback; any other error from `read_commits` (a plain `ValueError`, a missing `_delta_log`) still raises. Tradeoff: catching `ValueError` would be shorter, but since `DeltaLogError` is a `ValueError` it would also hide a malformed commit.
 - **Observed, not a gate rule:** during the kill-point run the WSL VM's clock lost about
   754 s against the wall clock (the laptop most likely slept; cause UNVERIFIED). The run's
   own times are from a monotonic clock and leave the pause out; its checks all passed.
@@ -2519,3 +2530,1142 @@ Plan `docs/plans/phase3-slice6-plan.md` section 11, run at **`393f6b6`** with a 
   `docs/plans/s6/readme-trace.md`. Three numbers without a traced source were removed
   ("about 1-2 min" for `make replay`, "about 1 min" for `make gold`, the "2.2" of
   vacuum-dry's "2.2-2.3 min"), and ranges were widened by the gate's runs.
+
+---
+
+## Phase 4: correctness under failure
+
+### D4.0 Phase 4's order and decision rules (2026-12-18)
+Plan `docs/plans/phase4-plan.md`, approved by the project owner on 2026-12-18 with decisions
+D1-D5 and changes C1-C7 (its section 0). This entry records the order of the work and the
+rules fixed before any measurement.
+- **Log protection goes first,** before the exact R4/R5 gate that D3.11 called "Phase 4's
+  first item":
+  - Delta's log cleanup is a dated loss that cannot be undone. From 2026-12-20 00:00 UTC, the
+    next checkpoint written on bronze, silver or the control table deletes their oldest
+    commit files. (Delta 4.4.1 cleans up right after it writes a checkpoint, files older than
+    30 days by file time, the cutoff moved back to the start of that UTC day; plan 5.2-5.3.)
+  - A checkpoint cannot give a commit file back: it keeps no commitInfo, no older txn and no
+    files of older versions. Verify's R12h, R13f and R13g, time travel to recorded cuts,
+    VACUUM's independent list and gold's resume need every commit (plan 5.4).
+  - Bronze's next commit (v350) and control's (v320) write a checkpoint.
+  - The R4/R5 gate fixes a false FAIL on runs where nothing is lost. It can wait two days.
+- **The owner's decisions (2026-12-18):**
+  - D1: cleanup off on every table (`delta.enableExpiredLogCleanup=false` on the 10 live
+    tables, and on new tables through a session default); the strict readers of `bbdfa60`
+    stay; no checkpoint-aware reads. This replaces fix 2 of the slice 6a report (section 8).
+  - D2: no long `delta.logRetentionDuration` as a second guard.
+  - D3: R4/R5 are judged under condition (c), "kept up": each keep row's batch started less
+    than W after the row's event time. Whether (c) also makes isolation redundant is checked
+    first, and adopted only with a proof and a test.
+  - D4: Kafka's topic ID and topic recreation are in Phase 4 (slice 8b). D1.16 deferred them.
+  - D5: a Spark test container near its 4 GiB limit is REPORTED, not a STOP; only an OOM kill
+    stops. For Phase 4 this replaces D3.5's "a split test file still over 3.8 GiB is a STOP".
+- **Decision rules for all of Phase 4** (plan 4b), fixed before any measurement. A STOP
+  halts the slice; the report goes to the owner and nothing more runs until they decide. A
+  STOP is never re-run to make it go away. STOP on:
+  1. a lost event (verify's count rules R0-R3 and R7, R10c, R14, R15);
+  2. a duplicate (R9; a Kafka offset twice in bronze, R0; two control rows for one batch;
+     gold counting twice, R13);
+  3. a failed test, pin or harness check; a judged oracle FAIL; a guard that refuses a start
+     it should accept;
+  4. the live job's memory lines (D2.5, D3.3, D3.6): container peak > 2.8 GiB; growth
+     > 0.1 GiB between back-to-back runs after 3 warm-up runs; heap > 1.6 GiB; GC > 10 %;
+  5. an OOM kill of any container;
+  6. less than 10 GB free on C: (`Get-PSDrive C`), checked before every long run. WSL's
+     `df` shows the size of WSL's virtual disk, not the space left on C:.
+
+  REPORTED, never a stop: "not checkable" verdicts and their reasons, timings, where each
+  kill landed, NMT numbers, thread counts, test containers' anon peaks, orphan files of killed
+  writes, producer retries, the restarts a harness had to do, C:'s free space.
+- **Slice order:** 1 log protection; 2 the exact R4/R5 gate; 3 smoke-faults' computed wait;
+  4 the start-up SIGTERM gap; 5a duplicates, shuffle and bad copies (manifest v5); 5b a valid
+  copy resolves its DLQ entry (D3.1); 6 NMT; 7 random-moment kills; 8 broker restarts; 8b
+  topic ID and recreation; then the final gate. Fixes come before the chaos runs that test
+  them, and the native-memory measurement before the long runs it should watch.
+- **Tradeoff:** the order delays the R4/R5 fix, so `make demo` can still FAIL R4/R5 with
+  nothing lost (the known limit of D3.11) until slice 2 lands.
+
+### D4.1 Delta's log cleanup is off on every table: the live ALTER, a session default, start-up checks (2026-12-18)
+Plan `docs/plans/phase4-plan.md` section 5 (slice 1); the owner's decisions D1 and D2 (D4.0).
+- **The guard is one table property,** `delta.enableExpiredLogCleanup = false`. Delta 4.4.1
+  cleans a table's log only right after it writes a checkpoint, and only while that property
+  is true, its default (plan 5.2, read from the jar). With it false, Delta never deletes a JSON
+  commit or a checkpoint of ours, so every reader that needs the log from version 0 keeps
+  working: verify's R12h, R13f and R13g, time travel to recorded cuts, VACUUM's independent
+  list, gold's resume, the maintenance checks (plan 5.4).
+- **Three parts:**
+  1. **The 10 live tables,** one `ALTER TABLE ... SET TBLPROPERTIES` each (a commit that
+     changes only the metadata), by `make log-protect CONFIRM=1 BACKUP=pre-log-protect` on
+     2026-12-18, 12:10:59-12:12:07 UTC, exit 0, after a dated, sha256-checked copy
+     (`data/backup/20261218T121103Z-pre-log-protect/`). `make log-check`: 10 of 10 protected,
+     every JSON commit 0..N. Rehearsed first on a fresh copy of the live lake: run 1 was
+     killed after 4 tables, run 2 took over its own stale leases and did the other 6, run 3
+     did nothing.
+  2. **New tables:** `DELTA_CONF` (`streaming/spark_session.py`) sets the session default
+     `spark.databricks.delta.properties.defaults.enableExpiredLogCleanup = false`, so every
+     session of ours (the job, gold, replay, maintenance, verify, the Spark tests) creates
+     tables with the property.
+  3. **Start-up checks:** the job, gold and replay refuse to start (exit 2, not overridable)
+     while a table they write exists without the property in its JSON log
+     (`streaming/log_protection.unprotected`), before any write. The job checks bronze and its
+     6 silver tables (silver, control, late, DLQ, resolutions, replays); gold its 3 tables;
+     replay silver, late, resolutions and replays. A table that does not exist yet is created
+     by the process's own session, with the property.
+- **Pins** (`tests/spark/test_phase4_log_pins.py`, temporary tables, log files aged by
+  setting their file times back):
+  - L1: cleanup fires. Checkpoint 30 deleted JSON 0-19 and checkpoint 10 of a table aged
+    40 days with increasing file times; time travel to version 5 failed; `read_commits`
+    refused the log.
+  - L1b: one file time for every aged file: nothing deleted (V5's cause, below).
+  - L1c: the cutoff is the start of the UTC day 30 days back.
+  - L2: the property false before the aging: nothing deleted.
+  - L2b: the ALTER's own commit on checkpoint version 30, groups already expired: nothing
+    deleted.
+  - L4: the default reaches every create path of ours, read from version 0's JSON
+    (createIfNotExists for bronze, the silver job's 6 tables and gold `_runs`; gold's
+    DataFrame overwrite for its result tables); a property set at creation wins; an existing
+    table does not get it; gold's overwrite of an existing protected table keeps it, with
+    the default unset and with it "true" (owner, 2026-12-18).
+  - L5a, L5b: a stream through an ALTER of its source, and the job's own silver query
+    through the ALTER of all 7 tables of its lake: no row re-read or skipped, verify's rules
+    PASS, metadata unchanged except the property.
+  - L6: our readers on a log Delta itself cleaned: `read_commits` raises, rule #6 reports
+    "not checkable" and the real VACUUM refuses, the MERGE scan evidence is "not measured",
+    `latest_txn_in_commits` says incomplete, `table_state` raises, `make log-check` says
+    incomplete and not protected, and the start-up check refuses.
+  - The start-up checks: each refuses a table it writes before any write (versions
+    unchanged), names each table, also refuses a value "true", and passes after the ALTER.
+- **D3.12's "until checkpoint-aware reads"** no longer applies: with the property on every
+  table, no commit file of ours is deleted, so `read_commits` never meets a cleaned log.
+  Checkpoint-aware reads are not built (D1). They would matter only if cleanup were turned
+  back on.
+- **Pin V5 (D3.11), its cause VERIFIED:** V5 gave every aged file one file time, and Delta
+  then deletes nothing (L1b). V5 keeps its numbers and now creates its tables with cleanup
+  on (C2), since the session default would otherwise turn it off.
+- **`make log-check`** also lists the temp files an interrupted write left in a log (the
+  rehearsal's kill left `.00000000000000000016.crc.<uuid>.tmp` and its Hadoop `.crc` in the
+  DLQ's log); reported, never a failure (owner, 2026-12-18).
+- **Tradeoffs and limits:**
+  - the logs grow without bound (bronze's is 20 MB at 351 commits);
+  - each live table took one metadata-only commit; on the gold result tables it fails R13g
+    until the next `make gold` (plan 5.8 steps 3-4);
+  - the start-up check reads JSON commits back to the newest metadata action, so its cost
+    grows with the commits since then (not measured);
+  - OPTIMIZE and VACUUM check the property too (owner, 2026-12-20): `make optimize` and
+    `make vacuum` refuse (exit 2) while a named table exists without it, in the wrapper
+    before any lease or backup, and again in the job before Spark starts. VACUUM DRY RUN and
+    check-versions write no commit and are not checked; log-protect is the op that sets it;
+  - production would keep cleanup on with a retention sized to its audits, and keep audit
+    facts in tables (plan 5.10).
+- **Landed (live steps S1.2-S1.5, 2026-12-20; slice 1 report part 2):** the job started on the rebuilt image with no refusal (`tables ready`, bronze and silver `resume`); `make smoke` PASS, 10 of 10 events, every rule it checks PASS, job peak 1.779 GiB; silver's checkpoint 300, written after the 2026-12-20 00:00 UTC deadline while 21 of silver's JSON commits were older than the 30-day cutoff, deleted nothing (silver's log JSON 0-300, no gap); `make gold` run 14 at cut silver 300; `make verify LAYER=gold` PASS with R13a-g all 0 (R13g passes again: gold's newest commits come after the ALTER); `make log-check` 10 of 10 complete and protected, 0 temp files.
+
+### D4.2 R4/R5 are judged only where the band labels hold: the labels gate (2026-12-20)
+Plan `docs/plans/phase4-plan.md` section 6 (slice 2), with change C6 of its section 0; the
+owner's decision D3 (D4.0). It fixes the known limit of D3.11: `make demo` could FAIL R4/R5 with nothing lost.
+- **Why.** R5 says every event the manifest labels "keep" (on time or slightly late) is in
+  silver; R4 says everything in late was labelled "may_drop". The labels are fixed when the
+  run is generated. They hold only if no row can push the watermark (W = 60 s) past a keep
+  event. D2.5's isolation gate covers other runs' rows; nothing covered the run's own rows.
+- **The gate** (`streaming/oracle.labels_gate`), next to the W check and isolation, both
+  unchanged. R4/R5 are judged only when one of these holds; otherwise "not checkable: labels
+  may not hold (...)", with the numbers of all three:
+  - **(a) one silver batch:** every row of the run in S ∪ L has the same (query id, batch
+    id). wm(N) is computed from batches before N only, so the run cannot move it.
+  - **(b) own span under W:** own_max < min_t + W, isolation's formula on the run's own
+    keyed bronze rows (min_t: earliest event_time; own_max: latest clamped time, the job's
+    clamp; rows without a Kafka time or past the 5-minute future tolerance never count).
+  - **(c) kept up:** for every keep row found in S ∪ L, `processed_at` of the batch that
+    inserted it minus its event_time < W, and its Kafka time <= that `processed_at` (a
+    clock check: a row cannot be in Kafka after the batch that read it started). A keep row
+    without a Kafka time or a batch start fails the check. Keep rows that are missing do
+    not count here; R2 and R5 judge them.
+  - Verdict order: W check, labels, isolation. The R4/R5 counts are computed whenever the W
+    check holds and REPORTED; they decide only when every gate holds.
+- **What R4/R5 still catch.** Under the gate a correct job never routes a keep row late, so
+  a judged R4/R5 FAIL means a lost keep row (with R2), or a watermark that ran ahead of
+  time. A Spark test shows the second one: a control m_k raised as if the clamp were
+  skipped, the rows routed by it; R6a-d stay quiet (the job is consistent with its own
+  control table), and only R4/R5 FAIL.
+- **C6: does (c) make isolation redundant? The proof** (each step checked in the code):
+  1. The watermark counts a row by its clamped time least(event_time, Kafka time); a row
+     without a Kafka time, or past the future tolerance, never counts
+     (`streaming/silver.py` `clamped_event_time`, `batch_counts`).
+  2. m_k, batch k's `batch_max_clamped_event_time`, is the max clamped time of batch k's
+     rows, so m_k <= the latest Kafka time of a row batch k read.
+  3. wm(N) = max{m_k : this query's control rows, k < N} - W, or -infinity in the snapshot
+     (`streaming/watermark.py` `watermark_us`, `silver.prior_max_us`).
+  4. Every row of batch k < N was produced (and stamped: the simulator's `produce()` sets no
+     timestamp, so Kafka's CreateTime is the producer's clock at send), read by bronze, then
+     read by silver's batch k, which ended before batch N started. `processed_at` of batch
+     N is `datetime.now(UTC)` at the start of `process_batch`. So every such Kafka time is
+     < processed_at(N), on one clock (assumption, plan section 15 limit 10).
+  5. From 1-4: wm(N) < processed_at(N) - W. Under (c), a keep row e of batch N has
+     event_time(e) > processed_at(N) - W > wm(N), so the job routes it to silver, whatever
+     any row of any run did. So isolation adds nothing for (c).
+- **Test (Spark, `tests/spark/test_verify_labels.py`)**, each case judged with isolation
+  deciding and without it under (c):
+  1. a foreign row in an earlier batch moves wm(N) past a keep row (the job routes it
+     late): the keep rows' waits are >= W, so (c) does not hold; "not checkable" both ways;
+  2. a foreign row inside the run's window that is in no batch: isolation says "not
+     checkable"; (c) holds, so without isolation R4/R5 are judged and PASS;
+  3. the isolation cases of `test_verify_oracle.py` on a lake where (c) holds: with
+     isolation as before; without it, every case PASS, never FAIL.
+- **Decision on C6: ADOPTED (owner, 2026-12-20), switched on in slice 5a.** The proof
+  and the tests hold (results below). Under (c), isolation will no longer decide R4/R5;
+  it still decides under (a) and (b). It is switched on in slice 5a, whose verify changes
+  need the same Spark gate (D3.5: every Spark file that imports `streaming.oracle` or
+  `streaming.verify_manifest`), so the switch and those changes are gated together. Until
+  slice 5a lands, verify keeps isolation deciding everywhere (the default of
+  `oracle.verdicts`); `isolation_decides_under_c=False` is the C6 rule, used only by the
+  tests. On the five live runs S2.1-S2.5 it would have changed no verdict (recomputed
+  from their saved verify JSON with `oracle.verdicts`). Switched on by commit 25 (D4.4).
+- **Tests.** Unit: `tests/unit/test_oracle_labels.py` (each condition alone, the exact
+  boundaries: own_max == min_t + W fails (b), a wait == W fails (c); the clock check; a
+  missing Kafka time or batch start; verdict order; the C6 switch). Spark:
+  `tests/spark/test_verify_labels.py` (lakes built by the real `process_batch`, its clock
+  scripted per batch): a kept-up lake judged under (c) and PASS; R2 with R5 under (c); the
+  watermark ahead of time (R4 + R5 FAIL, R6 quiet); C6 cases 1-3; the smoke-4 shape, long
+  (span 80 s: not checkable, R4 = R5 = 3 REPORTED) and short (span 50 s: (b), PASS).
+  `tests/spark/test_verify_oracle.py`: its lake is the "may not hold" shape (3 batches, own
+  span 140 s, processed weeks later), so its baseline and the R4/R5 tampers now expect
+  "not checkable: labels may not hold" with the counts; the R4/R5 FAIL cases moved to the
+  kept-up lake.
+- **Tradeoffs and limits:**
+  - fewer judged runs where the labels are uncertain: a backfill run longer than W over
+    several batches (`make demo`, the tiny config) is "not checkable", with its counts
+    reported, never FAIL. That is the point: a FAIL there was a test bug, not data loss;
+    R0-R3 and R7 still judge every row of it;
+  - (c) reads the job's own clock (`processed_at`): one clock for the producer, Kafka and
+    Spark is assumed (plan section 15, limit 10). The clock check catches a row whose
+    Kafka time is after its batch started; it cannot catch a clock that is behind by less;
+  - (b) and isolation use the same exact formula; equality is not enough (`<`, not `<=`);
+  - the counts are now computed even when isolation or the labels fail (when the W check
+    holds), so a report can show R4/R5 counts above 0 next to "not checkable".
+- **Gate** (commit 16 `d3c97a3`, 2026-12-20): `make lint` exit 0; `make test-unit` exit 0,
+  1065 passed; the 14 Spark files that import `streaming.oracle` or
+  `streaming.verify_manifest` (D3.5, one container each) all PASS, 191 tests, among them
+  `test_verify_labels` 14 passed and `test_verify_oracle` 25 passed; 0 OOM kills, 0 swap.
+- **Landed (live runs S2.1-S2.5, 2026-12-20, HEAD `b0a665b`; evidence with each run's whole
+  verify JSON):** every run exit 0, verify PASS, 0 missing, 0 duplicate rows, R6a-d PASS.
+  `make smoke`: (a) and (b) held (1 batch, own margin 27.3 s), R4/R5 PASS.
+  `make smoke-restart`: (a), PASS (own span over W: margin -43.0 s). `make smoke-late`: (c),
+  26 batches, longest keep wait 52.2 s (7.8 s under W), 240 events, PASS.
+  `make smoke-faults` inside_bronze: (a), PASS. `make demo` (1228 events, sent right after
+  the others): (a) held, but not isolated (margin -2481 s), so R4/R5 "not checkable", counts
+  1215 and 1215: the earlier runs had moved the watermark and the job routed 1215 events
+  late, as R6a requires; all 1228 found. The several-batch demo case of D3.11 did not
+  occur live; the smoke-4 Spark test covers it. Job peak 2.502 GiB, heap 1.197 GiB;
+  0 OOM; the demo's verify container reached its 2 GiB limit and swapped 7.0 MiB (Phase 3
+  saw 45 and 15 MiB, slices 4 and 5).
+
+### D4.3 A stop during the job's start-up exits 0 (2026-12-20)
+Plan `docs/plans/phase4-plan.md` section 8 (slice 4). It closes the known limit of the
+WHAT_BROKE entry "A graceful stop right after a start exited 143" (Phase 3 slice 5).
+- **Why.** The job installed its SIGTERM/SIGINT handlers only after both queries had
+  started, 40-60 s after the process started. Until then Python's default for SIGTERM
+  ended the process, so `docker stop` (`make spark-stop`) gave exit 143, not 0. On a lake
+  that resumes nothing was written in that window, but a harness could not tell such a
+  stop from a crash, and a fresh lake was never tested.
+- **The fix** (`streaming/pipeline.py`):
+  - the handlers are installed first, in `run()` (`start_and_supervise`), before the lease
+    check. They only set a flag and log "stop requested" with the step in progress; Spark
+    is never called from a handler (a Py4J call there could deadlock);
+  - the flag is checked after each start-up step (`STEPS`): lease check, JVM start, bronze
+    prepare, silver prepare, bronze query start. On a request the job logs "stop requested
+    during start-up" (the step the request arrived in, the step after which it was
+    honoured, the wait), stops the query that started, then `spark.stop()`, exit 0. A
+    request while silver starts is seen by the supervise loop, as before (exit 0). (The
+    check after the lease check, before any JVM, is mine; the plan named the other four.)
+  - the step in progress finishes first: Python runs the handler in the main thread at once
+    and the interrupted call then goes on (PEP 475). So a stop never cuts a guard or a table
+    creation in half. Each step logs its time ("start-up step done"); the longest one must
+    stay under `stop_grace_period: 60s`, or Docker kills the job (137), as before;
+  - the module imports no pyspark when it loads (`SparkSteps` imports it step by step), so
+    the handlers are in place about 0.1 s after Python starts (importing the module: 0.08-
+    0.09 s on the laptop, 3 runs; pyspark alone takes longer), and the start-up sequence is
+    unit-tested with fakes. `EXIT_REFUSED` (2) is defined here, the same value as
+    `streaming.bronze`'s;
+  - the risk of plan section 8 (Docker's init also signalling the JVM): after a stop
+    request, an error that says the JVM went away (`Py4JNetworkError`, a refused or reset
+    connection, a broken pipe, `JAVA_GATEWAY_EXITED`, also as the cause of another error)
+    exits 0, with both logged (WARNING). Without a request it exits 1, as before; any other
+    error exits 1 also after a request; a guard refusal exits 2 also after a request;
+  - small changes on the way: "failed to start" names the step; an error with an empty
+    message no longer raises `IndexError` while it is logged; clean-up after a failed start
+    never raises, so the exit code is the one decided (a refusal stays 2). The earlier
+    handlers are put back when `run()` returns (the job exits right after; a Spark test that
+    calls `run()` keeps its own).
+- **Tests.** Unit `tests/unit/test_pipeline_stop.py`, 27 tests. Fake steps, real signals:
+  `signal.raise_signal` runs the Python handler before it returns, so a signal raised inside
+  a fake step arrives while the step runs, like `docker stop`'s SIGTERM during a Py4J call.
+  - SIGTERM and SIGINT in each of the five steps: exit 0, the step finished, no later step,
+    the started query stopped, the JVM stopped only if it was started, never supervised;
+  - during silver's start: the supervise loop stops both queries, exit 0;
+  - the normal path: a stop after start-up exits 0; a failed query exits 1;
+  - a held lease refuses with 2 before the JVM; a guard refusal exits 2 (also after a
+    request); the JVM-gone rule (three errors exit 0; without a request 1; another error
+    after a request 1); the handlers are in place at the lease check and put back after;
+  - the module loads without pyspark, py4j or delta.
+  - With the install switched off (a scratch check), SIGINT raises `KeyboardInterrupt` and
+    SIGTERM ends the test process with 143: the tests depend on the early install.
+- **Harness** `make smoke-stop` (`e2e/smoke_stop.py`, unit tests
+  `tests/unit/test_smoke_stop.py`):
+  - **live sweep:** on an idle lake (Kafka, bronze and silver caught up, P == C == T), start
+    the job and stop it with `docker compose stop` (what `make spark-stop` runs) 2, 5, 10,
+    15, 20, 30, 40 and 50 s after its container started. After each: exit 0, no OOM kill,
+    "stop requested" logged, no refusal, and the same silver P, C, T, bronze checkpoint and
+    version of each of the 10 tables. It stops at the first stop that fails;
+  - **`--fresh`:** `docker-compose.scratch.yml` (test only, never loaded by default) points
+    every path of the job to `/data/scratch/p4-stop/` (the derived paths follow: dead letter,
+    resolutions, replays, the writer lease; pinned by a test). It must not exist yet. Stops
+    at 5, 20 and 40 s, then one start stopped right after both "query started" lines (that
+    start reads the topic from its earliest retained offset). After each: exit 0, no
+    refusal (so each start accepted what the stop before it left), the live lake unchanged;
+  - REPORTED per stop: when it was sent and seen, the step it landed in, each step's time,
+    how long the stop took; evidence `data/e2e/smoke_stop_<UTC>[_fresh].json`, with the
+    job's log;
+  - `make faults-config-check` now also counts `/data/scratch` in the default config
+    (must print 0).
+- **Tradeoffs and limits:**
+  - a stop waits for the step in progress, so the longest step bounds how long a stop
+    takes (REPORTED below);
+  - a small window remains before the handlers: Python's own start and this module's
+    imports (about 0.1 s); a signal there still exits 143;
+  - "the JVM went away" is judged from error names and one error class; a JVM that dies
+    for another reason right after a stop request would also exit 0 (an OOM kill of the
+    container is still 137 and seen by Docker);
+  - the JVM-gone case is a guess at a risk (plan section 8); whether Docker's init signals
+    the JVM at all is shown by the live sweep (below).
+- **Gate.** Commit 21 `8e642f7` (the fix and its tests): `make lint` exit 0;
+  `make test-unit` exit 0, 1093 passed; the 3 Spark files that import `streaming.pipeline`
+  (D3.5, one container each): `test_silver_stream` 7 passed (anon peak 2.485 GiB),
+  `test_late_routing` 27 passed (3.692 GiB of 4 GiB, REPORTED), `test_maintenance` 9
+  passed (2.363 GiB); 0 OOM kills, 0 swap. Among them are the tests that run the real
+  `python -m streaming.pipeline` (refusals, exit 2) and `run()` with a held lease. Commit 22
+  `4eecb4a` (the harness): lint exit 0; unit exit 0, 1108 passed; `make faults-config-check`
+  prints 0; no Spark file imports `e2e.smoke_stop`.
+- **Landed (live runs S4.1-S4.3, 2026-12-20, HEAD `99c6d1c`; evidence
+  `data/e2e/smoke_stop_20261220T193616Z.json` and `smoke_stop_20261220T194638Z_fresh.json`,
+  each with the job's log):**
+  - S4.1 `make smoke-stop` (live lake idle, silver P = C = T = 345): PASS in 273.5 s. All 8
+    stops exit 0 with "stop requested" logged; the 10 tables' versions, silver P/C/T and
+    bronze's checkpoint did not move. Where each landed (and how long the stop took): 2 s
+    and 5 s in JVM start (10.4 s, 5.0 s); 10, 15 and 20 s in bronze prepare (15.7 s, 17.4 s,
+    9.0 s; the 20 s stop went out at 23.6 s); 30 s in silver prepare (14.2 s); 40 and 50 s
+    after both queries had started (2.2 s, 1.5 s). Step times: JVM start 8.1-13.3 s, bronze
+    prepare 13.7-21.9 s, silver prepare 13.0-14.7 s, each query start under 0.7 s. The
+    longest stop, 17.4 s, is well under the 60 s grace.
+  - S4.2 `make smoke` right after: PASS, 14 of 14 events, R4/R5 PASS (labels (a) and (b),
+    isolated); job peak 1.564 GiB, heap 0.529 GiB, GC 0.3 %. Then `make spark-stop`: exit 0,
+    no OOM kill. The verify container reached its 2 GiB limit and swapped 23.7 MiB
+    (REPORTED, as in D4.2's runs).
+  - S4.3 `make smoke-stop E2E_ARGS="--fresh"`: PASS in 145.1 s. Stops at 5 s (JVM start,
+    5.8 s), 20 s (bronze prepare, 5.5 s), 40 s (both queries started, 5.4 s) and right after
+    both "query started" lines (seen at 38.8 s, 2.5 s): exit 0, no refusal, the live lake
+    unchanged. In the scratch lake every job table is at version 0 (created) with 0 rows in
+    bronze, silver and late; it stays in `data/scratch/p4-stop/` until the owner OKs its
+    deletion. The next `make spark-up` recreates the job from `docker-compose.yml`.
+  - Docker's init and the JVM: in all 12 stops the JVM-gone rule never fired (no "stop
+    requested during start-up, and ..." record); each stop ended by the planned path. So
+    no sign that `init: true` signals the JVM; the rule stays as a unit-tested guard.
+  - 0 OOM kills, 0 swap in the job; job peaks 1.234 GiB (S4.1) and 1.155 GiB (S4.3).
+
+### D4.4 Duplicates, shuffle and bad copies in the simulator: manifest v5 (2026-12-20)
+Plan `docs/plans/phase4-plan.md` section 9 (slice 5a).
+- **Why.** Core goal 1 asks for correctness with duplicates and late, out-of-order events,
+  proved by automated tests. Until now a duplicate only came from `make smoke-dupes` (the
+  whole run sent again with the same seed), the send order was always the planned one, and
+  D3.1's "bad copy and valid copy of one id" had Spark tests only. Phase 4's chaos runs
+  (slice 5b) need all three from the simulator, with the truth in the manifest.
+- **Rules kept.** What an event is never changes, only when it is sent (D1.17). Each new
+  choice is decided per `event_id` with its own salt (`sha256(seed:tag:event_id)`, tags
+  `shuffle`, `dup`, `badcopy`), so none of them moves an id, a lateness choice or a v4
+  bad-data choice, and raising a fraction only adds choices. The seed 42/7 id pins hold.
+- **The simulator** (`simulator/schedule.py`, `corrupt.py`, `config.py`, `main.py`,
+  `producer.py`, `sender.py`):
+  - **shuffle** (`shuffle_window_s`): each event is sent `u × window` later than planned
+    (`PlannedSend.shuffle_ms`). Its event_time never moves, it is never sent before it, and
+    none moves more than the window; two events planned closer than the window may swap.
+    Realtime: the window must be at most 0.1 W (config validation), so every label holds.
+    Backfill: any window (condition (b) covers any order);
+  - **duplicates** (`dup_fraction`): an exact byte copy, sent again later: realtime within
+    0 to 0.5 W after the original's send time; backfill anywhere later in the send order
+    (`u × the time left to the last original send`). Expect 2 bronze rows (2 offsets), 1
+    silver or late row;
+  - **bad copies** (`bad_copy_fraction`, `bad_copy_order` = `bad_first` | `valid_first`):
+    an extra message with the same `event_id` and one keyed hard-rule fault, from the event
+    after retime: `bad_patch`, `bad_team`, `negative_gold`, `schema_v99` or `unknown_type`
+    (none touches event_time). `corrupt.bad_copy_run` refuses a copy that is not a DLQ
+    rejection keyed by id. It is sent at the original's send time, just before
+    (`bad_first`) or just after (`valid_first`) it;
+  - an event gets at most one extra message, and the run's v4 bad events get none.
+    `stream_lag_ms` ignores bad copies (the job rejects them, so they never move its
+    watermark);
+  - the producer tracks copies apart from the original sends (`copies_delivered`,
+    `copies_failed`, `copy_offsets`); every acknowledged message, copy or not, is in the
+    run's Kafka offset ranges. A failed copy fails the run (exit 1), like a failed event.
+- **Manifest v5** (`simulator/manifest.py`, `common/manifest_reader.py`):
+  - `totals.messages_delivered`: every acknowledged message, copies included. The ids, the
+    `events_delivered` count and the checksum stay the unique logical ids;
+  - `duplicates` (settings, copies planned and delivered, the delivered copies' ids),
+    `shuffle` (window, originals moved in the send order, largest delay added) and
+    `bad_copies` (settings, counts per reason, one entry per delivered copy: fault,
+    expected reason, order, the DLQ key it must give, exact Kafka partition and offset).
+    Each is null when off. The lists are capped at 100,000 (else null, with a reason);
+  - the reader accepts v1-v5 and checks: messages == events + copies delivered, listed ids
+    delivered and listed once, offsets unique, `by_reason` and the list agree, each entry's
+    order and DLQ key fit the section's order, a bad copy is never a v4 bad event.
+- **Verify** (`streaming/verify_manifest.py`, `oracle_dlq.py`, `oracle.py`):
+  - **R0 v5:** the run's bronze rows == `messages_delivered`. The run's rows are the bronze
+    rows inside the manifest's offset ranges that carry one of its ids, plus its bad messages
+    found by offset; a foreign row inside a range does not count. Duplicate rows up to the
+    manifest's copies do not fail `--fail-on-duplicates`; beyond them they do, as before;
+  - R1-R3 unchanged, on the unique ids;
+  - R10a and R10b leave out the bad copies' keys (`id:<event_id>`); R10c judges them: a
+    `bad_first` copy must have its keyed DLQ row with the expected reason; a `valid_first`
+    copy must have none (the job counts it as `rejected_dup_of_accepted`). A row there is a
+    FAIL (`unexpected`);
+  - a run with bad copies is a bad-data run for R4/R5 ("not checkable"), as v4 bad data;
+  - R11 stays "not checkable" when an id has more than one bronze copy;
+  - verify refuses (exit 2) a manifest whose bad-copy list was left out;
+  - **C6 is on** (D4.2, the owner's decision of 2026-12-20): verify passes
+    `isolation_decides_under_c=False` (`ISOLATION_DECIDES_UNDER_C`) at both of its
+    `oracle.verdicts` calls. The oracle's default stays the rule before C6, which the labels
+    tests keep beside it; their `both()` now also checks verify's stored verdicts are C6's.
+- **End to end:** `make smoke-mixed` (`e2e.orchestrator --mode mixed`,
+  `simulator/config.mixed.yaml`): the smoke's short backfill timeline (span at most 48 s <
+  W) with `dup_fraction` 0.3 and a 5 s shuffle; the seed is epoch ms, as in the plain smoke
+  (seeds 42-61 average 12.9 events and 3.9 copies). The SUMMARY
+  adds the messages, the copies and what the shuffle moved; its R0 also fails when the run's
+  rows differ from the messages.
+- **Tradeoffs and limits:**
+  - a `bad_first` copy is not arranged in a single-phase run: both copies can land in one
+    silver batch, where in-batch dedupe keeps the valid copy and no DLQ row is written
+    (R10c would say missing). So smoke-mixed sends no bad copies; slice 5b's two-phase send
+    puts the bad copy in an earlier batch. There, before any resolution, the valid copy is
+    stranded (D3.1): the Spark test shows R2 and R14 FAIL while R10a-c PASS;
+  - R0 counts rows by the run's own offset ranges: a re-send of the run under the same ids
+    (smoke-dupes' second send) is a run of its own with its own ranges;
+  - two real v4 manifests were added as fixtures (S4.2's `make smoke` and a 12-event
+    bad-data run), so v4 keeps tests on real files; `tests/fixtures/bad_run.json` was
+    regenerated by its builder (v5 fields only: same seed, messages and bad events).
+- **Tests.** Unit `tests/unit/test_mix_v5.py` (48): determinism, fractions, ids and lateness
+  unchanged, shuffle within its window, copies' bytes and places, bad copies keyed and
+  excluded from v4 bad events, config and CLI, the simulator run end to end with a fake
+  producer (and a failed copy: exit 1), the tracker, the v5 round trip, cap and 15 reader
+  refusals, R10c's bad-copy part, R4/R5 not checkable with bad copies, C6 at both calls,
+  the orchestrator's R0 and SUMMARY, smoke-mixed's config and size. The v4 version pins of
+  six unit files moved to 5. Spark: `test_verify_manifest` (v5 R0: copies expected, a
+  missing copy, duplicates beyond the copies; S4.2's real v4 file; the refusal),
+  `test_dlq_verify` (valid_first: no DLQ row, and a tampered row fails R10c; bad_first in
+  an earlier batch: R2 and R14, R10a-c PASS, a wrong reason fails R10c), `test_verify_labels`
+  (verify's stored verdicts are C6's).
+- **Gate.** Commit 25 `e693842`: `make lint` exit 0; `make test-unit` exit 0, 1159 passed;
+  the Spark gate (D3.5: every Spark file that imports a changed module, directly or not; one
+  container each) ran 16 files, all PASS: `test_verify_manifest` 21, `test_dlq_verify` 4,
+  `test_verify_labels` 14, `test_verify_oracle` 25, `test_dlq_oracle` 31, `test_dlq` 10,
+  `test_dlq_recovery` 7, `test_gold_oracle` 8, `test_gold` 16, `test_late_routing` 27,
+  `test_silver_stream` 7, `test_slice6_pins` 7, `test_recorded_cut_reads` 3,
+  `test_phase4_log_pins` 10, `test_replay` 16, `test_maintenance` 9; 0 OOM kills, 0 swap.
+  The largest test-container peak was 3.722 GiB of 4 GiB (`test_late_routing`, REPORTED;
+  3.658 GiB at commit 16).
+- **Landed (live run S5a.1, 2026-12-20, HEAD `f3d193c`; evidence
+  `manifests/run_20261220T233733Z_seed1797809849705.json` and its verify JSON report):**
+  - `make smoke-mixed`: PASS in 313 s, exit 0. Seed 1797809849705: 13 events, 2 duplicate
+    copies, 15 messages delivered (manifest v5); the shuffle moved 2 originals in the send
+    order, by at most 4.97 s (window 5 s).
+  - R0 PASS: the run's bronze rows (15) == messages delivered (15); its 2 duplicate rows are
+    the manifest's 2 copies. Silver: 13 of 13 ids, 0 in late, 0 duplicate rows in silver or
+    late, 0 ids in both. The one silver batch (347) took 15 rows in and inserted 13.
+  - With C6 on: R4 and R5 PASS under label (a), isolated; R6a-d, R8, R9, R10a-d, R12 and R14
+    PASS (0 stranded ids); R11 not checkable (2 ids have two bronze copies), as above.
+  - Job peak 1.415 GiB, heap 0.458 GiB, GC 0.4 %; 0 OOM kills and 0 swap in every container
+    (the verify container peaked at 1.701 GiB of 2 GiB). Then `make spark-stop`: exit 0.
+  - The job ran from `docker-compose.yml` with the image `make e2e-images` rebuilt (its 33
+    `.py` files under `common/` and `streaming/` match HEAD); the rows landed in the live
+    lake, and the scratch lake `data/scratch/p4-stop/` was not touched.
+  - Not shown by this run: both copies came in the same bronze and silver batch, so the
+    in-batch dedupe removed them. A copy in a later batch (insert-if-absent MERGE) is shown
+    by `make smoke-dupes` and the Spark tests. No bad copies (slice 5b).
+
+### D4.5 A valid copy resolves the open DLQ entry: D3.1's repair (2026-12-21)
+Plan `docs/plans/phase4-plan.md` section 10 (slice 5b).
+- **Why.** D3.1: until now the first decision for an id was final, so a valid copy that
+  arrived after a bad copy of the same `event_id` was counted (`dup_of_dlq`,
+  `late_dup_of_dlq`) and never inserted. The valid event stayed only in bronze, and R14
+  failed loudly. Slice 5a made the case reproducible (bad copies, `bad_first`); this slice
+  repairs it.
+- **The step** (`streaming/silver.py`, `write_resolutions`). The write order per batch is now
+  DLQ -> late -> silver -> **resolutions** -> the cut -> the control row -> `commits/N`.
+  - The valid copy goes to silver or late like any other row, by its own batch's watermark
+    (R6 unchanged). The in-batch dedupe already prefers a valid copy, and nothing is
+    classified against D_open any more: `read_d_open` and `_in_dlq` are gone.
+  - After the data writes, the step reads D_open (keyed DLQ rows with no resolution). Then
+    it takes **batch N's own rows** from silver and late: `silver_query_id` and
+    `silver_batch_id` equal to this batch's, and `origin IS NULL` (stream rows only). The
+    ids that are still open get one resolution each: `resolved_by = 'valid_copy'`,
+    `replay_id` NULL, `resolved_to` = the table that holds the row,
+    `resolved_query_id` / `resolved_batch_id` = this batch, `rules_version_used` = the
+    batch's rules version, `resolved_at` = the batch's start. The write is
+    insert-if-absent on `dlq_key` (anti-join with the present keys, then the MERGE with an
+    exact expected count).
+  - **Never from what this attempt inserted.** The ids come from the tables, so a re-run
+    after a kill between the silver write and this step still writes them (its own
+    inserts are 0 there). After a kill behind the step, the entries are no longer open and
+    nothing is written. The Spark tests kill the batch after each write, for a silver and
+    a late valid copy, and assert one resolution in the end, written by whichever attempt
+    reached the step.
+  - Cost: the step first intersects the plan's accepted ids with D_open (a superset of the
+    answer). A batch with none reads no table and commits nothing, so a batch with no valid
+    copy pays only the D_open read that `read_d_open` used to do (`d_open_read_ms` now
+    times it here).
+  - A keyless entry (keyed by offset) is never in D_open, so a valid copy never resolves
+    it. An open id that is accepted but has no stream row of batch N is a state the
+    stream does not make. It means the id was accepted before, or is held by a replay row.
+    It is left open and logged as a WARNING. R9 reports that state.
+  - **No schema change.** The resolutions table has had every column since Phase 3
+    slice 3, and its comment already named `valid_copy`. No control-row column was
+    added: the step's counts go to the batch log (`valid_copy_open_accepted`,
+    `valid_copy_resolutions`, `..._inserted_this_attempt`, `resolutions_ms`).
+    `dup_of_dlq` and `late_dup_of_dlq` stay in the control row (R8's equations and R14 read
+    them) and are now always 0.
+- **Replay** is unchanged. It selects D_open at its own before-cut, so an entry a valid copy
+  resolved is never selected (Spark test). Replay needs the job quiescent (P == C == T)
+  plus the writer lease, so the stream and a replay never interleave. A replay row keeps
+  its DLQ entry's batch id, which is why the step reads stream rows only.
+- **R15** (verify, `oracle_dlq.r15_check`, `verify_manifest.r15_section`), for a v5 run
+  with bad copies:
+  - each `bad_first` id has exactly one row in S ∪ L, its DLQ entry, and exactly one
+    resolution: `valid_copy`, no replay id, `resolved_to` = the row's table, and the
+    resolving (query, batch) = the row's;
+  - each `valid_first` id has one row and no resolution;
+  - no `valid_copy` resolution exists for a run id that is not listed as `bad_first`;
+  - lake-wide, on every run: each `valid_copy` resolution has key `id:<event_id>`, no
+    replay id, a resolving batch, its keyed DLQ row, and exactly one stream row in the
+    table it names, from that batch.
+  A run without bad copies gets "not checkable" (with the lake-wide count), unless the
+  lake part fails. That a `valid_first` copy was counted in `rejected_dup_of_accepted` is
+  checked by `make smoke-validcopy`, which knows the batches: verify cannot tie a rejected
+  copy's bronze row to a silver batch. R14 stays as the detector, and must PASS.
+- **The two-phase send** (`simulator/main.py --two-phase`, `schedule.two_phase`). It is a
+  CLI flag only, not a config field, so the manifest is unchanged. Phase 1 sends the first
+  message of every pair: the bad copies (`bad_first`) or the paired originals
+  (`valid_first`). The run flushes, prints one `PHASE1 {json}` line (messages, ids,
+  unacknowledged) and waits for one line on stdin. On `go` it sends the rest. Any other
+  answer, or end of input, ends the run as interrupted (exit 130, manifest written).
+  The flag is refused without bad copies, in realtime pace, and with `--dry-run`.
+  `e2e/gated_send.py` drives it through `docker compose run -T` (stdin passes through:
+  probed with the local simulator image, no Kafka write).
+- **End to end.**
+  - `make smoke-validcopy` (`e2e/smoke_validcopy.py`, `simulator/config.validcopy.yaml`:
+    3 matches of 20-30 s, about half of the events with a bad copy, span at most 53 s < W)
+    runs V1 `bad_first`, then V2 `valid_first`. Each run is sent in two phases with the job
+    running. Before phase 2 the harness checks that the job decided every first message by
+    batch B1. After phase 2 it checks:
+    - V1: each copy's DLQ row is from a batch <= B1, and its valid row and its one
+      `valid_copy` resolution are from the same batch > B1;
+    - V2: the copies are `rejected_dup_of_accepted` in the batches after B1, with no DLQ
+      row and no resolution;
+    - verify: R0, R1-R3, R8, R9, R10a-c, R14 and R15 PASS.
+  - `make smoke-faults E2E_ARGS="--point after_resolutions"` (new point) and
+    `"--point after_silver --pair"` add P: a tiny run 30 minutes old in which every event
+    has a `bad_first` copy. Its bad copies are sent with the job running and
+    dead-lettered, and its valid copies are released while the job is down, so batch N
+    holds them (late, like B). While down: after_silver has no resolution of batch N yet;
+    after_resolutions has one per P id. After the restart: exactly one per P id from batch
+    N, `resolved_to` late, and the resolutions version moved by one commit (after_silver,
+    the re-run) or none (after_resolutions). The control row records the version it reads.
+    Verify P: all late, R14 and R15 PASS.
+  - The fault point fires only when this attempt inserted at least one resolution; its
+    marker records how many.
+- **Measuring.** `bench/cgroup_sampler.py` also reads `file` (the page cache) from
+  `memory.stat`, with the anon / file split at the highest `memory.current`: Kafka's memory
+  is reported in two parts, since page cache can be reclaimed and anon cannot.
+  `bench/smoke_measure.py --save-output` keeps a target's whole output.
+- **Tradeoffs and limits:**
+  - the step reads silver (pruned to the batch's on-time dates) and late only when the
+    batch has an accepted id that is open; with no bad copies that never happens;
+  - the WARNING case (an open id accepted before) is reported, not repaired: the stream
+    cannot tell which copy is right, and R9 fails on it;
+  - smoke-faults' P resolves to late only; `resolved_to = silver` is shown by
+    smoke-validcopy V1 and the Spark tests.
+- **Tests.**
+  - Unit: `tests/unit/test_validcopy.py` (46): the split, the gated run with a fake
+    producer, the stdin gate, the handshake with a real child process, the config's span,
+    the fault point, the harness's checks, R15's pure check, and the write order pinned
+    from the source. The fault tests in `test_faults.py` now expect the marker's new
+    field.
+  - Unit, after S5b.2's first try: `tests/unit/test_pair_send_order.py` (7) plays the whole
+    send order of the pair against a fake broker and checks every run's contiguity.
+  - Spark: `test_valid_copy.py` (11): the three orders, a late valid copy with a kill
+    after each write, the open ids left alone, a replay after a resolution, and verify on
+    v5 bad_first (late) and valid_first.
+  - Spark tests changed from "stranded" to "resolved": `test_dlq`, `test_dlq_recovery` (a
+    resolutions crash point), `test_dlq_verify`, and `test_dlq_oracle` (the R14 tamper now
+    builds a pre-5b lake by hand: R14 still fails on it).
+  - `test_gold` follows the new signatures.
+- **Gate.** Commit 28 `911c10a`: `make lint` exit 0; `make test-unit` exit 0, 1207 passed;
+  the Spark gate (D3.5: every Spark file that imports a changed module, directly or not; one
+  container each) ran 19 files, all PASS: `test_valid_copy` 11, `test_dlq` 10,
+  `test_dlq_recovery` 8, `test_dlq_verify` 4, `test_dlq_oracle` 31, `test_gold` 16,
+  `test_verify_manifest` 21, `test_verify_labels` 14, `test_verify_oracle` 25,
+  `test_gold_oracle` 8, `test_late_routing` 27, `test_silver` 12, `test_silver_stream` 7,
+  `test_slice6_pins` 7, `test_recorded_cut_reads` 3, `test_phase4_log_pins` 10,
+  `test_replay` 16, `test_maintenance` 9, `test_log_protect_op` 1; 0 OOM kills, 0 swap. The
+  largest test-container peak was 3.680 GiB of 4 GiB (`test_late_routing`, REPORTED;
+  3.722 GiB at commit 25).
+- **Harness fix after S5b.2's first try** (commit 29b `7301af1`, WHAT_BROKE). The first
+  `--point after_silver --pair` stopped before its kill: P's second phase came after B, C and
+  A', so P's offsets were not contiguous. P's valid copies now go right after the stop,
+  before any other send. The check is unchanged and batch N holds the same messages. Gate:
+  `make lint` exit 0; `make test-unit` exit 0, 1214 passed; no Spark test imports the file.
+- **The early exit cannot skip a re-run.** The step looks up only the plan's accepted ids that
+  are open. Those ids come from the batch's own bronze rows (`plan_batch` reads no silver or
+  late row), so they are the same on a re-run, whatever the killed attempt inserted. Shown by
+  `test_dlq_recovery.py::test_any_crash_point_then_rerun_equals_a_crash_free_run[silver write]`:
+  the re-run inserts 0 rows and must still make exactly one resolutions commit.
+- **Landed (live runs S5b.1 at `55eb551`, S5b.2-S5b.5 at `7301af1`, 2026-12-21):**
+  - **S5b.1** `make smoke-validcopy`: PASS (767 s). V1 `bad_first`: 20 events, 10 bad copies
+    dead-lettered by batch 348, 10 valid copies accepted into silver by batch 349 with 10
+    resolutions. V2 `valid_first`: 17 events, 8 bad copies counted as
+    `rejected_dup_of_accepted`, 0 resolutions.
+  - **S5b.2** kill between silver and resolutions: PASS (1391 s). Batch 357 was killed (exit
+    137) with P's 14 valid copies in late and 0 resolutions. The re-run inserted 0 data rows
+    and wrote the 14 resolutions in one commit (version 12 -> 13).
+  - **S5b.3** kill between resolutions and the control row: PASS (1380 s). Batch 360 was
+    killed with the 14 resolutions written. The re-run wrote none (version 14 -> 14).
+  - In both: one control row for the batch, the expected row counts in every table, 0 orphan
+    files with rows, P all in late, R14 and R15 PASS.
+  - **S5b.4** `make smoke-replay`: PASS (1029 s) on a lake with 50 `valid_copy` resolutions: 31
+    of 44 selected entries replayed, R12 PASS.
+  - **S5b.5** `make gold` (run 15) and `make verify LAYER=gold`: PASS. The sampled
+    `make verify LAYER=all VERIFY_ARGS="--gold --all-replays"`: PASS in 732 s over 10 replays
+    and 15 gold runs. **It filled its 2 GiB limit** (anon 1.980 GiB) and swapped 23 MiB, with
+    no OOM kill (REPORTED; S2.5 swapped 7.0 MiB).
+  - Job: at most 1.919 GiB (S5b.3), heap at most 0.656 GiB. Kafka: at most 0.919 GiB of 1 GiB
+    sampled, of which anon 0.579 and file cache 0.326. 0 OOM kills in every container.
+  - Afterwards the lake has 408 resolutions for 408 keys: 358 by replays, 50 by valid copies
+    (10 to silver, 40 to late). `make spark-stop`: exit 0.
+- **After S5b.5 (owner, 2026-12-21): verify's container limit goes 2 -> 2.5 GiB**
+  (`SPARK_TOOLS_MEM_LIMIT`, default 2560m). This replaces D3.8's Q1 A (2g).
+  - Why: the final gate runs this same verify over an even longer history. At 2 GiB it fits
+    only by swapping, and an OOM kill there is a STOP (D4.0, rule 5).
+  - verify's heap stays 1g: the extra 0.5 GiB is room for native memory.
+  - Budget: Kafka 1 + job 3 + verify 2.5 = 6.5 GiB of limits, exactly the laptop's line, so
+    there is no room for a third Spark container beside them.
+  - Whether 2.5 GiB holds, and what fills verify's non-heap memory, is measured in slice 6
+    (NMT on verify's JVM during one full audit).
+
+### D4.6 Native Memory Tracking: where Spark's memory outside the heap goes (2026-12-21)
+Plan `docs/plans/phase4-plan.md` section 11 (slice 6); the owner's answer to slice 5b (0c).
+- **Why.** Three measurements ended in "native memory, cause not known": a test JVM's 485-700 MB
+  that no JVM counter covers (D3.5), the job's step after the warm-up (WHAT_BROKE, Phase 3
+  slice 3), and verify filling its 2 GiB limit (D4.5). The long chaos runs of slices 7-8 should
+  not start without knowing what grows.
+- **Words.** The *heap* is where Java objects live (`-Xmx` caps it). *Native memory* is
+  everything else the process holds: class metadata (metaspace), thread stacks, compiled code,
+  the garbage collector's own tables, buffers. *NMT* (Native Memory Tracking) is the JVM's
+  own count of it, by category. *Anon* is a container's memory that is not file cache.
+- **The option.** `SPARK_NMT=summary` (`make <target> NMT=1`) puts
+  `-XX:NativeMemoryTracking=summary` on the JVM's command line, through
+  `spark.driver.extraJavaOptions` (`streaming/config.py`, `streaming/spark_session.py`; the
+  Spark tests' own session too). It is **off by default**, and any other value is refused.
+  - Compose passes it to `spark` and `spark-tools`. `NMT=1` must be on **every** command of a
+    sequence: without it, `up -d` sees another setting and recreates the job's container.
+  - Only `summary`: `detail` also keeps call sites and costs more.
+- **The sampler** (`e2e/nmt.py`) makes one `docker exec` per container every 30 s, in this
+  order: the cgroup's anon; threads and RssAnon of each java and python process; a JVM's
+  biggest thread groups by name; then `jcmd VM.native_memory summary` for each JVM with NMT.
+  - `rest = anon - NMT committed (every JVM) - Python's RssAnon`: what no counter covers. It
+    can be negative (committed memory that was never touched), and there is no rest unless
+    every JVM of the container was read.
+  - jcmd is a JVM of its own (about 20 MB for 0.4 s, probed). It starts after anon is read, so
+    a reading never counts it, but the container's peak can.
+  - jcmd attaches with SIGQUIT, which would end a JVM that has no handler for it yet. The
+    script reads the handler mask in /proc first and skips such a JVM. This matters for
+    slice 7, which kills and restarts the job all the time.
+  - The parser refuses a summary whose categories do not add up to its total, so a category it
+    does not know cannot go missing silently.
+  - It runs beside the memory samplers of `bench/smoke_measure.py`, smoke-late and
+    smoke-faults. Without NMT it still reports threads and RssAnon.
+- **Rule fixed before the measurement** (plan section 11): NMT stays on for slices 7-8 if the
+  job's memory lines hold with it and its own category is at most 50 MB committed (read as
+  50,000,000 bytes, the stricter reading). Otherwise it is off, and that is REPORTED.
+- **Gate of commit 32 (`a68b993`, 2026-12-21): PASS.** `make lint` exit 0; `make test-unit` exit 0
+  (1244 passed). All 26 Spark test files, because the tests' shared `conftest.py` changed: one
+  container each, 4 GiB limit, NMT off, 292 tests passed, 0 OOM kills, 0 swap, 3 h 25 min.
+  - Highest anon peaks: test_late_routing 3.769 GiB, test_dlq_recovery 3.129, test_valid_copy
+    3.104, test_verify_labels 3.088, test_dlq_oracle 3.080, test_verify_oracle 3.079. Every
+    other file stayed under 3 GiB.
+- **Landed (live, 2026-12-21, NMT on throughout): every run PASS**, no memory line crossed, 0 OOM
+  kills, 0 swap.
+  - **S6.1** 5 x `make smoke` on one Spark start, then `make smoke-late`, then `make spark-stop`
+    (exit 0). Job peaks (docker stats): 1.241, 1.488, 1.538, 1.598, 1.690 GiB, then 2.537 in
+    smoke-late (line 2.8). Growth after the warm-up: +0.060 (3 -> 4) and **+0.092 (4 -> 5), just
+    under the 0.1 line**. Heap at most 1.184 GiB, GC at most 0.48 %.
+  - **S6.3** the full audit (`LAYER=all --gold --all-replays`, 10 replays, 15 gold runs): PASS in
+    678 s. **Verify's 2.5 GiB limit holds:** peak 2.202 GiB, 0 swap (S5b.5 filled 2 GiB and
+    swapped 23 MiB on the same 10 replays and 15 gold runs).
+  - **S6.2** `test_late_routing` with NMT: 27 passed, anon 3.732 GiB of 4 (3.769 without NMT).
+- **Where the memory goes** (MiB, at each run's highest reading):
+
+  | | Job, smoke 1 | Job, smoke 5 | Job, smoke-late | Verify, audit | Test JVMs |
+  |---|---|---|---|---|---|
+  | Anon | 1242 | 1705 | 2560 | 2206 | 3804 |
+  | Java heap (committed) | 472 | 686 | 1324 | 1010 | 2266 |
+  | Counted by NMT outside the heap | 491 | 563 | 712 | 528 | 988 |
+  | Python | 112 | 112 | 113 | 162 | 153 |
+  | Rest: no counter covers it | 166 | 344 | 411 | 506 | 396 |
+
+  - Outside the heap, the biggest categories in smoke-late are metaspace 253, code 157, GC 106
+    and thread stacks 52.
+  - The rest is inside the java process: java's own RssAnon minus NMT's total gives nearly the
+    same number. So it is memory native code takes without NMT seeing it. Which code is
+    UNVERIFIED (candidates: compression libraries, and freed memory the C allocator keeps).
+  - From smoke 1 to 5 the job grew 463 MiB: heap 214, rest 178 (most of it by smoke 3), other
+    counted memory 72. **The 4 -> 5 step is mostly heap** (+74 of +90 MiB), which `-Xmx1536m` caps.
+  - Threads: at most 581 in the job, about 90 once it is idle. They are pools that Spark fills
+    and lets go; stacks cost at most 64 MiB.
+  - The test container's peak is **two JVMs at once**: the start-up tests of `test_late_routing`
+    run the real pipeline in a subprocess (about 500-640 MiB) beside the session's JVM.
+- **NMT stays on for slices 7-8** (the rule above): the job's lines held, and NMT's own category
+  was at most 21.9 MiB in the job, 16.2 in verify and 19.4 in the test JVM.
+- **smoke-late against runs without NMT.** The plan's reference, the Phase 3 gate (2.417 GiB), was
+  the lowest of four earlier runs: 2.417, 2.458, 2.491 (S2.3) and 2.556. With NMT: 2.537, inside
+  that range. Against S2.3 it is +0.046 GiB (docker stats) or +0.061 (the cgroup's own peak, which
+  has file cache: 2.502 -> 2.563). One run each, so this is not a measured cost of NMT.
+
+### D4.7 Chaos rounds: the job is killed at seeded random moments (2026-12-21)
+Plan `docs/plans/phase4-plan.md` section 12 (slice 7); the owner's additions are in 0c and 0d.
+- **Why.** `make smoke-faults` (D2.6, D3.10, D4.5) kills the job at write boundaries that we
+  chose. A bug between them, or one that needs several kills in a row, would not show. Here the
+  moments are random, and each start has to clean up after the stop before it.
+- **A round** (`e2e/chaos.py`, `make chaos E2E_ARGS="--round N"`): ten times start the job, wait,
+  stop it. Then a last start until everything sent is through silver, a graceful stop, and the
+  judging. Eight stops come 0-60 s after both queries logged "query started"; two come 1-40 s
+  after the container's start, inside the start-up.
+
+  | Round | Seed | Stops | Data sent meanwhile |
+  |---|---|---|---|
+  | R1 | 20261221 | 10 SIGKILL | realtime run: late events, 5 % duplicates, 5 s shuffle (247 messages, 8.9 min) |
+  | R2 | 20261222 | 10 SIGKILL | a bad_first run whose valid copies go to silver, and 3 smoke-config runs |
+  | R3 | 20261223 | 5 SIGTERM, 5 SIGKILL | as R1, another seed (242 messages, 8.7 min) |
+  | R4 | 20261224 | 10 SIGKILL, all after "query started" | one backfill run at 0.4 messages/s; only by the coverage rule |
+
+- **Random, but fixed before any round.** The seeds are the date and the three numbers after it,
+  not chosen by trying. Every stop and every data seed follows from them, and
+  `tests/chaos/test_chaos_plan.py` pins all four schedules. A round is never run twice: the
+  harness refuses if a manifest with one of its data seeds exists.
+  - Tradeoff: a kill's exact place still depends on the laptop's timing. So the harness reads
+    where each stop landed, and does not claim that a seed reproduces it.
+- **Where a stop landed** is read from what it left behind: start-up (not both "query started"
+  lines), inside a silver batch (`offsets/N` without `commits/N`), inside a bronze batch, or idle.
+  Both queries run at once, so one stop can count for silver and bronze. For a silver batch the
+  last completed write comes from the tables' versions against the control row of batch N - 1.
+- **Coverage rule, fixed before any round:** R1-R3 together need at least 5 stops inside a silver
+  batch, 3 inside a bronze batch and 4 in start-up. If not, R4 runs once; no further round.
+- **R2's sends** (four for ten stops) happen while the job is down, before the running stops whose
+  drawn delay is nearest 18 s, the middle of the first silver batch after a restart. The sends
+  are placed after the draw; the stops do not move.
+- **The judge** (`e2e/chaos_judge.py`) uses two independent readers. A problem in either is a STOP.
+  - verify's oracle for every run (R0-R12, R14, R15), and gold with R13. R4/R5 may be "not
+    checkable" for a run whose events waited longer than the watermark during the restarts (D4.2).
+    The last smoke-config run is the newest in event time, so there they can be judged.
+  - A count without Spark, from the Delta logs: every delivered id exactly once in silver ∪ late,
+    bronze rows == delivered messages, and no offset, id or batch twice in the whole lake.
+  - Every start must be accepted, SIGKILL must give exit 137 without an OOM kill, SIGTERM exit 0.
+    **143 is accepted, and reported, only before the stop handlers are in place** and with
+    nothing written (owner, 0c).
+  - `tests/chaos/` plants a lost event, duplicates and a refused restart in rounds that else PASS,
+    and checks that each FAILs. A fake job drives all four rounds through the harness.
+- **Restarts are `docker start`** of the same container, so its settings (NMT on) stay. Only a
+  round's first start goes through Compose.
+- **At the first problem the round halts:** the job is not started again and nothing is re-run.
+- **Memory:** the lines of D2.5 (container 2.8 GiB, heap 1.6 GiB, GC 10 %) per start-to-stop
+  segment. The growth line needs warm-up runs on one Spark start, so it does not apply here.
+- **Landed (live rounds S7.1-S7.3 at `23e25a6`, 2026-12-21; the owner's answer is plan 0e):**
+  - **S7.0** `make lake-backup BACKUP=pre-chaos`: `data/backup/20261221T203239Z-pre-chaos`,
+    12,781 files, 87,337,291 bytes. An independent sha256 comparison found its 12,773 lake and
+    checkpoint files equal to the live ones.
+
+    | Round | Runs: ids found / expected, none twice | Verify | Gold | Time | Result |
+    |---|---|---|---|---|---|
+    | R1 | long run 236/236, smoke 13/13 | PASS × 2 | run 16, R13 PASS | 24.9 min | PASS |
+    | R2 | pair 20/20, smoke 13/13, 14/14, 14/14 | PASS × 4 | run 17, R13 PASS | 30.7 min | PASS |
+    | R3 | long run 227/227, smoke 14/14 | PASS × 2 | run 18, R13 PASS | 22.0 min | **FAIL**: halted on its last read |
+
+  - **Round 3's evidence keeps FAIL** (owner, 0e). Its data checks all passed:
+    - both runs verified PASS, with every id once and bronze rows equal to messages;
+    - the lake had no duplicate offset, id or control row;
+    - gold's R13 passed.
+
+    Then the harness halted on its last read, the end-of-round table state
+    (`ArrowInvalid('Parquet file size is 0 bytes')`). Two stops had left orphan files of 0
+    bytes in the control table. The reader is fixed (commit 36, WHAT_BROKE). Round 3 was not
+    run again, and the two files stay.
+  - **Over all 30 stops:**
+    - every SIGKILL exited 137 and every SIGTERM exited 0, with no early 143;
+    - every restart was accepted;
+    - no OOM kill and no swap;
+    - at most 1.792 GiB job container, 0.700 GiB heap and 2.1 % GC.
+  - **Coverage** (the rule fixed before the rounds): 16 stops inside a silver batch (5
+    needed), 7 inside a bronze batch (3 needed), 6 in start-up (4 needed) and 8 idle. R4 was not
+    needed.
+  - **Every stop that came with a silver batch in flight** (P > C), its batch, and that batch's
+    control rows at the end. Batches are of silver query `667ca428`.
+    - **In flight before:** the batch was already in flight at the previous stop, so the start
+      that this stop ended was re-running it. This is `rerun` in the evidence files; the
+      slice 7 report's legend for it was wrong.
+    - The column does not say what the next start did. Every batch a stop left in flight ran
+      again at the next start, and the last column shows each one ended with exactly one
+      control row.
+    - Last write: the last completed write of that batch.
+
+    | Stop | Signal | Landed | Last write | Batch | In flight before | Control rows at the end |
+    |---|---|---|---|---|---|---|
+    | 1.3 | KILL | silver batch | none | 391 | no | 1 |
+    | 1.4 | KILL | silver + bronze batch | none | 391 | yes | 1 |
+    | 1.5 | KILL | silver batch | none | 392 | no | 1 |
+    | 1.6 | KILL | silver batch | late | 392 | yes | 1 |
+    | 1.7 | KILL | silver batch | late | 392 | yes | 1 |
+    | 1.8 | KILL | silver batch | late | 393 | no | 1 |
+    | 2.5 | KILL | silver batch (the pair's 11 valid copies) | none | 396 | no | 1 |
+    | 2.7 | KILL | silver batch | none | 397 | no | 1 |
+    | 2.8 | KILL | start-up, 397 pending | none | 397 | yes | 1 |
+    | 3.1 | TERM | silver batch | none | 400 | no | 1 |
+    | 3.2 | TERM | silver batch | silver | 401 | no | 1 |
+    | 3.3 | KILL | silver + bronze batch | silver | 401 | yes | 1 |
+    | 3.4 | KILL | silver + bronze batch | silver | 401 | yes | 1 |
+    | 3.5 | KILL | silver + bronze batch | none | 404 | no | 1 |
+    | 3.6 | KILL | silver + bronze batch | none | 404 | yes | 1 |
+    | 3.7 | TERM | silver + bronze batch | silver | 404 | yes | 1 |
+    | 3.8 | KILL | silver + bronze batch | silver | 404 | yes | 1 |
+    | 3.9 | TERM | start-up, 404 pending | silver | 404 | yes | 1 |
+    | 3.10 | TERM | start-up, 404 pending | silver | 404 | yes | 1 |
+
+    The other 11 stops had no silver batch in flight: 8 idle, and 3 in start-up (1.1, 1.2,
+    2.4). Batch 404 was in flight at six stops in a row, and batch 401 at three.
+  - **What R2 showed, and what it did not.** Stop 2.5 hit batch 396, which held the pair's 11
+    valid copies, before its first write. After the restart, all 11 resolved to silver.
+    - A crash *between silver and resolutions* was therefore not shown live for valid copies
+      going to silver. That case is shown live only for valid copies going to late (S5b.2,
+      D4.5).
+    - For silver, it is shown only by the Spark test
+      `test_dlq_recovery.py::test_any_crash_point_then_rerun_equals_a_crash_free_run[silver
+      write]`, in which batch 2's valid copy of `d0` goes to silver.
+  - **"Not checkable" (REPORTED):**
+    - R4/R5 on the long runs: labels may not hold, the run spans several batches and more than
+      the watermark;
+    - R4/R5 on the pair: a bad-data run;
+    - R4/R5 on R2's first two smoke runs: not isolated. Every last smoke run passed R4 and R5;
+    - R11 on runs with copies;
+    - R15 on runs without bad copies.
+  - **Memory and NMT** (REPORTED; no line crossed):
+    - verify and gold containers peaked at 1.05-2.18 GiB of 2.5;
+    - Kafka sat at its 1 GiB limit through file cache, with anon 0.63-0.66 GiB.
+    - At the job's highest anon (1468-1642 MiB):
+      - NMT counted 1157-1370 MiB, of which heap 624-820;
+      - Python held 54-112 MiB;
+      - the rest was 199-218 MiB (at most 279 MiB in a round);
+      - NMT's own cost was 18-19 MiB;
+      - up to 478 Java threads.
+  - **Left behind by the stops (REPORTED):**
+    - silver: 1 orphan with 20 rows;
+    - late: 1 orphan with 1 row, and 9 empty;
+    - dlq: 1 empty;
+    - control: the 2 unreadable 0-byte ones.
+
+    Two stray Delta log temp files also stay, `late/_delta_log/.00000000000000000100.json.<id>.tmp`
+    (R1) and `silver/_delta_log/.00000000000000000371.json.<id>.tmp` (R2). A kill landed inside
+    a commit's temp-file write, and both logs still read.
+  - **Times:**
+    - after a start, "query started" came in 41-58 s, once in 106.75 s (cause UNVERIFIED);
+    - the last start was at rest after 25.8-50.5 s.
+
+### D4.8 Broker chaos: Kafka is stopped six times under load (2026-12-22)
+Plan `docs/plans/phase4-plan.md` section 13 (slice 8); the owner's additions are in 0d and 0e.
+- **Why.** Slice 7 stops the job; here its source goes away. Two promises are tested: a message
+  Kafka acknowledged is never lost, and the job goes on (or is started again) without a lost or
+  doubled event.
+- **The round** (`e2e/chaos_broker.py`, `make chaos-broker`; round 5, seed 20261225, the next
+  number after R4). Which three stops are SIGKILL, every delay and every down time come from the
+  seed; `tests/chaos/test_chaos_broker.py` pins them.
+
+  | Stop | How | When | Held down |
+  |---|---|---|---|
+  | 1 | SIGKILL | 50.54 s into the send, the job and the broker both working | 6.14 s |
+  | 2 | `docker restart` | 45.54 s after both work again | |
+  | 3 | SIGKILL | 30.19 s after both work again | 0.02 s |
+  | 4 | SIGKILL | 2.25 s after bronze's "query started", a run unread | 8.16 s |
+  | 5 | `docker restart` | 0.45 s after bronze's "query started", a run unread | |
+  | 6 | `docker restart` | 3.82 s after bronze's "query started", a run unread | |
+
+  - Stops 1-3 come while a realtime run is sent (config.chaos.yaml: late events, 5 % duplicates,
+    5 s shuffle). For stops 4-6 the job is stopped, a small run is sent, and the job starts.
+  - An outage should stay under 60 s, half the producer's delivery timeout (120 s); a longer
+    one is REPORTED. It counts from the moment the stop is sent, because a graceful stop closes
+    the broker's listeners seconds before its container exits.
+- **A stop counts only if it is proven** (owner, 0d): Docker's events show one exit with the
+  right code (137 for SIGKILL; 0 or 143 for a graceful stop), no OOM kill, and the container has a
+  new start time. Anything else halts the round.
+  - Docker keeps only its last 256 events, about one minute here, because every health check and
+    sampler `exec` is an event. So a listener writes them to a file during the round. If its
+    stream broke, that last minute is asked instead, and the evidence says so.
+  - A killed broker is started only once Docker says it is down: `docker start` before that does
+    nothing, and the broker would stay down.
+- **Did the producer hit the outage?** Kafka stores when the client created a message
+  (CreateTime), and the simulator logs when each acknowledgement came. A stop was exercised if a
+  message created before the broker answered again was acknowledged after its exit, and waited
+  at least 0.5 s. If there is none, the stop is REPORTED as not exercised; it is not a failure.
+  For stops 4-6, the record is how many of the run's messages bronze had not committed.
+- **Who lost it?** Every run is read back from Kafka and compared with its manifest and the lake.
+  An acknowledged id that is not in the topic: lost by Kafka. In the topic but not in the lake:
+  lost by the job. Both are a STOP. End offsets that go back after a stop are an early alarm only:
+  new messages can hide a small loss.
+- **The job may end with exit 1** when its broker goes away (D2.3: one failed query stops both).
+  The harness starts it again when the broker answers, and counts these restarts. Any other end,
+  or an exit 1 with no broker stop sent during that start, is a STOP. The evidence keeps the
+  error and the time since the broker was back, so that a failure the outage does not explain
+  shows (REPORTED).
+- **Else judged as D4.7:** verify and the count without Spark for every run, no duplicate in the
+  lake, gold and R13, the memory lines per start of the job.
+- **The code that stops Kafka is in `e2e/chaos_broker.py`**, not in `e2e/docker_ops.py` as the plan
+  listed: two Spark test files import `docker_ops` through `maintenance_run`, so D3.5 would add
+  them to this commit's gate for code they never use (owner, 0f).
+- **The laptop must stay awake.** On battery it goes to standby after 3 minutes without a key
+  press, and everything in WSL stands still with it. On 2026-12-22 that happened during two Spark
+  test files (Windows' power events; the wall clock then ran 210 and 248 s ahead of pytest's). In
+  a round, timeouts could then look like failures. So the live batch waits for mains power, where
+  the laptop never sleeps, and every round records `clock_jump_s` (REPORTED).
+- **Limit:** `acks=all` with one broker means the message is in the broker's page cache, not on
+  disk. A process kill keeps that cache; a crash of the machine could lose it. Not tested.
+- **Landed (live, S8.0-S8.2 at `8220518`, 2026-12-22): PASS.** Every event once, no memory line
+  crossed, nothing run twice.
+  - **S8.0, the copy of Kafka's volume** (`valkyrie_kafka-data`): a graceful stop (exit 143), then
+    `data/backup/20261222T092446Z-pre-broker-chaos-kafka.tgz`. Read back from the archive, 406 of
+    406 files have the same sha256. The end offsets were the same before and after.
+  - **S8.1, round 5:** PASS in 31.9 min, 309 messages with 292 ids.
+
+    | Stop | Exit | Answered after | What the outage hit |
+    |---|---|---|---|
+    | 1 SIGKILL | 137 | 27.72 s | 14 messages waited, at most 27.14 s; bronze waited 22.5 s to plan a batch |
+    | 2 `docker restart` | 143 | 12.23 s | 9 messages, at most 9.85 s; bronze waited 11.5 s to plan |
+    | 3 SIGKILL | 137 | 19.23 s | 14 messages, at most 17.14 s; bronze waited 11.8 s to plan |
+    | 4 SIGKILL | 137 | 26.65 s | a running read: batch 518 was planned, its 13 rows came after the outage |
+    | 5 `docker restart` | 143 | 10.53 s | bronze waited 10.9 s to plan batch 519 (12 rows) |
+    | 6 `docker restart` | 143 | 12.31 s | **no read:** batch 520 had committed its 10 rows 0.19 s before the stop |
+
+  - **Stop 6 came too late for the read.** Its evidence says `unread: 10`, because the harness
+    counts from Spark's checkpoint, and Spark writes that after the table's commit (here 0.29 s
+    after). So a stop inside a running read was shown once (stop 4), not three times. Since
+    slice 8b the harness counts from bronze's table instead (D4.9).
+  - **Nobody lost anything.** 309 messages acknowledged, 309 in Kafka, 309 bronze rows. Each of the
+    292 ids is once in silver (280) or late (12). No delivery failed, no end offset went back.
+    - When the broker died, its last acknowledgement was 0.83 s old in stop 1, 1.84 s in stop 3.
+    - Kafka's log says that it repaired its files after each SIGKILL ("no clean shutdown file was
+      found"; 56 logs in 0.7-1.1 s), and skipped that after each graceful stop.
+    - Lake-wide, bronze holds each of the topic's 16,472 offsets exactly once.
+  - **No outage ended the job:** its Kafka clients retried until the broker was back. So the
+    restart after an exit 1 is tested only with fakes, and no outage longer than 28 s was tested.
+  - **Judged:** verify PASS for the four runs; gold run 19, R13 PASS; 34 silver batches (406-439),
+    one control row each.
+    - "Not checkable" (REPORTED): R4/R5 on the long run (labels may not hold) and on the first two
+      small runs (not isolated), while the last small run passed both; R11 on the long run
+      (copies); R15 (no bad copies).
+  - **S8.2, the full audit** (`LAYER=all --gold --all-replays`, 10 replays, 19 gold runs): PASS in
+    658 s. Its container peaked at 2.083 GiB of 2.5 (S6.3: 2.202).
+  - **Memory** (no OOM kill, no swap):
+    - **The job peaked at 2.705 GiB, its highest so far** (docker stats; line 2.8). The cgroup's own
+      peak was 2.727. In smoke-late (S6.1) it was 2.537.
+      - The difference is the heap: 1,530 of its 1,536 MiB were committed, 206 more than in
+        smoke-late. All the rest together was a little lower than there.
+      - So the heap cannot grow further. What a longer run would add outside it is not known.
+      - Heap in use was at most 1.347 GiB, GC 2.1 %.
+    - **Kafka's broker holds 0.41-0.48 GiB of anon:** 0.481 before S8.0's stop (two days up), 0.425
+      when it answered again, 0.410 a minute later, 0.417 after the round.
+    - The 0.63-0.66 GiB in D4.7 are the highest readings of each round, and they include other Java
+      processes in Kafka's container: its health check (every 10 s) and the harness's
+      `kafka-get-offsets.sh`. Measured: 0.43 GiB with the broker alone, up to 0.54 with one of
+      them, up to 0.64 with both.
+  - **Left behind (REPORTED):** 10 empty orphan files in late. No standby: `clock_jump_s` was 0.
+
+### D4.9 A recreated Kafka topic is refused (2026-12-22)
+A *topic ID* is a UUID that Kafka gives a topic when it is created. If `game-events` is deleted and
+created again, the name is the same and the ID is not. The offsets start at 0 again, but the job's
+checkpoint still holds the old ones.
+- **Why it matters.** Spark's Kafka source (connector 4.1.4) never looks at the ID (read from its
+  bytecode). It only compares offsets, per partition:
+  - the new topic ends before the checkpoint's offset: "offset was changed", exit 1;
+  - it has grown past that offset: Spark reads on from there. The new topic's first messages are
+    skipped, and nothing says so. **This silent loss is what the check is for.**
+- **The job checks at its start** (`streaming/topic_guard.py`), after the checkpoint guard and
+  before bronze's table is touched. It reads the ID through the Java AdminClient in Spark's JVM, and
+  keeps it in `data/checkpoints/bronze/_topic_id.json`:
+
+  | What it finds | What it does |
+  |---|---|
+  | no file | stores the ID, and logs that this start was not checked |
+  | the same ID | starts |
+  | another ID | refuses, exit 2, nothing written |
+  | a file that does not read | refuses, exit 2; the file is never overwritten |
+  | Kafka does not answer | tries again for up to 30 s, then exit 1 (exit 2 if silver refuses, see below) |
+
+  A stop request ends that wait after the try in progress (at most 5 s), and the job exits 0. It has
+  to: bronze's start-up step alone takes up to 22 s, and Docker kills the job 60 s after asking it
+  to stop (D4.3).
+- **A silent Kafka must not hide a refusal.** Before this slice the job started its checks without
+  asking Kafka anything, so a wrong silver setting was refused (exit 2) even with Kafka away. The
+  topic check comes before silver's guard, so it would have ended the job first, with exit 1.
+  Therefore, if Kafka stays silent, silver's guards (they only read) run before the job gives up,
+  and a refusal wins. They are not simply moved to the front: silver's start-up step takes 15-16 s
+  in the live job, and running its guard twice would slow down every start.
+- **The harness checks too.** Manifest v6 carries the ID that the simulator read before it sent, and
+  bronze's status file carries the one the checkpoint is bound to. The catch-up guard (D1.16) wants
+  them equal:
+  - v1-v5 manifests have no ID: "not checked", and the output says so;
+  - a v6 run is refused if the IDs differ, if the manifest has none, or if the status file has none.
+    Otherwise a bug could switch this check off and nobody would notice (owner, 2026-12-22).
+  - `make smoke-faults` and the chaos rounds judge from checkpoints, not from the status file. For
+    them the job's own refusal counts.
+- **Two spellings of one ID.** confluent-kafka prints base64 (`F/rleh6QQ+G9C3/3+lxn9w`), Kafka and
+  Java print base64url (`F_rleh6QQ-G9C3_3-lxn9w`). `common/topic_id.py` turns both into Kafka's
+  own. It refuses the all-zero ID, which means "no ID".
+- **What to do after a refusal. THIS RECOVERY HAS NOT BEEN TESTED.** The refusal prints it:
+  1. Stop everything that sends to the topic.
+  2. If Kafka's old data can be restored (its volume), restore it. The old ID comes back with it, and
+     the job starts as before.
+  3. If not: move bronze's checkpoint aside (do not delete it). Create a topic with a **new name**.
+     Start the job once with that `TOPIC_NAME` and `BRONZE_ALLOW_REBUILD=1`. Send the messages of
+     the recreated topic again, to the new one.
+
+  Why a new name: a message's identity in bronze is (topic, partition, offset), and so is the key of
+  a dead-letter row without an event id. Under the old name, offset 0 would exist twice. Deleting
+  `_topic_id.json` instead only hides the problem: the next start stores the new ID, unchecked.
+- **Limits.**
+  - **The ID is checked at the start only.** A topic that is recreated while the job runs is found at
+    its next start, not before.
+  - The first start with this code cannot check anything. It stores the ID it finds. For this lake it
+    was compared by hand: today's topic is `F_rleh6QQ-G9C3_3-lxn9w`, and all 4,141 messages still in
+    Kafka have the same text as bronze's row at the same offset.
+  - Older code cannot read v6 manifests.
+- **`make smoke-recreate`** shows it live on a scratch topic and lake, in job containers of its own:
+  the ID is stored; the same topic starts; the recreated one is refused and no file changes; and, with
+  the refusal turned off, both of Spark's behaviours above (REPORTED).
+  - Turning it off needs `VALKYRIE_FAULT_TOPIC_ID_CHECK_OFF=1` and a checkpoint under
+    `/data/scratch/`. No compose file has the variable, and `make faults-config-check` would find it.
+  - It holds the only code in the project that deletes a topic. That code refuses every name except
+    `game-events-p4-recreate` (unit test).
+- **Broker stops are now counted from bronze's table** (owner, 2026-12-22; the reason is D4.8's stop
+  6). Unread = the run's messages minus the rows that bronze's commits had added by then, by the
+  time of each commit file. A stop is *exercised* if something was still unread when the broker
+  answered again. If not, it came too late: REPORTED as not exercised, never a failure.
+- **Round 6, `make chaos-gate`,** is the final gate's short round (plan section 14): 5 SIGKILLs (4
+  while running, 1 in start-up) during a realtime run, then 2 `docker restart` of the broker. Its
+  seed is 20261226, fixed here before it runs. Round 5 drew its delays, and one stop came after the
+  read. These two are sent as soon as bronze has planned the batch with the backlog.
+- **Alternatives not taken:** the cluster's ID (it stays the same when a topic is recreated); the ID as
+  a column in bronze (a schema change for something that is one value per checkpoint); a check in
+  every batch (one more Kafka call each time, for a rare operator error).
+- **Landed (live, S8b.1-S8b.2 at `3a5023d`, 2026-12-22): PASS.**
+  - **S8b.1, `make smoke-recreate`,** 5.1 min, 33 messages on the scratch topic:
+
+    | Start | Result |
+    |---|---|
+    | 1, a new checkpoint | stored the ID. Kafka, the file, the manifest and the status file agreed |
+    | 2, the same topic | started |
+    | 3, the topic deleted and created again | **refused, exit 2, after 11.6 s; 0 of 48 files changed** (sha256) |
+    | 4, refusal off, new topic shorter (ends at 5, checkpoint at 13) | exit 1, "offset was changed", no new row |
+    | 5, refusal off, new topic grown to 20 | **no error, and 13 messages never read** (5 of 5 in the second run, 8 of 15 in the third) |
+
+    - Start 5 is the silent loss, shown once. Verify found the 13 missing ids, and the catch-up guard
+      refused the run.
+    - The live topic, checkpoints and table versions were the same before and after.
+  - **S8b.2, `make smoke`:** PASS, 13 messages, 13 ids. The job's first start with this code logged
+    "THIS START WAS NOT CHECKED" and stored `F_rleh6QQ-G9C3_3-lxn9w`: the ID that was compared by hand.
+    So nothing was missed. Job peak 1.248 GiB.
+  - **Left in place:** the scratch topic, `data/scratch/p4-recreate/` and `manifests/p4-recreate/`.
+  - **Not tested:** the recovery steps above, and a topic recreated while the job runs.
+  - **Gate:** lint 0; 1489 unit and chaos tests; faults-config-check 0; all 27 Spark test files, 298
+    tests, one container each, 0 OOM kills, 0 swap, 12,465 s. The commit's tree is the tested one.
+
+### D4.10 The final Phase 4 gate (2026-12-23)
+Plan `docs/plans/phase4-plan.md` section 14, run at `f404148` on 2026-12-22 and 23 with a clean `git status`.
+The last code commit is `3a5023d`; the commit after it changes only README.md and docs/DECISIONS.md.
+Outputs: `docs/evidence/phase4/gate/`.
+- **Results (VERIFIED): PASS.**
+  - `make lint` and `make test-unit` (1489 passed; 1490 since `d50be50`, see below) exit 0, also in a fresh
+    clone; `make faults-config-check` prints 0.
+  - 298 Spark tests in 27 files, one JVM each, all passed: 12,465 s, 0 OOM kills, 0 swap, highest anon
+    3.622 GiB of 4. **The suite ran in slice 8b,** on the tree of `3a5023d`. It counted for the gate
+    because only docs had changed since (owner, 0h).
+  - The live batch, 12 commands: 1,233 messages, 8 SIGKILLs of the job, 2 restarts of Kafka. Every event is
+    stored exactly once, and every command passed.
+  - `make verify LAYER=all VERIFY_ARGS="--gold --all-replays"`: PASS in 726 s. R12 all 9 parts 0 over 11
+    replays, R13 all 7 parts 0.
+  - `make log-check`: 10 of 10 tables complete and protected.
+- **Round 6 (`make chaos-gate`, seed 20261226): PASS in 27.1 min,** 268 messages.
+
+  | Stop | Landed | Last write | Silver P / C |
+  |---|---|---|---|
+  | 1 SIGKILL | silver batch | silver | 476 / 475 |
+  | 2 SIGKILL | start-up, 476 pending | silver | 476 / 475 |
+  | 3 SIGKILL | silver batch | late | 478 / 477 |
+  | 4 SIGKILL | silver batch | silver | 478 / 477 |
+  | 5 SIGKILL | silver + bronze batch | none | 480 / 479 |
+  | Kafka restart 1 | bronze had planned the batch: 14 of 14 messages unread | | |
+  | Kafka restart 2 | the same: 12 of 12 unread | | |
+
+  - Kafka answered again after 16.41 and 12.08 s. No outage ended the job.
+  - So the counting from bronze's table (D4.9) works live: both restarts hit a running read.
+- **Where the verdicts come from:**
+  - R4/R5: smoke-late's own verify, PASS and isolated (margin 391 s), as in D3.12 ruling 4.1 A. The final
+    verify's run has bad data on purpose, so it cannot judge them.
+  - `smoke-faults`: two runs, one point each (next item).
+- **The gate took three starts. Both stops were the gate script's fault, not the pipeline's** (WHAT_BROKE):
+  1. The script left the job running, so `make smoke-stop` refused to begin (exit 2, nothing sent).
+  2. Claude Code had added a guard to the script, unasked, to stay within the approved number of kills. It
+     ended `smoke-faults` by mistake: `after_resolutions` had been judged PASS, `inside_bronze` had not been
+     judged to the end.
+- **Decisions of the owner (2026-12-23):**
+  - Runs that passed before a stop keep counting while the code is the same.
+  - `after_resolutions` counts from the run that was ended; only `inside_bronze` ran again. It passed on its
+    first try: batch 560 planned, not in the table, 13 rows after the restart.
+  - **Rules for a gate from now on:** only the project's own commands and harness judge or end a run, and a
+    script of Claude Code only starts runs and records. After a mistake in such a script, the run is started
+    again from the beginning, once per run, and the report says so.
+- **Memory** (no line crossed): job container at most 2.464 GiB (smoke-validcopy), heap at most 1.046 GiB, GC at
+  most 1.9 %. The full verify peaked at 2.196 GiB of its 2.5.
+- **Reported, no failure:**
+  - "Not checkable" in round 6: R4/R5 on the long run (labels) and on the first small run (not isolated), R11 on
+    the long run (copies), R15 (no bad copies). The last small run passed R4 and R5.
+  - Left behind by round 6: 1 more 0-byte orphan file in the control table (now 3), and some empty ones in late.
+  - `make smoke-stop` prints "it was stopped when we began" also after it refused because the job was running,
+    and it does stop the job. README lists it as a known limit. Not fixed here: a code change would need the
+    gate's tests again.
+  - The owner deleted the scratch lake of D4.3, `data/scratch/p4-stop/`, on 2026-12-21.
+- **After the gate, only `docs/`, `README.md` and `tests/` changed** (from `f404148` on; the code is still that of
+  `3a5023d`).
+  - **Why tests:** Claude (mentor) ran `f404148` on a second computer, and 2 of the 1489 unit tests failed. They passed
+    only on a machine set to UTC, because the fakes printed Docker's times in a wrong format. The fakes are
+    fixed in `d50be50`, and one test is new (WHAT_BROKE). `e2e/` was not touched: it reads real Docker times
+    correctly.
+  - **Now:** 1490 unit tests pass with `TZ` set to UTC, Asia/Kolkata and America/Los_Angeles, in the repo and in
+    a fresh clone.
+  - **The gate still counts,** because no file that a live run or a Spark test uses has changed. The import graph
+    proves it (`docs/evidence/phase4/after-gate/import_graph.py`, output in `import-graph.txt`):
+
+    | Start from | Files reached | Changed files among them |
+    |---|---|---|
+    | live runs: all 83 Python files of `e2e/`, `streaming/`, `simulator/`, `common/`, `bench/`, `docker/` | 83, none in `tests/` | none |
+    | all 32 files of `tests/spark/` | 79, two of them in `tests/` outside `tests/spark/`: `gates_corpus.py`, `gold_corpus.py` | none |
+    | control: `tests/chaos/` | | both changed files, so the script can find them |
+
+    The import graph covers Python only. For all other files `git diff --name-only 3a5023d HEAD` is enough: the
+    Makefile, the configs, the Docker files and the test fixtures are not in it. The Docker images copy only
+    `common/`, `streaming/`, `simulator/`, `docker/` and `requirements/`.
+- **For the next phase's first commit** (owner, 2026-12-23):
+  1. `docker_time()` must refuse a time it cannot read. Today it reads a text without a zone as local time and
+     says nothing.
+  2. `make smoke-stop` must not stop a job that it refused to work with, nor say "it was stopped when we began".
+  3. CI runs the unit tests in two time zones. The repo has no CI yet.

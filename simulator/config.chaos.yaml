@@ -1,0 +1,29 @@
+# make chaos (Phase 4 slice 7, DECISIONS D4.7): the long run that is being sent while the
+# streaming job is killed again and again.
+#   * R1 and R3 (realtime): config.late.yaml's matches and deliberate lateness, plus 5 %
+#     duplicates (an exact byte copy, up to 0.5 W later) and a 5 s shuffle. time_scale 6, not
+#     10, so that the send lasts about 9 min and most of a round's stops land during it.
+#     With the committed seeds: 247 and 242 messages, 8.9 and 8.7 min.
+#   * R4 (only if the coverage rule asks for it): the same matches as a rate-limited backfill
+#     (e2e/chaos_plan.py passes --pace backfill --late-fraction 0 --rate).
+# The restarts keep events waiting longer than W, so verify's R4/R5 are usually "not
+# checkable" for this run (REPORTED). Every count rule applies.
+seed: 42                     # e2e.chaos always passes the round's own data seed
+num_matches: 4
+players_per_team: 5
+kills_per_match_min: 5
+kills_per_match_max: 15
+items_per_player_min: 2
+items_per_player_max: 6
+match_duration_s_min: 1200   # / time_scale 6 = 3.3-6.7 min of wall clock per match
+match_duration_s_max: 2400
+match_interval_s: 30
+
+pace: realtime
+time_scale: 6
+late_fraction: 0.3
+late_too_late_share: 0.2
+assumed_watermark_s: 60      # = the silver job's WATERMARK_DELAY_S (D2.4)
+
+dup_fraction: 0.05
+shuffle_window_s: 5.0        # <= 0.1 x W, the realtime limit

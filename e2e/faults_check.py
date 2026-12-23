@@ -25,7 +25,11 @@ from urllib.parse import unquote
 
 from common.delta_log import live_adds, read_commits
 
-SILVER_POINTS = ("after_read", "after_dlq", "after_late", "after_silver", "after_control")
+SILVER_POINTS = ("after_read", "after_dlq", "after_late", "after_silver", "after_resolutions",
+                 "after_control")
+# Phase 4 slice 5b (D4.5): points that run with the bad-first pair P (`--pair`); for
+# after_resolutions it is implied (that point needs resolutions to fire).
+PAIR_POINTS = ("after_silver", "after_resolutions")
 REPLAY_POINTS = ("replay_after_start", "replay_after_data", "replay_after_resolutions")
 GOLD_POINTS = ("gold_after_first_table", "gold_after_tables")
 LOG_FILE_RE = re.compile(r"^\d{20}\.(json|crc|checkpoint.*\.parquet)$|^_last_checkpoint$")
@@ -42,9 +46,15 @@ class TableState:
     orphan_files_with_rows: int   # a killed write would leave these
     orphan_rows: int
     log_other_files: list[str]    # e.g. temp files of an unfinished commit
+    # Phase 4 (D4.7): orphans whose Parquet footer does not read (a write stopped before the
+    # footer: 0 bytes, or cut short). Their own count, never "0 rows": they may have held rows.
+    orphan_files_unreadable: int = 0
+    unreadable_orphans: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        d["unreadable_orphans"] = list(self.unreadable_orphans)
+        return d
 
 
 def _parquet_rows(f: Path) -> int:
@@ -53,8 +63,38 @@ def _parquet_rows(f: Path) -> int:
     return int(pq.read_metadata(f).num_rows)
 
 
+def _orphan_rows(f: Path) -> int | None:
+    """Rows of an ORPHAN file (no commit names it), or None if its footer does not read.
+    Only for orphans: a file a commit names goes through `_check_named`, never here.
+
+    A damaged file raises ValueError (pyarrow's ArrowInvalid is one: 0 bytes, or cut short)
+    or an OSError without an errno (a footer that does not parse). An OSError with an errno
+    is a system problem (no permission, a disk error, too many open files), not a damaged
+    file: it is raised (owner, 2026-12-22). Nothing here imports pyarrow: the Spark image has
+    none, and the Spark tests put their own reader in `_parquet_rows`' place."""
+    try:
+        return _parquet_rows(f)
+    except OSError as exc:
+        if exc.errno is not None:
+            raise
+        return None
+    except ValueError:
+        return None
+
+
+def _check_named(table: Path, rel: str, f: Path, size: int | None) -> None:
+    """A file a commit names must be whole: never excused as unreadable. Raises ValueError if
+    it has 0 bytes (no Parquet file has) or a size other than its commit records."""
+    n = f.stat().st_size
+    if n == 0 or (size is not None and n != int(size)):
+        raise ValueError(f"{table}: {rel}: a file a commit names has {n} bytes on disk, its "
+                         f"commit records {size}: only orphans may be unreadable")
+
+
 def table_state(path: Path) -> TableState:
-    """Rows and orphans of one Delta table. Raises ValueError if commit 0 is gone."""
+    """Rows and orphans of one Delta table. Raises ValueError if commit 0 is gone, or if a
+    file a commit names is not whole (`_check_named`). An orphan whose footer does not read
+    is counted as unreadable, with its name; it never counts as empty."""
     log = path / "_delta_log"
     if not log.is_dir():
         return TableState(None, 0, 0, 0, 0, 0, [])
@@ -63,13 +103,21 @@ def table_state(path: Path) -> TableState:
         raise ValueError(f"{path}: JSON commit 0 is missing; cannot list every add")
     adds = live_adds(commits)
     rows = sum(int(json.loads(a["stats"])["numRecords"]) for a in adds)
-    referenced = {unquote(a["add"]["path"]) for _, acts in commits for a in acts if "add" in a}
+    named = {unquote(a["add"]["path"]): a["add"].get("size")
+             for _, acts in commits for a in acts if "add" in a}
     empty = with_rows = orphan_rows = 0
-    for f in path.rglob("*.parquet"):
-        if "_delta_log" in f.parts or str(f.relative_to(path)) in referenced:
+    unreadable: list[str] = []
+    for f in sorted(path.rglob("*.parquet")):
+        if "_delta_log" in f.parts:
             continue
-        n = _parquet_rows(f)
-        if n == 0:
+        rel = str(f.relative_to(path))
+        if rel in named:
+            _check_named(path, rel, f, named[rel])
+            continue
+        n = _orphan_rows(f)
+        if n is None:
+            unreadable.append(rel)
+        elif n == 0:
             empty += 1
         else:
             with_rows += 1
@@ -82,7 +130,7 @@ def table_state(path: Path) -> TableState:
     hidden_tmp = sorted(f.name for f in log.iterdir()
                         if f.name.startswith(".") and not f.name.endswith(".crc"))
     return TableState(commits[-1][0], rows, len(adds), empty, with_rows, orphan_rows,
-                      other + hidden_tmp)
+                      other + hidden_tmp, len(unreadable), tuple(unreadable))
 
 
 def live_rows(path: Path, columns: Iterable[str]) -> list[dict[str, Any]]:
@@ -105,9 +153,15 @@ def lake_state(paths: Mapping[str, Path]) -> dict[str, dict[str, Any]]:
 
 def deltas(before: Mapping[str, Mapping[str, Any]],
            after: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, int]]:
-    """K2/K3: change of rows and orphans per table."""
+    """K2/K3: change of rows and orphans per table. `orphan_files_unreadable` (D4.7) is listed
+    only where it changed; evidence written before that count existed reads as 0."""
     keys = ("rows", "orphan_files_empty", "orphan_files_with_rows", "orphan_rows")
-    return {t: {k: int(after[t][k]) - int(before[t][k]) for k in keys} for t in after}
+    out = {t: {k: int(after[t][k]) - int(before[t][k]) for k in keys} for t in after}
+    for t, d in out.items():
+        new, old = (int(s[t].get("orphan_files_unreadable") or 0) for s in (after, before))
+        if new != old:
+            d["orphan_files_unreadable"] = new - old
+    return out
 
 
 def checkpoint_batch(cp: Path, n: int) -> dict[str, bool]:
@@ -156,6 +210,8 @@ def fired_problems(point: str, marker: dict[str, Any] | None, killed_logs: list[
             p.append(f"batch {n} did not hold both late and on-time rows: {marker}")
         if point == "after_dlq" and not marker.get("dlq_rows", 0) > 0:
             p.append(f"batch {n} held no DLQ rows: {marker}")
+        if point == "after_resolutions" and not marker.get("resolutions", 0) > 0:
+            p.append(f"batch {n} wrote no resolutions: {marker}")
         reached = [r for r in log_records(killed_logs, "FAULT REACHED")
                    if r.get("point") == point and r.get("batch_id") == n]
         label = f"batch={n}"
@@ -186,6 +242,7 @@ DOWN_EXPECT = {  # point -> (B in late, C in silver, control row N)
     "after_dlq": (False, False, False),         # only the DLQ holds batch N (dlq_problems)
     "after_late": (True, False, False),
     "after_silver": (True, True, False),
+    "after_resolutions": (True, True, False),     # Phase 4 slice 5b
     "after_control": (True, True, True),
 }
 
@@ -307,6 +364,29 @@ def control_row_problems(point: str, row: dict[str, Any] | None, n_b: int, n_c: 
     if wm_expected is not None and row.get("watermark_used") != wm_expected:
         p.append(f"control row watermark_used {row.get('watermark_used')} != "
                  f"max(m_k, k < N) - W = {wm_expected}")
+    return p
+
+
+def resolution_problems(n: int, query_id: str, rows: list[dict[str, Any]], want: set[str],
+                        table: str = "late") -> list[str]:
+    """Phase 4 slice 5b: the resolutions batch N wrote (resolved_query_id / resolved_batch_id)
+    are exactly one `valid_copy` row per id in `want`, resolved_to `table`, no replay id."""
+    mine = [r for r in rows if r.get("resolved_query_id") == query_id
+            and r.get("resolved_batch_id") == n]
+    got: dict[str, int] = {}
+    p: list[str] = []
+    for r in mine:
+        got[r["event_id"]] = got.get(r["event_id"], 0) + 1
+        shape = (r.get("dlq_key"), r.get("resolved_by"), r.get("resolved_to"), r.get("replay_id"))
+        if shape != (f"id:{r['event_id']}", "valid_copy", table, None):
+            p.append(f"resolution {shape} of batch {n}, want (id:<event_id>, valid_copy, "
+                     f"{table}, None)")
+    twice = sorted(e for e, k in got.items() if k > 1)
+    if twice:
+        p.append(f"{len(twice)} ids resolved twice by batch {n}: {twice[:5]}")
+    if set(got) != want:
+        p.append(f"batch {n} resolved {len(got)} ids, want {len(want)}: missing "
+                 f"{sorted(want - set(got))[:5]}, extra {sorted(set(got) - want)[:5]}")
     return p
 
 
@@ -573,9 +653,10 @@ def vacuum_candidates(path: Path, now: float, retain_hours: int) -> dict[str, An
     * removed: files a `remove` action removed before the cutoff (its deletionTimestamp)
       that the newest version does not list and that are still on disk.
 
-    Each entry: {path, kind, bytes, mtime, rows (orphans: parquet footer)}. Also counts the
-    younger orphans and removed files (not yet eligible). Raises ValueError if commit 0 is
-    gone (every add must be known)."""
+    Each entry: {path, kind, bytes, mtime, rows (orphans: parquet footer)}; an orphan whose
+    footer does not read has rows None and `unreadable` true (it may have held rows). Also
+    counts the younger orphans and removed files (not yet eligible). Raises ValueError if
+    commit 0 is gone (every add must be known)."""
     commits = read_commits(path)
     if not commits or commits[0][0] != 0:
         raise ValueError(f"{path}: JSON commit 0 is missing; cannot list every add")
@@ -595,8 +676,9 @@ def vacuum_candidates(path: Path, now: float, retain_hours: int) -> dict[str, An
         st = f.stat()
         if rel not in added:
             if st.st_mtime < cutoff:
+                n = _orphan_rows(f)
                 out.append({"path": rel, "kind": "orphan", "bytes": st.st_size,
-                            "mtime": st.st_mtime, "rows": _parquet_rows(f)})
+                            "mtime": st.st_mtime, "rows": n, "unreadable": n is None})
             else:
                 young_orphans += 1
         elif rel in removed_at and rel not in live:
@@ -613,13 +695,15 @@ def vacuum_candidates(path: Path, now: float, retain_hours: int) -> dict[str, An
 def compare_vacuum_lists(dry: Iterable[str], independent: Mapping[str, Any],
                          live_paths: Iterable[str] = ()) -> list[str]:
     """Problems between Delta's dry-run list and the independent one (empty = they agree):
-    any difference, an orphan with rows, a listed file in the newest version."""
+    any difference, an orphan with rows or unreadable, a listed file in the newest version."""
     d = set(dry)
     ind = {e["path"]: e for e in independent["files"]}
     problems = [f"dry run only: {p}" for p in sorted(d - set(ind))]
     problems += [f"independent list only: {p}" for p in sorted(set(ind) - d)]
     problems += [f"orphan with {e['rows']} rows: {p}" for p, e in sorted(ind.items())
                  if e["kind"] == "orphan" and e["rows"]]
+    problems += [f"unreadable orphan (it may have held rows): {p}"
+                 for p, e in sorted(ind.items()) if e["kind"] == "orphan" and e.get("unreadable")]
     problems += [f"listed file is in the newest version: {p}"
                  for p in sorted(d & set(live_paths))]
     return problems

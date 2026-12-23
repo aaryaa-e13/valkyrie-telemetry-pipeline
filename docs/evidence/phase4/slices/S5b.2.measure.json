@@ -1,0 +1,272 @@
+{
+ "label": "p4-S5b.2",
+ "target": "smoke-faults",
+ "exit_code": 2,
+ "seconds": 155.7,
+ "window": [
+  "2026-12-21T12:06:50.847718+00:00",
+  "2026-12-21T12:09:27.787281+00:00"
+ ],
+ "spark_started_by_this_run": true,
+ "silver_batches": 2,
+ "first_after_start_ms": 15855,
+ "silver_add_batch_ms": [
+  19605
+ ],
+ "silver_median_ms": 19605,
+ "silver_max_ms": 19605,
+ "silver_over_10s": 1,
+ "bronze_add_batch_ms": [
+  4787,
+  2251
+ ],
+ "steps": {
+  "batches": 1,
+  "wm_read_ms": {
+   "ms": [
+    1627
+   ],
+   "median": 1627
+  },
+  "d_open_read_ms": {
+   "ms": [
+    0
+   ],
+   "median": 0
+  },
+  "merge_ms": {
+   "ms": [
+    0
+   ],
+   "median": 0
+  },
+  "cut_ms": {
+   "ms": [
+    5
+   ],
+   "median": 5
+  },
+  "dlq_ms": {
+   "ms": [
+    9499
+   ],
+   "median": 9499
+  }
+ },
+ "files_read": null,
+ "memory": {
+  "label": "p4-S5b.2",
+  "container_peak_limit_gib": 2.8,
+  "samples": 61,
+  "container_peak_gib": 1.995,
+  "container_end_gib": 0.0,
+  "jvm": {
+   "measured": false,
+   "reason": "http://localhost:4040/api/v1/applications: [Errno 104] Connection reset by peer"
+  },
+  "container_state": {
+   "status": "running",
+   "oom_killed": false,
+   "exit_code": 0
+  },
+  "over_thresholds": []
+ },
+ "containers": {
+  "containers": {
+   "valkyrie-kafka": {
+    "anon_gib": 0.57,
+    "anon_max": 611876864,
+    "at_current_max": {
+     "anon": 611876864,
+     "current": 976285696,
+     "file": 349888512
+    },
+    "at_current_max_gib": {
+     "anon": 0.57,
+     "current": 0.909,
+     "file": 0.326
+    },
+    "current_max": 976285696,
+    "file_gib": 0.326,
+    "file_max": 349888512,
+    "limit_bytes": 1073741824,
+    "name": "valkyrie-kafka",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.933,
+    "peak_max": 1001910272,
+    "samples": 97,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-kafka-init-run-ba41b41e0251": {
+    "anon_gib": 0.085,
+    "anon_max": 91373568,
+    "at_current_max": {
+     "anon": 91373568,
+     "current": 94937088,
+     "file": 32768
+    },
+    "at_current_max_gib": {
+     "anon": 0.085,
+     "current": 0.088,
+     "file": 0.0
+    },
+    "current_max": 94937088,
+    "file_gib": 0.0,
+    "file_max": 32768,
+    "limit_bytes": 536870912,
+    "name": "valkyrie-kafka-init-run-ba41b41e0251",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.1,
+    "peak_max": 107450368,
+    "samples": 3,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-simulator-run-10d179d170c8": {
+    "anon_gib": 0.022,
+    "anon_max": 23228416,
+    "at_current_max": {
+     "anon": 23191552,
+     "current": 26177536,
+     "file": 0
+    },
+    "at_current_max_gib": {
+     "anon": 0.022,
+     "current": 0.024,
+     "file": 0.0
+    },
+    "current_max": 26177536,
+    "file_gib": 0.0,
+    "file_max": 0,
+    "limit_bytes": 268435456,
+    "name": "valkyrie-simulator-run-10d179d170c8",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.025,
+    "peak_max": 26857472,
+    "samples": 61,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-simulator-run-194eec64a478": {
+    "anon_gib": 0.016,
+    "anon_max": 16949248,
+    "at_current_max": {
+     "anon": 16949248,
+     "current": 19496960,
+     "file": 0
+    },
+    "at_current_max_gib": {
+     "anon": 0.016,
+     "current": 0.018,
+     "file": 0.0
+    },
+    "current_max": 19496960,
+    "file_gib": 0.0,
+    "file_max": 0,
+    "limit_bytes": 268435456,
+    "name": "valkyrie-simulator-run-194eec64a478",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.021,
+    "peak_max": 22884352,
+    "samples": 1,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-simulator-run-4e26ed59c2bc": {
+    "anon_gib": 0.018,
+    "anon_max": 19152896,
+    "at_current_max": {
+     "anon": 19152896,
+     "current": 21811200,
+     "file": 0
+    },
+    "at_current_max_gib": {
+     "anon": 0.018,
+     "current": 0.02,
+     "file": 0.0
+    },
+    "current_max": 21811200,
+    "file_gib": 0.0,
+    "file_max": 0,
+    "limit_bytes": 268435456,
+    "name": "valkyrie-simulator-run-4e26ed59c2bc",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.023,
+    "peak_max": 25096192,
+    "samples": 1,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-simulator-run-52f3d25e4c53": {
+    "anon_gib": 0.017,
+    "anon_max": 18112512,
+    "at_current_max": {
+     "anon": 18112512,
+     "current": 20201472,
+     "file": 0
+    },
+    "at_current_max_gib": {
+     "anon": 0.017,
+     "current": 0.019,
+     "file": 0.0
+    },
+    "current_max": 20201472,
+    "file_gib": 0.0,
+    "file_max": 0,
+    "limit_bytes": 268435456,
+    "name": "valkyrie-simulator-run-52f3d25e4c53",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.023,
+    "peak_max": 24436736,
+    "samples": 1,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-spark": {
+    "anon_gib": 1.973,
+    "anon_max": 2118193152,
+    "at_current_max": {
+     "anon": 2116976640,
+     "current": 2152816640,
+     "file": 9654272
+    },
+    "at_current_max_gib": {
+     "anon": 1.972,
+     "current": 2.005,
+     "file": 0.009
+    },
+    "current_max": 2152816640,
+    "file_gib": 0.009,
+    "file_max": 9916416,
+    "limit_bytes": 3221225472,
+    "name": "valkyrie-spark",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 2.006,
+    "peak_max": 2154045440,
+    "samples": 55,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   }
+  },
+  "errors": 2,
+  "laptop_sum_at": "12:08:12",
+  "laptop_sum_max_gib": 2.904,
+  "sum_of_peaks_gib": 3.132,
+  "ticks": 97
+ }
+}

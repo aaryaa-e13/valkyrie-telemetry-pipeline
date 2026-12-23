@@ -1,0 +1,514 @@
+{
+ "scenario": "smoke-stop",
+ "fresh": false,
+ "stops": [
+  {
+   "moment_s": 2.0,
+   "started_at": "2026-12-20T19:36:20.888429+00:00",
+   "stop_command_s": 10.75,
+   "exit_code": 0,
+   "oom_killed": false,
+   "sent_after_s": 2.0,
+   "seen_after_s": 2.23,
+   "landed": "JVM start",
+   "stop_took_s": 10.39,
+   "timeline": {
+    "steps": [
+     {
+      "step": "lease check",
+      "step_s": 0.0,
+      "since_start_s": 0.0,
+      "ts": "2026-12-20T19:36:21.668+00:00"
+     },
+     {
+      "step": "JVM start",
+      "step_s": 11.26,
+      "since_start_s": 11.261,
+      "ts": "2026-12-20T19:36:32.928+00:00"
+     }
+    ],
+    "stop_requested": [
+     {
+      "signal": 15,
+      "during": "JVM start",
+      "ts": "2026-12-20T19:36:23.122+00:00"
+     }
+    ],
+    "stopped_during_startup": [
+     {
+      "after_step": "JVM start",
+      "arrived_during": "JVM start",
+      "wait_s": 9.805,
+      "queries_started": [],
+      "ts": "2026-12-20T19:36:32.928+00:00"
+     }
+    ],
+    "jvm_gone": [],
+    "queries_started": [],
+    "tables_ready": false,
+    "refused": []
+   },
+   "changes": [],
+   "log": "<left out: 10 entries>",
+   "problems": []
+  },
+  {
+   "moment_s": 5.0,
+   "started_at": "2026-12-20T19:36:34.198135+00:00",
+   "stop_command_s": 5.37,
+   "exit_code": 0,
+   "oom_killed": false,
+   "sent_after_s": 5.0,
+   "seen_after_s": 5.24,
+   "landed": "JVM start",
+   "stop_took_s": 5.03,
+   "timeline": {
+    "steps": [
+     {
+      "step": "lease check",
+      "step_s": 0.0,
+      "since_start_s": 0.0,
+      "ts": "2026-12-20T19:36:34.844+00:00"
+     },
+     {
+      "step": "JVM start",
+      "step_s": 8.891,
+      "since_start_s": 8.891,
+      "ts": "2026-12-20T19:36:43.735+00:00"
+     }
+    ],
+    "stop_requested": [
+     {
+      "signal": 15,
+      "during": "JVM start",
+      "ts": "2026-12-20T19:36:39.437+00:00"
+     }
+    ],
+    "stopped_during_startup": [
+     {
+      "after_step": "JVM start",
+      "arrived_during": "JVM start",
+      "wait_s": 4.298,
+      "queries_started": [],
+      "ts": "2026-12-20T19:36:43.735+00:00"
+     }
+    ],
+    "jvm_gone": [],
+    "queries_started": [],
+    "tables_ready": false,
+    "refused": []
+   },
+   "changes": [],
+   "log": "<left out: 10 entries>",
+   "problems": []
+  },
+  {
+   "moment_s": 10.0,
+   "started_at": "2026-12-20T19:36:45.170024+00:00",
+   "stop_command_s": 16.0,
+   "exit_code": 0,
+   "oom_killed": false,
+   "sent_after_s": 10.0,
+   "seen_after_s": 10.25,
+   "landed": "bronze prepare",
+   "stop_took_s": 15.66,
+   "timeline": {
+    "steps": [
+     {
+      "step": "lease check",
+      "step_s": 0.0,
+      "since_start_s": 0.0,
+      "ts": "2026-12-20T19:36:45.811+00:00"
+     },
+     {
+      "step": "JVM start",
+      "step_s": 8.632,
+      "since_start_s": 8.633,
+      "ts": "2026-12-20T19:36:54.443+00:00"
+     },
+     {
+      "step": "bronze prepare",
+      "step_s": 16.073,
+      "since_start_s": 24.705,
+      "ts": "2026-12-20T19:37:10.516+00:00"
+     }
+    ],
+    "stop_requested": [
+     {
+      "signal": 15,
+      "during": "bronze prepare",
+      "ts": "2026-12-20T19:36:55.420+00:00"
+     }
+    ],
+    "stopped_during_startup": [
+     {
+      "after_step": "bronze prepare",
+      "arrived_during": "bronze prepare",
+      "wait_s": 15.096,
+      "queries_started": [],
+      "ts": "2026-12-20T19:37:10.516+00:00"
+     }
+    ],
+    "jvm_gone": [],
+    "queries_started": [],
+    "tables_ready": false,
+    "refused": []
+   },
+   "changes": [],
+   "log": "<left out: 13 entries>",
+   "problems": []
+  },
+  {
+   "moment_s": 15.0,
+   "started_at": "2026-12-20T19:37:11.866289+00:00",
+   "stop_command_s": 17.82,
+   "exit_code": 0,
+   "oom_killed": false,
+   "sent_after_s": 15.0,
+   "seen_after_s": 15.27,
+   "landed": "bronze prepare",
+   "stop_took_s": 17.36,
+   "timeline": {
+    "steps": [
+     {
+      "step": "lease check",
+      "step_s": 0.0,
+      "since_start_s": 0.0,
+      "ts": "2026-12-20T19:37:12.532+00:00"
+     },
+     {
+      "step": "JVM start",
+      "step_s": 9.255,
+      "since_start_s": 9.256,
+      "ts": "2026-12-20T19:37:21.788+00:00"
+     },
+     {
+      "step": "bronze prepare",
+      "step_s": 21.934,
+      "since_start_s": 31.19,
+      "ts": "2026-12-20T19:37:43.722+00:00"
+     }
+    ],
+    "stop_requested": [
+     {
+      "signal": 15,
+      "during": "bronze prepare",
+      "ts": "2026-12-20T19:37:27.133+00:00"
+     }
+    ],
+    "stopped_during_startup": [
+     {
+      "after_step": "bronze prepare",
+      "arrived_during": "bronze prepare",
+      "wait_s": 16.589,
+      "queries_started": [],
+      "ts": "2026-12-20T19:37:43.722+00:00"
+     }
+    ],
+    "jvm_gone": [],
+    "queries_started": [],
+    "tables_ready": false,
+    "refused": []
+   },
+   "changes": [],
+   "log": "<left out: 13 entries>",
+   "problems": []
+  },
+  {
+   "moment_s": 20.0,
+   "started_at": "2026-12-20T19:37:45.563488+00:00",
+   "stop_command_s": 9.37,
+   "exit_code": 0,
+   "oom_killed": false,
+   "sent_after_s": 23.63,
+   "seen_after_s": 24.24,
+   "landed": "bronze prepare",
+   "stop_took_s": 9.0,
+   "timeline": {
+    "steps": [
+     {
+      "step": "lease check",
+      "step_s": 0.0,
+      "since_start_s": 0.0,
+      "ts": "2026-12-20T19:37:46.375+00:00"
+     },
+     {
+      "step": "JVM start",
+      "step_s": 8.141,
+      "since_start_s": 8.142,
+      "ts": "2026-12-20T19:37:54.517+00:00"
+     },
+     {
+      "step": "bronze prepare",
+      "step_s": 19.431,
+      "since_start_s": 27.572,
+      "ts": "2026-12-20T19:38:17.575+00:00"
+     }
+    ],
+    "stop_requested": [
+     {
+      "signal": 15,
+      "during": "bronze prepare",
+      "ts": "2026-12-20T19:38:09.804+00:00"
+     }
+    ],
+    "stopped_during_startup": [
+     {
+      "after_step": "bronze prepare",
+      "arrived_during": "bronze prepare",
+      "wait_s": 7.771,
+      "queries_started": [],
+      "ts": "2026-12-20T19:38:17.575+00:00"
+     }
+    ],
+    "jvm_gone": [],
+    "queries_started": [],
+    "tables_ready": false,
+    "refused": []
+   },
+   "changes": [],
+   "log": "<left out: 13 entries>",
+   "problems": []
+  },
+  {
+   "moment_s": 30.0,
+   "started_at": "2026-12-20T19:38:19.255677+00:00",
+   "stop_command_s": 14.61,
+   "exit_code": 0,
+   "oom_killed": false,
+   "sent_after_s": 30.0,
+   "seen_after_s": 30.33,
+   "landed": "silver prepare",
+   "stop_took_s": 14.24,
+   "timeline": {
+    "steps": [
+     {
+      "step": "lease check",
+      "step_s": 0.0,
+      "since_start_s": 0.0,
+      "ts": "2026-12-20T19:38:19.914+00:00"
+     },
+     {
+      "step": "JVM start",
+      "step_s": 13.299,
+      "since_start_s": 13.299,
+      "ts": "2026-12-20T19:38:33.213+00:00"
+     },
+     {
+      "step": "bronze prepare",
+      "step_s": 15.093,
+      "since_start_s": 28.392,
+      "ts": "2026-12-20T19:38:48.306+00:00"
+     },
+     {
+      "step": "silver prepare",
+      "step_s": 14.657,
+      "since_start_s": 43.05,
+      "ts": "2026-12-20T19:39:02.964+00:00"
+     }
+    ],
+    "stop_requested": [
+     {
+      "signal": 15,
+      "during": "silver prepare",
+      "ts": "2026-12-20T19:38:49.586+00:00"
+     }
+    ],
+    "stopped_during_startup": [
+     {
+      "after_step": "silver prepare",
+      "arrived_during": "silver prepare",
+      "wait_s": 13.378,
+      "queries_started": [],
+      "ts": "2026-12-20T19:39:02.964+00:00"
+     }
+    ],
+    "jvm_gone": [],
+    "queries_started": [],
+    "tables_ready": true,
+    "refused": []
+   },
+   "changes": [],
+   "log": "<left out: 16 entries>",
+   "problems": []
+  },
+  {
+   "moment_s": 40.0,
+   "started_at": "2026-12-20T19:39:04.482688+00:00",
+   "stop_command_s": 2.5,
+   "exit_code": 0,
+   "oom_killed": false,
+   "sent_after_s": 40.0,
+   "seen_after_s": 40.3,
+   "landed": "running",
+   "stop_took_s": 2.18,
+   "timeline": {
+    "steps": [
+     {
+      "step": "lease check",
+      "step_s": 0.0,
+      "since_start_s": 0.0,
+      "ts": "2026-12-20T19:39:05.153+00:00"
+     },
+     {
+      "step": "JVM start",
+      "step_s": 9.111,
+      "since_start_s": 9.111,
+      "ts": "2026-12-20T19:39:14.264+00:00"
+     },
+     {
+      "step": "bronze prepare",
+      "step_s": 13.694,
+      "since_start_s": 22.805,
+      "ts": "2026-12-20T19:39:27.958+00:00"
+     },
+     {
+      "step": "silver prepare",
+      "step_s": 13.524,
+      "since_start_s": 36.33,
+      "ts": "2026-12-20T19:39:41.483+00:00"
+     },
+     {
+      "step": "bronze query start",
+      "step_s": 0.528,
+      "since_start_s": 36.859,
+      "ts": "2026-12-20T19:39:42.012+00:00"
+     },
+     {
+      "step": "silver query start",
+      "step_s": 0.112,
+      "since_start_s": 36.971,
+      "ts": "2026-12-20T19:39:42.124+00:00"
+     }
+    ],
+    "stop_requested": [
+     {
+      "signal": 15,
+      "during": "running",
+      "ts": "2026-12-20T19:39:44.780+00:00"
+     }
+    ],
+    "stopped_during_startup": [],
+    "jvm_gone": [],
+    "queries_started": [
+     "bronze",
+     "silver"
+    ],
+    "tables_ready": true,
+    "refused": []
+   },
+   "changes": [],
+   "log": "<left out: 27 entries>",
+   "problems": []
+  },
+  {
+   "moment_s": 50.0,
+   "started_at": "2026-12-20T19:39:47.591011+00:00",
+   "stop_command_s": 1.76,
+   "exit_code": 0,
+   "oom_killed": false,
+   "sent_after_s": 50.0,
+   "seen_after_s": 50.24,
+   "landed": "running",
+   "stop_took_s": 1.5,
+   "timeline": {
+    "steps": [
+     {
+      "step": "lease check",
+      "step_s": 0.0,
+      "since_start_s": 0.0,
+      "ts": "2026-12-20T19:39:48.199+00:00"
+     },
+     {
+      "step": "JVM start",
+      "step_s": 8.888,
+      "since_start_s": 8.888,
+      "ts": "2026-12-20T19:39:57.087+00:00"
+     },
+     {
+      "step": "bronze prepare",
+      "step_s": 13.708,
+      "since_start_s": 22.596,
+      "ts": "2026-12-20T19:40:10.795+00:00"
+     },
+     {
+      "step": "silver prepare",
+      "step_s": 12.979,
+      "since_start_s": 35.576,
+      "ts": "2026-12-20T19:40:23.775+00:00"
+     },
+     {
+      "step": "bronze query start",
+      "step_s": 0.519,
+      "since_start_s": 36.095,
+      "ts": "2026-12-20T19:40:24.294+00:00"
+     },
+     {
+      "step": "silver query start",
+      "step_s": 0.137,
+      "since_start_s": 36.233,
+      "ts": "2026-12-20T19:40:24.432+00:00"
+     }
+    ],
+    "stop_requested": [
+     {
+      "signal": 15,
+      "during": "running",
+      "ts": "2026-12-20T19:40:37.834+00:00"
+     }
+    ],
+    "stopped_during_startup": [],
+    "jvm_gone": [],
+    "queries_started": [
+     "bronze",
+     "silver"
+    ],
+    "tables_ready": true,
+    "refused": []
+   },
+   "changes": [],
+   "log": "<left out: 27 entries>",
+   "problems": []
+  }
+ ],
+ "started": "20261220T193616Z",
+ "pre": {
+  "kafka_end": {
+   "0": 2441,
+   "1": 2097,
+   "2": 2765,
+   "3": 2708,
+   "4": 2185,
+   "5": 2503
+  },
+  "silver_consumed_bronze_version": 387
+ },
+ "live_before": {
+  "silver": {
+   "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+   "P": 345,
+   "C": 345,
+   "T": 345,
+   "txn_known": true
+  },
+  "bronze": {
+   "query_id": "f0ffa9c0-09c2-4cf0-8205-7c60a0a12103",
+   "planned": 385,
+   "committed": 385
+  },
+  "versions": {
+   "bronze": 387,
+   "silver": 328,
+   "late": 87,
+   "dlq": 16,
+   "control": 352,
+   "resolutions": 10,
+   "replays": 21,
+   "gold_runs": 31,
+   "match_results": 14,
+   "champion_patch_stats": 14
+  }
+ },
+ "exit_code": 0,
+ "error": null
+}

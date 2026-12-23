@@ -1,0 +1,23 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-2089aae53698 Creating 
+ Container valkyrie-spark-run-2089aae53698 Created 
+....                                                                     [100%]
+==================================== PASSES ====================================
+_________ test_u1_user_metadata_is_written_on_merge_and_append_commits _________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/22 19:58:43 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+----------------------------- Captured stdout call -----------------------------
+U1 merge commitInfo: operation=MERGE userMetadata='replay:r1'
+_________ test_u3_the_session_rest_endpoint_gives_the_driver_heap_peak _________
+----------------------------- Captured stdout call -----------------------------
+U3 ui=http://3af305711113:4050 driver JVMHeapMemory peak=400261384 after 2.0 s of polling
+=========================== short test summary info ============================
+PASSED tests/spark/test_slice3_pins.py::test_u1_user_metadata_is_written_on_merge_and_append_commits
+PASSED tests/spark/test_slice3_pins.py::test_u1_a_merge_that_inserts_nothing_still_commits_nothing_with_user_metadata
+PASSED tests/spark/test_slice3_pins.py::test_u2_time_travel_reads_an_older_version_and_anti_joins
+PASSED tests/spark/test_slice3_pins.py::test_u3_the_session_rest_endpoint_gives_the_driver_heap_peak
+4 passed in 57.43s

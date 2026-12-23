@@ -161,6 +161,9 @@ class _FakeProducer:
     def check_topic(self) -> int:
         return 6
 
+    def topic_id(self) -> str:
+        return "F_rleh6QQ-G9C3_3-lxn9w"
+
     def send(self, event: object) -> None:
         self.sent.append(event)
         # Pretend the broker acknowledged it: partition 0, next offset.

@@ -14,6 +14,12 @@ What it guarantees (Phase 2 slice 2, DECISIONS D2.2):
       checkpoint's query id must match the checkpoint's last committed batch
       (or be one ahead after a crash). Otherwise exit 2 unless
       BRONZE_ALLOW_REBUILD=1 (streaming/start_guard.py, DECISIONS D2.2).
+    * Delta's log cleanup is off (delta.enableExpiredLogCleanup = false): an
+      existing table without it is refused at start-up, exit 2, not overridable
+      (D4.1); a new table gets it from the session default.
+
+    * Recreated topic: the topic's Kafka ID is kept beside the checkpoint and compared at
+      every start; another ID is refused, exit 2 (streaming/topic_guard.py, D4.9).
 
 What it does NOT do (slice 3+): deduplicate events, handle late data with
 watermarks, or MERGE. Duplicate events in Kafka produce duplicate rows here
@@ -29,7 +35,8 @@ import logging
 import os
 import signal
 import sys
-from functools import reduce
+from collections.abc import Callable
+from functools import partial, reduce
 from types import FrameType
 from typing import Any
 
@@ -40,6 +47,8 @@ from pyspark.sql.types import StructField, StructType
 
 from common.delta_log import latest_txn_in_commits, newest_checkpoint_files
 from common.logging_setup import setup_logging
+from streaming import log_protection as lp
+from streaming import topic_guard
 from streaming.config import BronzeJobConfig, delta_snapshot_partitions_from_env
 from streaming.progress import ProgressLogger
 from streaming.schemas import EVENT_JSON_SCHEMA, EVENT_TIME_FORMAT, REQUIRED_FIELDS
@@ -212,11 +221,34 @@ def ensure_bronze_table(spark: SparkSession, table_path: str, schema: StructType
         raise BronzeStartupError(f"bronze table {table_path}: " + "; ".join(problems))
 
 
-def prepare_bronze(spark: SparkSession, cfg: BronzeJobConfig, source_df: DataFrame) -> str:
-    """Start-up checks: the guard first (it must see the table as it was), then
-    create/check the table. Returns the guard's mode. Raises BronzeStartupError."""
+def topic_check(spark: SparkSession, cfg: BronzeJobConfig, listener: ProgressLogger,
+                should_stop: Callable[[], bool]) -> Callable[[str], None]:
+    """The job's topic-ID check for `prepare_bronze`: compare, then give the ID to the
+    listener, which writes it into bronze's status file (D4.9)."""
+    def check(mode: str) -> None:
+        listener.set_topic_id(cfg.query_name, topic_guard.check_topic_id(
+            cfg.checkpoint_path, cfg.topic,
+            partial(topic_guard.read_from_kafka, spark, cfg.bootstrap_servers, cfg.topic),
+            should_stop, resuming=mode == "resume", check_off=cfg.topic_id_check_off))
+    return check
+
+
+def prepare_bronze(spark: SparkSession, cfg: BronzeJobConfig, source_df: DataFrame,
+                   check_topic: Callable[[str], None] | None = None) -> str:
+    """Start-up checks: an existing bronze table must have Delta's log cleanup off (D4.1;
+    read from its JSON log, before any write), then the guard (it must see the table as it
+    was), then `check_topic(mode)` (`topic_check`; the job always gives it, tests without
+    Kafka leave it out), then create/check the table (a new one gets the property from the
+    session default). Returns the guard's mode. Raises BronzeStartupError, and what
+    streaming.topic_guard raises when Kafka does not answer."""
+    if problems := lp.unprotected({"bronze": cfg.table_path}):
+        raise BronzeStartupError(lp.refusal("bronze", problems))
     mode = check_checkpoint_guard(spark, cfg.table_path, cfg.checkpoint_path,
                                   cfg.allow_rebuild)
+    if check_topic is None:
+        log.warning("the topic's ID was not checked: prepare_bronze got no check")
+    else:
+        check_topic(mode)
     ensure_bronze_table(spark, cfg.table_path, bronze_schema(source_df))
     return mode
 
@@ -264,7 +296,8 @@ def run(cfg: BronzeJobConfig, master: str, driver_memory: str) -> int:
     spark = build_spark(cfg.query_name, master, driver_memory,
                         delta_snapshot_partitions=snapshot_partitions)
     spark.sparkContext.setLogLevel("WARN")
-    spark.streams.addListener(ProgressLogger({cfg.query_name: cfg.status_path}))
+    listener = ProgressLogger({cfg.query_name: cfg.status_path})
+    spark.streams.addListener(listener)
     log.info("starting", extra={"fields": {
         "spark_version": spark.version, "master": master, "driver_memory": driver_memory,
         "topic": cfg.topic, "table_path": cfg.table_path,
@@ -275,7 +308,9 @@ def run(cfg: BronzeJobConfig, master: str, driver_memory: str) -> int:
 
     try:
         kafka_df = kafka_source(spark, cfg)
-        mode = prepare_bronze(spark, cfg, kafka_df)
+        # No stop handler yet here (unlike the pipeline's): a SIGTERM ends this process.
+        mode = prepare_bronze(spark, cfg, kafka_df,
+                              topic_check(spark, cfg, listener, lambda: False))
         log.info("bronze table ready", extra={"fields": {
             "mode": mode, "table_path": cfg.table_path}})
         query = start_bronze_query(kafka_df, cfg)

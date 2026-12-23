@@ -126,7 +126,9 @@ def merge_scan_evidence(ui_url: str, silver_path: Path,
     that ran a MERGE. The expectation is computed at the silver version BEFORE
     that MERGE: if it inserted rows, its own commit is the newest MERGE commit
     and is excluded. Small race: a batch running while we read can mismatch;
-    the result then says so instead of passing.
+    the result then says so instead of passing. A log that `read_commits` refuses
+    (commit 0 cleaned up, a skipped version) gives "measured": False with its
+    message; any other error from it raises.
     """
     merged = [r for r in records if not r.get("merge_skipped")]
     if not merged:
@@ -138,7 +140,10 @@ def merge_scan_evidence(ui_url: str, silver_path: Path,
         return {"measured": False, "reason": f"Spark UI not reachable: {exc}"}
     if scan is None:
         return {"measured": False, "reason": "no MERGE execution with scan metrics in the UI"}
-    commits = read_commits(silver_path)
+    try:
+        commits = read_commits(silver_path)
+    except DeltaLogError as exc:  # by name: a plain ValueError or OSError still raises
+        return {"measured": False, "reason": str(exc)}
     if (last.get("inserted_this_attempt") or 0) > 0:
         merges = [v for v, acts in commits
                   if any((a.get("commitInfo") or {}).get("operation") == "MERGE" for a in acts)]

@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from streaming.topic_guard import CHECK_OFF_VAR
+
 _TRUE = {"1", "true", "yes"}
 
 
@@ -32,6 +34,9 @@ class BronzeJobConfig:
     # re-reads the topic from `starting_offsets` and appends every message again
     # (see the checkpoint-reset guard in streaming/bronze.py, DECISIONS D2.2).
     allow_rebuild: bool = False
+    # TEST ONLY: let a recreated topic through (streaming/topic_guard.py refuses this for a
+    # checkpoint outside the scratch folder; no compose file may set it).
+    topic_id_check_off: bool = False
     log_level: str = "INFO"
 
     def __post_init__(self) -> None:
@@ -68,6 +73,7 @@ class BronzeJobConfig:
             trigger_interval=get("TRIGGER_INTERVAL", d.trigger_interval),
             query_name=get("QUERY_NAME", d.query_name),
             allow_rebuild=get("BRONZE_ALLOW_REBUILD", "0").lower() in _TRUE,
+            topic_id_check_off=env.get(CHECK_OFF_VAR) == "1",
             log_level=get("LOG_LEVEL", d.log_level),
         )
 
@@ -221,6 +227,7 @@ class GoldJobConfig:
                    env.get("GOLD_LEASE_PATH", ""))
 
 SNAPSHOT_PARTITIONS_ENV = "DELTA_SNAPSHOT_PARTITIONS"
+NMT_ENV = "SPARK_NMT"
 
 
 def delta_snapshot_partitions_from_env(env: Mapping[str, str] | None = None) -> int | None:
@@ -245,3 +252,23 @@ def delta_snapshot_partitions_from_env(env: Mapping[str, str] | None = None) -> 
     if value < 1:
         raise ValueError(f"{SNAPSHOT_PARTITIONS_ENV} must be an integer >= 1, got {value}")
     return value
+
+
+def nmt_java_options_from_env(env: Mapping[str, str] | None = None) -> str:
+    """`spark.driver.extraJavaOptions` for JVM Native Memory Tracking, or "" (off).
+
+    SPARK_NMT=summary (`make ... NMT=1`) makes the JVM count its own memory outside the
+    heap, so `jcmd VM.native_memory summary` can say where it goes (e2e/nmt.py, DECISIONS
+    D4.6). Off by default, because the counting itself costs memory. It must be on the
+    JVM's command line from the start: it cannot be turned on later.
+
+    Raises:
+        ValueError: any value but "summary" ("detail" costs more and is not offered).
+    """
+    env = os.environ if env is None else env
+    raw = env.get(NMT_ENV, "").strip()
+    if raw == "":
+        return ""
+    if raw != "summary":
+        raise ValueError(f"{NMT_ENV} must be empty (off) or 'summary', got {raw!r}")
+    return "-XX:NativeMemoryTracking=summary"

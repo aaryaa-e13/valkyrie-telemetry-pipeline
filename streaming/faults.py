@@ -11,7 +11,8 @@ Inert unless BOTH are set, and they are set only by docker-compose.faults.yml
 Points per process (a point of another process refuses start-up, exit 2, so the
 faults file may set the same env on several services):
 
-    silver  after_read, after_dlq, after_late, after_silver, after_control   (hit)
+    silver  after_read, after_dlq, after_late, after_silver, after_resolutions,
+            after_control                                                    (hit)
     replay  replay_after_start, replay_after_data, replay_after_resolutions  (step_hook)
     gold    gold_after_first_table, gold_after_tables                        (step_hook)
 
@@ -21,7 +22,8 @@ module global and step_hook() returns None: no environment read, no file I/O, no
 marker folder (condition K4).
 
 Silver: the first batch with late AND on-time rows that reaches the point fires
-(`after_dlq` also needs at least one DLQ row in the batch). Replay and gold: the step
+(`after_dlq` also needs at least one DLQ row in the batch; `after_resolutions`, Phase 4
+slice 5b, at least one valid-copy resolution written by this attempt). Replay and gold: the step
 that maps to the point fires (STEP_POINTS: the job's `after_step` names). Firing
 writes the marker `<root>/<tag>/<point>.reached` (JSON, fsync'd), logs
 `FAULT REACHED`, and holds still. e2e/smoke_faults.py sees the marker and SIGKILLs the
@@ -54,7 +56,8 @@ POINT_VAR = "VALKYRIE_FAULT_POINT"
 TAG_VAR = "VALKYRIE_FAULT_TAG"
 DIR_VAR = "VALKYRIE_FAULT_DIR"
 DEFAULT_DIR = "/data/faults"
-SILVER_POINTS = ("after_read", "after_dlq", "after_late", "after_silver", "after_control")
+SILVER_POINTS = ("after_read", "after_dlq", "after_late", "after_silver", "after_resolutions",
+                 "after_control")
 REPLAY_POINTS = ("replay_after_start", "replay_after_data", "replay_after_resolutions")
 GOLD_POINTS = ("gold_after_first_table", "gold_after_tables")
 PROCESS_POINTS: dict[str, tuple[str, ...]] = {
@@ -127,7 +130,7 @@ def configure(env: Mapping[str, str] | None = None,
 
 
 def hit(point: str, batch_id: int, late_rows: int, ontime_rows: int,
-        dlq_rows: int = 0) -> None:
+        dlq_rows: int = 0, resolutions: int = 0) -> None:
     """A write boundary of silver batch `batch_id`. No-op unless active for `point`."""
     cfg = _active
     if cfg is None or cfg.point != point:
@@ -136,18 +139,24 @@ def hit(point: str, batch_id: int, late_rows: int, ontime_rows: int,
         return
     if point == "after_dlq" and dlq_rows <= 0:
         return
+    if point == "after_resolutions" and resolutions <= 0:
+        return
     fire(cfg, batch_id, late_rows, ontime_rows,
-         dlq_rows=dlq_rows if point == "after_dlq" else None)
+         dlq_rows=dlq_rows if point == "after_dlq" else None,
+         resolutions=resolutions if point == "after_resolutions" else None)
 
 
 def fire(cfg: FaultConfig, batch_id: int, late_rows: int, ontime_rows: int,
          killer: Callable[[], None] | None = None, sleep: Callable[[float], None] = time.sleep,
-         clock: Callable[[], float] = time.monotonic, dlq_rows: int | None = None) -> bool:
+         clock: Callable[[], float] = time.monotonic, dlq_rows: int | None = None,
+         resolutions: int | None = None) -> bool:
     """Write the marker and hold the batch until killed. False if it fired before."""
     record: dict[str, Any] = {"point": cfg.point, "batch_id": int(batch_id),
                               "late_rows": int(late_rows), "ontime_rows": int(ontime_rows)}
     if dlq_rows is not None:
         record["dlq_rows"] = int(dlq_rows)
+    if resolutions is not None:
+        record["resolutions"] = int(resolutions)
     return _fire(cfg, record, f"batch={batch_id}", killer, sleep, clock)
 
 

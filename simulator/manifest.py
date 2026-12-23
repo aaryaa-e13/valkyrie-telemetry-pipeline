@@ -31,6 +31,23 @@ Versions:
        the message carried (the id, "" or null = not readable). The list is null when
        left out; `bad_events_omitted_reason` says why ("no_manifest_ids" or
        "too_many_bad_events"); readers then treat R10c/R10d/R11 as not checkable.
+    5  adds copies and a shuffled send order (Phase 4 slice 5a, DECISIONS D4.4):
+       `totals.messages_delivered`  every acknowledged message, copies included (the
+                      run's bronze rows); `events_delivered` and the checksum stay the
+                      unique LOGICAL ids.
+       `duplicates`   null when off, else the settings, the copies planned and delivered
+                      and the delivered copies' ids (null when left out, with a reason).
+       `shuffle`      null when off, else the window, how many originals moved in the
+                      send order, and the largest delay the shuffle added.
+       `bad_copies`   null when off, else the settings, counts per reason and one entry
+                      per delivered bad copy: its fault, the expected reason_code, the
+                      order, the DLQ row it must give (`id:<event_id>` for bad_first;
+                      none for valid_first, rejected_dup_of_accepted) and its exact
+                      Kafka (partition, offset). Null list when left out, with a reason.
+    6  adds `topic_id` (Phase 4 slice 8b, DECISIONS D4.9): the ID Kafka gave the topic when
+       it was created, read before the first message was sent, in Kafka's own spelling
+       (common/topic_id.py). Always written: a v6 file without one is refused by readers,
+       and the catch-up guard compares it with the job's status file.
 Readers must accept all versions (see common/manifest_reader.py).
 """
 
@@ -46,26 +63,34 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from common.topic_id import canonical_topic_id
 from simulator.corrupt import KINDS, RULES_VERSION_EXPECTED, BadEvent, check_kinds
 from simulator.events import GameEvent
 from simulator.schedule import (
     BAND_SLIGHT,
     BAND_VERY,
+    COPY_BAD,
+    COPY_DUP,
+    DUP_REALTIME_MAX_W,
     EXPECT_KEEP,
     EXPECT_MAY_DROP,
+    ORDER_BAD_FIRST,
     SLIGHT_BAND,
     VERY_BAND,
     PlannedSend,
+    shuffle_stats,
 )
 from simulator.sender import SendStats
 
-MANIFEST_VERSION = 4
+MANIFEST_VERSION = 6
 # Above this many late events the per-event list is left out (about 20 MB of JSON).
 MAX_LATE_EVENTS_LISTED = 100_000
 MAX_BAD_EVENTS_LISTED = 100_000
+MAX_COPIES_LISTED = 100_000
 OMITTED_NO_IDS = "no_manifest_ids"
 OMITTED_TOO_MANY = "too_many_late_events"
 OMITTED_TOO_MANY_BAD = "too_many_bad_events"
+OMITTED_TOO_MANY_COPIES = "too_many_copies"
 CHECKSUM_ALGORITHM = "sha256(sorted event_ids joined by newline)"
 
 
@@ -119,7 +144,8 @@ def _late_sections(
     Only delivered events are counted and listed, so the late list is always a
     subset of the manifest's delivered event ids.
     """
-    late = [p for p in (planned or []) if p.band is not None and p.event.event_id in delivered]
+    late = [p for p in (planned or []) if p.band is not None and p.copy is None
+            and p.event.event_id in delivered]                 # copies are not late events
     counts = {
         BAND_SLIGHT: sum(1 for p in late if p.band == BAND_SLIGHT),
         BAND_VERY: sum(1 for p in late if p.band == BAND_VERY),
@@ -207,10 +233,74 @@ def _bad_section(
     }
 
 
+def _copy_sections(
+    config: Mapping[str, Any], planned: Sequence[PlannedSend] | None, delivered: set[str],
+    copies_delivered: Mapping[str, Sequence[str]], bad_copies: Mapping[str, BadEvent] | None,
+    bad_copy_offsets: Mapping[str, tuple[int, int]], include_event_ids: bool,
+) -> dict[str, Any]:
+    """The v5 `duplicates`, `shuffle` and `bad_copies` blocks (each null when off).
+
+    A copy is listed only when its message was acknowledged and its original was
+    delivered, so every listed id is one of the manifest's delivered ids.
+
+    Raises:
+        ValueError: a delivered bad copy has no recorded (partition, offset).
+    """
+    plan = list(planned or [])
+    out: dict[str, Any] = {"duplicates": None, "shuffle": None, "bad_copies": None}
+    dup_fraction = float(config.get("dup_fraction", 0.0) or 0.0)
+    if dup_fraction > 0:
+        ids = [e for e in copies_delivered.get(COPY_DUP, []) if e in delivered]
+        reason = (OMITTED_NO_IDS if not include_event_ids
+                  else OMITTED_TOO_MANY_COPIES if len(ids) > MAX_COPIES_LISTED else None)
+        realtime = config.get("pace") == "realtime"
+        out["duplicates"] = {
+            "dup_fraction": dup_fraction,
+            "copy_window": (f"within 0..{DUP_REALTIME_MAX_W:g} W after the original"
+                            if realtime else "anywhere later in the send order"),
+            "copies_planned": sum(1 for p in plan if p.copy == COPY_DUP),
+            "copies_delivered": len(copies_delivered.get(COPY_DUP, [])),
+            "ids_omitted_reason": reason,
+            "ids": None if reason else sorted(ids),
+        }
+    window_s = float(config.get("shuffle_window_s", 0.0) or 0.0)
+    if window_s > 0:
+        out["shuffle"] = {"window_s": window_s, **shuffle_stats(plan)}
+    if bad_copies is not None:
+        acked = set(copies_delivered.get(COPY_BAD, []))
+        sent = [b for b in bad_copies.values() if b.event_id in delivered and b.event_id in acked]
+        missing = [b.event_id for b in sent if b.event_id not in bad_copy_offsets]
+        if missing:
+            raise ValueError(f"{len(missing)} delivered bad copies have no recorded offset, "
+                             f"e.g. {missing[:3]}")
+        order = str(config.get("bad_copy_order", ORDER_BAD_FIRST))
+        reason = (OMITTED_NO_IDS if not include_event_ids
+                  else OMITTED_TOO_MANY_COPIES if len(sent) > MAX_COPIES_LISTED else None)
+        entries = None if reason else [{
+            "event_id": b.event_id, "match_id": b.match_id, "event_type": b.event_type,
+            "kind": b.kind, "field": b.choice.field, "expected_reason": b.expected.code,
+            "order": order,
+            "expected_dlq_key": f"id:{b.event_id}" if order == ORDER_BAD_FIRST else None,
+            "kafka_partition": bad_copy_offsets[b.event_id][0],
+            "kafka_offset": bad_copy_offsets[b.event_id][1],
+        } for b in sent]
+        out["bad_copies"] = {
+            "bad_copy_fraction": float(config.get("bad_copy_fraction", 0.0)),
+            "order": order,
+            "copies_planned": sum(1 for p in plan if p.copy == COPY_BAD),
+            "copies_delivered": len(copies_delivered.get(COPY_BAD, [])),
+            "by_reason": dict(sorted(Counter(b.expected.code for b in sent).items())),
+            "copies_omitted_reason": reason,
+            "copies": entries,
+        }
+    return out
+
+
 def build_manifest(
     *,
     run_id: str,
     config: Mapping[str, Any],
+    topic_id: str,
     start_time: datetime,
     events: list[GameEvent],
     delivered_ids: Iterable[str],
@@ -223,12 +313,16 @@ def build_manifest(
     stats: SendStats | None = None,
     bad: Mapping[str, BadEvent] | None = None,
     bad_offsets: Mapping[str, tuple[int, int]] | None = None,
+    copies_delivered: Mapping[str, Sequence[str]] | None = None,
+    bad_copies: Mapping[str, BadEvent] | None = None,
+    bad_copy_offsets: Mapping[str, tuple[int, int]] | None = None,
 ) -> dict[str, Any]:
     """Assemble the manifest dict.
 
     Args:
         run_id: Unique id of this run.
         config: Effective simulator settings.
+        topic_id: The Kafka ID of the topic the run was sent to (ValueError if it is none).
         start_time: First match start used for generation.
         events: All generated events.
         delivered_ids: Ids acknowledged by the broker.
@@ -245,9 +339,16 @@ def build_manifest(
             mode off (`bad_data` is null).
         bad_offsets: event_id -> (partition, offset) of the bad events, from the
             delivery report (DeliveryTracker.message_offsets).
+        copies_delivered: copy kind -> ids of the acknowledged extra messages
+            (DeliveryTracker.copies_delivered; slice 5a).
+        bad_copies: The run's bad copies (simulator.corrupt.bad_copy_run); None = off.
+        bad_copy_offsets: event_id -> (partition, offset) of each acknowledged bad copy
+            (DeliveryTracker.copy_offsets).
     """
-    delivered = set(delivered_ids)
+    delivered_list = list(delivered_ids)
+    delivered = set(delivered_list)
     failed = sorted(set(failed_ids))
+    copies = copies_delivered or {}
     by_match: dict[str, list[GameEvent]] = defaultdict(list)
     for e in events:
         by_match[e.match_id].append(e)
@@ -274,12 +375,15 @@ def build_manifest(
         "seed": config.get("seed"),
         "start_time": start_time.isoformat(),
         "topic": config.get("topic"),
+        "topic_id": canonical_topic_id(topic_id),
         "config": dict(config),
         "totals": {
             "matches": len(by_match),
             "events_generated": len(events),
             "events_delivered": len(delivered),
             "events_failed": len(failed),
+            # v5: every acknowledged message, copies included (the run's bronze rows)
+            "messages_delivered": len(delivered_list) + sum(len(v) for v in copies.values()),
         },
         "delivered_checksum": {
             "algorithm": CHECKSUM_ALGORITHM,
@@ -294,6 +398,8 @@ def build_manifest(
         **_late_sections(planned, delivered, include_event_ids),
         "bad_data": _bad_section(bad, delivered, bad_offsets or {}, include_event_ids,
                                  config),
+        **_copy_sections(config, planned, delivered, copies, bad_copies,
+                         bad_copy_offsets or {}, include_event_ids),
         "matches": matches,
         "failed_event_ids": failed,
     }

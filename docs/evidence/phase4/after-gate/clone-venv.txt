@@ -1,0 +1,19 @@
+<home>/.local/bin/uv venv --python 3.11 .venv
+Using CPython 3.11.18
+Creating virtual environment at: .venv
+Activate with: source .venv/bin/activate
+<home>/.local/bin/uv pip install --python .venv/bin/python -r requirements/dev.txt
+Resolved 9 packages in 188ms
+warning: Failed to hardlink files; falling back to full copy. This may lead to degraded performance.
+         If the cache and target directories are on different filesystems, hardlinking may not be supported.
+         If this is intentional, set `export UV_LINK_MODE=copy` or use `--link-mode=copy` to suppress this warning.
+Installed 9 packages in 2.07s
+ + confluent-kafka==2.16.1
+ + iniconfig==2.3.1
+ + packaging==26.3
+ + pluggy==1.7.0
+ + pyarrow==26.0.1
+ + pygments==2.21.0
+ + pytest==9.2.0
+ + pyyaml==6.0.3
+ + ruff==0.17.5

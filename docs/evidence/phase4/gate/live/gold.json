@@ -1,0 +1,45 @@
+{
+ "exit_code": 0,
+ "gold": {
+  "champion_patch_stats_version": 21,
+  "component": "gold",
+  "counts": {
+   "champion_patch_stats_rows": 20,
+   "input_late_rows": 1628,
+   "input_silver_rows": 15143,
+   "match_results_rows": 733,
+   "matches_complete": 679,
+   "matches_total": 733,
+   "picks_without_champion": 0,
+   "picks_without_patch": 0,
+   "rows_without_match": 0,
+   "x_counts": {
+    "X1": 23,
+    "X2": 90,
+    "X3": 42,
+    "X4": 0
+   }
+  },
+  "cut": {
+   "dlq": 26,
+   "late": 129,
+   "resolutions": 19,
+   "silver": 448
+  },
+  "cut_source": "replay rp-20261223T062115Z_seed1798006873343",
+  "duration_ms": 46385,
+  "jvm_heap_peak_bytes": 318034048,
+  "level": "INFO",
+  "logger": "streaming.gold",
+  "match_results_version": 21,
+  "msg": "gold completed",
+  "run_id": 21,
+  "status": "completed",
+  "ts": "2026-12-23T06:38:21.362+00:00"
+ },
+ "gold_exit": 0,
+ "lease": "released",
+ "refused": null,
+ "takeover": null,
+ "token": "gold-20261223T063724Z-2940315"
+}

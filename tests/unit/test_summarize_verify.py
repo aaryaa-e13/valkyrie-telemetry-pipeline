@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from e2e.orchestrator import summarize_verify
 
 
@@ -11,11 +13,26 @@ def test_oracle_verdicts_and_gates_in_the_summary() -> None:
                                  "isolation": {"reason": "not isolated: ...",
                                                "margin_ms": -5}}}}
     assert summarize_verify(rep)["silver"]["oracle"] == {
-        "verdicts": v, "w_check": 60, "isolation_margin_ms": -5,
-        "isolation": "not isolated: ..."}
+        "verdicts": v, "w_check": 60, "labels": None, "labels_numbers": None,
+        "isolation_margin_ms": -5, "isolation": "not isolated: ..."}
     assert summarize_verify({})["silver"]["oracle"] == {
-        "verdicts": None, "w_check": None, "isolation_margin_ms": None,
-        "isolation": None}
+        "verdicts": None, "w_check": None, "labels": None, "labels_numbers": None,
+        "isolation_margin_ms": None, "isolation": None}
+
+
+def test_the_summary_says_how_the_labels_held_or_why_not() -> None:
+    """Phase 4 slice 2 (D4.2): the condition, or the reason, and the numbers behind it."""
+    lab = {"condition": "c", "conditions_met": ["c"], "reason": None,
+           "a": {"silver_batches": 3}, "b": {"margin_ms": -20_000},
+           "c": {"max_wait_ms": 4_100, "clock_problems": 0}}
+    o = {"verdicts": {}, "w_check": {"w_s": 60}, "labels": lab, "isolation": {}}
+    got = summarize_verify({"silver": {"oracle": o}})["silver"]["oracle"]
+    assert (got["labels"], got["labels_numbers"]) == ("(c)", {
+        "silver_batches": 3, "own_margin_ms": -20_000, "max_keep_wait_ms": 4_100,
+        "clock_problems": 0})
+    why = "labels may not hold ((a) 2 silver batches; ...)"
+    o["labels"] = {**lab, "condition": None, "conditions_met": [], "reason": why}
+    assert summarize_verify({"silver": {"oracle": o}})["silver"]["oracle"]["labels"] == why
 
 
 def test_the_summary_records_r12_scope() -> None:
@@ -104,3 +121,22 @@ def test_a_passing_verify_saves_the_same_summary(monkeypatch) -> None:
     assert orch.verify(object(), verbose=False, summary=summary) is rep  # type: ignore[arg-type]
     assert summary["verify"] == orch.summarize_verify(rep)
     assert orch.verify(object(), verbose=False) is rep  # type: ignore[arg-type] (no summary)
+
+
+def test_save_verify_report_keeps_each_whole_report_when_asked(tmp_path, monkeypatch) -> None:
+    """Phase 4 (owner, 2026-12-20): the smoke's whole verify JSON goes with the evidence."""
+    from e2e.orchestrator import VERIFY_REPORT_DIR_ENV, save_verify_report
+
+    rep = {"result": "PASS", "silver": {"oracle": {"verdicts": {"R4": "PASS"}}}}
+    monkeypatch.delenv(VERIFY_REPORT_DIR_ENV, raising=False)
+    assert save_verify_report(rep, "manifests/run_x.json") is None      # not asked: nothing
+    assert not any(tmp_path.iterdir())
+    monkeypatch.setenv(VERIFY_REPORT_DIR_ENV, str(tmp_path / "v"))
+    f1 = save_verify_report(rep, "manifests/run_x.json")
+    f2 = save_verify_report({**rep, "result": "FAIL"}, "manifests/run_x.json")
+    f3 = save_verify_report(rep, "manifests/run_y.json")
+    assert [f.name for f in (f1, f2, f3) if f] == [
+        "verify-run_x-1.json", "verify-run_x-2.json", "verify-run_y-1.json"]
+    assert json.loads(f2.read_text()) == {**rep, "result": "FAIL"}        # the whole report
+    (tmp_path / "file").write_text("")
+    assert save_verify_report(rep, "m.json", folder=str(tmp_path / "file")) is None  # reported

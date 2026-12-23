@@ -1,0 +1,291 @@
+{
+ "mode": "smoke-dupes",
+ "seed": 1797973664216,
+ "send1_baseline_batch_id": 522,
+ "send1_run_id": "20261222T210746Z_seed1797973664216",
+ "send1_manifest": "manifests/run_20261222T210746Z_seed1797973664216.json",
+ "send1_events": 14,
+ "send1_messages": 14,
+ "send1_copies": {
+  "dup": 0,
+  "bad_copy": 0
+ },
+ "send1_shuffle": null,
+ "send1_partitions": {
+  "4": [
+   2475,
+   2481
+  ],
+  "5": [
+   2880,
+   2886
+  ]
+ },
+ "send1_catch_up": {
+  "wait_s": 6.4,
+  "batch_id": 523,
+  "notes": [],
+  "topic_id": {
+   "check": "equal",
+   "manifest": "F_rleh6QQ-G9C3_3-lxn9w"
+  }
+ },
+ "send1_silver_catch_up": {
+  "wait_s": 21.3,
+  "bronze_version": 525,
+  "batch_id": 442,
+  "notes": []
+ },
+ "send2_baseline_batch_id": 523,
+ "send2_run_id": "20261222T210817Z_seed1797973664216",
+ "send2_manifest": "manifests/run_20261222T210817Z_seed1797973664216.json",
+ "send2_events": 14,
+ "send2_messages": 14,
+ "send2_copies": {
+  "dup": 0,
+  "bad_copy": 0
+ },
+ "send2_shuffle": null,
+ "send2_partitions": {
+  "4": [
+   2482,
+   2488
+  ],
+  "5": [
+   2887,
+   2893
+  ]
+ },
+ "send2_catch_up": {
+  "wait_s": 5.3,
+  "batch_id": 524,
+  "notes": [],
+  "topic_id": {
+   "check": "equal",
+   "manifest": "F_rleh6QQ-G9C3_3-lxn9w"
+  }
+ },
+ "send2_silver_catch_up": {
+  "wait_s": 23.5,
+  "bronze_version": 526,
+  "batch_id": 443,
+  "notes": []
+ },
+ "verify": {
+  "result": "PASS",
+  "expected_unique_ids": 14,
+  "found_unique_ids": 14,
+  "missing_ids": 0,
+  "duplicate_rows": 14,
+  "run_rows": 14,
+  "messages_delivered": 14,
+  "expected_copy_rows": 0,
+  "silver": {
+   "result": "PASS",
+   "found_unique_ids": 14,
+   "silver_found_ids": 14,
+   "late_found_ids": 0,
+   "in_both_ids": 0,
+   "duplicate_rows": 0,
+   "duplicate_event_ids": 0,
+   "late_duplicate_event_ids": 0,
+   "ids_in_both_tables": 0,
+   "total_rows": 14122,
+   "late_total_rows": 1576,
+   "oracle": {
+    "verdicts": {
+     "R4": "PASS",
+     "R5": "PASS",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS"
+    },
+    "w_check": 60,
+    "labels": "(a)",
+    "labels_numbers": {
+     "silver_batches": 1,
+     "own_margin_ms": -4349,
+     "max_keep_wait_ms": 47525,
+     "clock_problems": 0
+    },
+    "isolation_margin_ms": 351215,
+    "isolation": "isolated"
+   },
+   "consistency": {
+    "checkable": true,
+    "silver_rows_upto_batch": 14122,
+    "late_rows_upto_batch": 1576,
+    "dlq_open_keyed_rows_upto_batch": 231,
+    "bronze_keyed_distinct_ids": 15929,
+    "control_excluded_total": 183,
+    "bronze_keyless_rows": 183
+   },
+   "dlq": {
+    "verdicts": {
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "not checkable: 14 ids have more than one bronze copy (copies may sit in different batches): ['1514714d-e68b-57ca-86f5-c2a55af9feef', '2075ce7c-2054-54b2-bd0f-bf945bd18fc1', '20bb0072-8578-5103-af65-af78fad1f049', '279713be-a2e0-5073-acf4-eeabf4c50f67', '367cbdbf-13bc-5f2b-8cd9-841162ab7c22']",
+     "R14": "PASS",
+     "R12": "PASS",
+     "R15": "not checkable: the run has no bad copies (lake-wide: 61 valid_copy resolutions consistent)"
+    },
+    "dlq_rows_for_run": 0,
+    "dlq_total_rows": 832,
+    "phase3_batches": 279,
+    "cut": {
+     "silver": 412,
+     "late": 115,
+     "dlq": 22,
+     "resolutions": 16
+    },
+    "r11": {
+     "checkable": false,
+     "reason": "14 ids have more than one bronze copy (copies may sit in different batches): ['1514714d-e68b-57ca-86f5-c2a55af9feef', '2075ce7c-2054-54b2-bd0f-bf945bd18fc1', '20bb0072-8578-5103-af65-af78fad1f049', '279713be-a2e0-5073-acf4-eeabf4c50f67', '367cbdbf-13bc-5f2b-8cd9-841162ab7c22']",
+     "bronze_rows": null,
+     "recomputed_rejections": null
+    },
+    "r14": {
+     "checkable": true,
+     "reason": null,
+     "stranded_ids": 0,
+     "counter_dup_of_dlq": 0
+    },
+    "r15": {
+     "checkable": true,
+     "reason": null,
+     "bad_first": 0,
+     "valid_first": 0,
+     "resolved": {
+      "silver": 0,
+      "late": 0
+     },
+     "violations": 0,
+     "lake_valid_copy_resolutions": 61
+    },
+    "r12": {
+     "checkable": true,
+     "replays": 10,
+     "scope": {
+      "mode": "default",
+      "in_scope": [],
+      "skipped": [
+       "rp-20261128T172537Z_seed1795886733352",
+       "rp-20261128T174134Z_seed1795887690866",
+       "rp-20261128T180038Z_seed1795888834172",
+       "rp-20261204T215921Z_seed1796421557726",
+       "rp-20261204T221435Z_seed1796422471837",
+       "rf-replay_after_start-1796979035932",
+       "rf-replay_after_data-1796981013692",
+       "rf-replay_after_resolutions-1796981849703",
+       "rp-20261216T081236Z_seed1797408753799",
+       "rp-20261221T131924Z_seed1797859161657"
+      ],
+      "note": "replays newer than rp-20261221T131924Z_seed1797859161657 (verified 2026-12-21T13:31:10Z)"
+     },
+     "heavy_checked": [],
+     "seconds": {
+      "total": 16.3,
+      "heavy_b_g_h": 0.0
+     }
+    }
+   },
+   "rows_from_this_send": 14
+  },
+  "rules": {
+   "result": "PASS",
+   "R0": "PASS",
+   "silver": "PASS",
+   "R4": "PASS",
+   "R5": "PASS",
+   "R6a": "PASS",
+   "R6b": "PASS",
+   "R6c": "PASS",
+   "R6d": "PASS",
+   "R8": "PASS",
+   "R9": "PASS",
+   "R10a": "PASS",
+   "R10b": "PASS",
+   "R10c": "PASS",
+   "R10d": "PASS",
+   "R11": "not checkable: 14 ids have more than one bronze copy (copies may sit in different batches): ['1514714d-e68b-57ca-86f5-c2a55af9feef', '2075ce7c-2054-54b2-bd0f-bf945bd18fc1', '20bb0072-8578-5103-af65-af78fad1f049', '279713be-a2e0-5073-acf4-eeabf4c50f67', '367cbdbf-13bc-5f2b-8cd9-841162ab7c22']",
+   "R14": "PASS",
+   "R12": "PASS",
+   "R15": "not checkable: the run has no bad copies (lake-wide: 61 valid_copy resolutions consistent)",
+   "R12_parts": {
+    "R12a": 0,
+    "R12b": 0,
+    "R12c": 0,
+    "R12d": 0,
+    "R12e": 0,
+    "R12f": 0,
+    "R12g": 0,
+    "R12h": 0,
+    "R12i": 0
+   },
+   "R12_unreadable_cuts": [],
+   "R13_parts": null
+  }
+ },
+ "silver_evidence": {
+  "merge_timing": {
+   "batches": 2,
+   "batches_with_merge": 2,
+   "merge_ms": [
+    {
+     "batch_id": 442,
+     "rows_in": 14,
+     "inserted": 14,
+     "merge_ms": 2837
+    },
+    {
+     "batch_id": 443,
+     "rows_in": 14,
+     "inserted": 0,
+     "merge_ms": 2579
+    }
+   ],
+   "max_merge_ms": 2837,
+   "median_merge_ms": 2837,
+   "trigger_ms": 10000,
+   "over_trigger": 0
+  },
+  "late": {
+   "batches": 2,
+   "snapshot_batches": 0,
+   "batches_with_late_rows": 0,
+   "late_rows": 0,
+   "late_dup_of_silver": 0,
+   "late_inserted": 0,
+   "dup_of_late": 0,
+   "clamped_rows": 0,
+   "watermarks": [
+    "2026-12-22T21:01:21.546000+00:00",
+    "2026-12-22T21:06:46.775000+00:00"
+   ],
+   "median_wm_read_ms": 2547,
+   "median_late_ms": null
+  },
+  "merge_scan": {
+   "measured": true,
+   "batch_id": 443,
+   "window": [
+    "2026-12-15",
+    "2026-12-29"
+   ],
+   "execution_id": 104,
+   "files_read": 140,
+   "partitions_read": 5,
+   "files_in_window": 140,
+   "live_files": 157,
+   "matches_log": true
+  }
+ },
+ "total_s": 313.8,
+ "result": "PASS",
+ "exit_code": 0
+}

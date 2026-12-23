@@ -46,6 +46,21 @@ dashboard/ tests/chaos/ docs/ docker/ Makefile README.md
 - Commit small and often.
 - Never pipe a gate command (lint, tests, verify) without `set -o pipefail`;
   gate on the exit codes of `make lint` and `make test-unit` themselves.
+- If Claude Code's permission check blocks a command, STOP and tell the owner.
+  Never run it again to get past the block, even when the command is within an
+  approval: a block is a STOP.
+  - One exception: the check gives *no verdict* on a command that only reads.
+    Never run it again: leave it out, say so in the report, and go on only with
+    steps that do not need it. A refusal, or no verdict on anything that writes,
+    is a STOP.
+- If a gate (lint, unit or Spark tests) fails because of Claude Code's own
+  uncommitted change: run the gate's other files too, fix it, and run the whole
+  gate again from the start, once per commit. Never change or loosen an existing
+  test to pass. Say so in the report. STOP on a second failure, an OOM kill, a
+  failure in committed code, or any failure in a live run.
+- Deleting: Claude Code may delete its own temporary files in its session
+  scratchpad. Anything in the repo, `data/`, `manifests/`, backups or the owner's
+  Windows logs folder needs the owner's OK first.
 
 ## Phases
 1 Simulator + Kafka + Spark job writing Parquet

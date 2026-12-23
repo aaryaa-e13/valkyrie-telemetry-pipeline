@@ -7,6 +7,15 @@ Examples:
     python -m simulator.main --config simulator/config.tiny.yaml --pace realtime --time-scale 10
     python -m simulator.main --config simulator/config.tiny.yaml --pace realtime \
         --time-scale 10 --late-fraction 0.3
+    python -m simulator.main --config simulator/config.mixed.yaml     # copies + shuffle
+    python -m simulator.main --config simulator/config.validcopy.yaml --two-phase
+
+Two-phase send (Phase 4 slice 5b, D4.5; backfill with bad copies only): the first message
+of every bad-copy pair is sent and flushed, then one line goes to stdout,
+`PHASE1 {"messages": n, "event_ids": [...], "unacked": k}`, and the simulator waits for one
+line on stdin: `go` sends the rest; anything else (or end of input) stops there, and the
+run ends as interrupted (exit 130, manifest written). e2e harnesses drive it
+(e2e/gated_send.py). The manifest is the same as for a one-phase run.
 
 Pace (see docs/DECISIONS.md D1.17):
     backfill (default)  send as fast as possible; the timeline is placed so its
@@ -20,6 +29,7 @@ Exit codes: 0 all delivered, 1 some events failed/undelivered, 2 setup error,
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 from collections import Counter
@@ -33,7 +43,15 @@ from simulator.events import GameEvent
 from simulator.generator import generate_events
 from simulator.manifest import build_manifest, find_manifests_for_seed, write_manifest
 from simulator.producer import EventProducer
-from simulator.schedule import PlannedSend, backfill_start, build_schedule, retime
+from simulator.schedule import (
+    BAD_COPY_ORDERS,
+    COPY_BAD,
+    PlannedSend,
+    backfill_start,
+    build_schedule,
+    retime,
+    two_phase,
+)
 from simulator.sender import SendStats, send_backfill, send_realtime
 
 log = logging.getLogger("simulator")
@@ -64,6 +82,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="assumed Phase 2 watermark in seconds; delays are multiples of it")
     p.add_argument("--bad-fraction", dest="bad_fraction", type=float,
                    help="share of events that get one deliberate fault (0..1, default 0)")
+    p.add_argument("--dup-fraction", dest="dup_fraction", type=float,
+                   help="share of events sent twice, an exact copy (0..1, default 0)")
+    p.add_argument("--shuffle-window-s", dest="shuffle_window_s", type=float,
+                   help="send each event up to this many seconds later (default 0)")
+    p.add_argument("--bad-copy-fraction", dest="bad_copy_fraction", type=float,
+                   help="share of events with an extra keyed-bad copy (0..1, default 0)")
+    p.add_argument("--bad-copy-order", dest="bad_copy_order",
+                   choices=list(BAD_COPY_ORDERS), help="bad_first (default) or valid_first")
     p.add_argument("--bootstrap-servers", dest="bootstrap_servers")
     p.add_argument("--topic")
     p.add_argument("--rate", dest="rate_per_s", type=float,
@@ -74,6 +100,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--log-level", dest="log_level")
     p.add_argument("--dry-run", action="store_true",
                    help="print events as JSON lines; do not touch Kafka or write a manifest")
+    p.add_argument("--two-phase", dest="two_phase", action="store_true",
+                   help="send the first message of every bad-copy pair, print PHASE1, wait "
+                        "for 'go' on stdin, then send the rest (e2e harnesses, slice 5b)")
     return p.parse_args(argv)
 
 
@@ -95,7 +124,8 @@ def prepare_run(
         dry_run: Nothing will be sent, so the two start_time checks are skipped.
 
     Returns:
-        (start_time, plan): the timeline start and the planned sends in order.
+        (start_time, plan): the timeline start and the planned sends in order (with
+        the extra copies of slice 5a, when configured).
 
     Raises:
         ValueError: A start_time that cannot work with the chosen pace.
@@ -125,7 +155,7 @@ def prepare_run(
                 f"start_time {explicit.isoformat()} puts the last event at {last.isoformat()}, "
                 f"which is in the future (now is {now.isoformat()}). Use an earlier "
                 "start_time, or omit it so the timeline ends now")
-    return start, build_schedule(events, cfg.seed, cfg.lateness())
+    return start, build_schedule(events, cfg.seed, cfg.lateness(), cfg.mix(events))
 
 
 def _timing_fields(
@@ -138,7 +168,7 @@ def _timing_fields(
     if plan:
         first = min(p.event.event_time for p in plan)
         last = max(p.event.event_time for p in plan)
-        bands = Counter(p.band for p in plan if p.band is not None)
+        bands = Counter(p.band for p in plan if p.band is not None and p.copy is None)
         fields.update({
             "wall_clock": now.isoformat(timespec="milliseconds"),
             "first_event_time": first.isoformat(timespec="milliseconds"),
@@ -160,12 +190,33 @@ def bad_events(cfg: SimulatorConfig, events: list[GameEvent]) -> dict[str, corru
     return corrupt.corrupt_run(events, cfg.seed, cfg.bad_fraction, cfg.enabled_bad_kinds())
 
 
+def bad_copies(cfg: SimulatorConfig, events: list[GameEvent],
+               bad: dict[str, corrupt.BadEvent]) -> dict[str, corrupt.BadEvent]:
+    """The run's bad copies (slice 5a; {} when off): same ids as cfg.mix() chose."""
+    return corrupt.bad_copy_run(events, cfg.seed, cfg.bad_copy_fraction, exclude=bad)
+
+
 def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+PHASE1_PREFIX = "PHASE1 "
+GO = "go"
+
+Gate = Callable[[dict[str, object]], bool]
+
+
+def stdin_gate(info: dict[str, object]) -> bool:
+    """The CLI's gate: print the PHASE1 line on stdout, then read one line from stdin.
+    True only for `go` (end of input is False)."""
+    sys.stdout.write(PHASE1_PREFIX + json.dumps(info, sort_keys=True) + "\n")
+    sys.stdout.flush()
+    return sys.stdin.readline().strip() == GO
+
+
 def run(
-    cfg: SimulatorConfig, dry_run: bool = False, *, clock: Callable[[], datetime] = _utc_now
+    cfg: SimulatorConfig, dry_run: bool = False, *, clock: Callable[[], datetime] = _utc_now,
+    gate: Gate | None = None,
 ) -> int:
     """Execute one simulator run. Returns the process exit code.
 
@@ -173,6 +224,8 @@ def run(
         cfg: Simulator configuration.
         dry_run: Print the events instead of sending them.
         clock: Returns the current time; replaced by a fixed clock in tests.
+        gate: Two-phase send (slice 5b): called once after the first phase is flushed,
+            with {"messages", "event_ids", "unacked"}; True sends the rest. None: one phase.
     """
     if dry_run:
         try:
@@ -180,9 +233,11 @@ def run(
         except ValueError as exc:
             log.error("invalid configuration", extra={"fields": {"error": str(exc)}})
             return 2
-        bad = bad_events(cfg, [p.event for p in plan])
-        for planned in plan:  # printed in planned send order (bad events as sent)
-            b = bad.get(planned.event.event_id)
+        events = [p.event for p in plan if p.copy is None]
+        bad = bad_events(cfg, events)
+        copies = bad_copies(cfg, events, bad)
+        for planned in plan:  # printed in planned send order (bad events and copies as sent)
+            b = (copies if planned.copy == COPY_BAD else bad).get(planned.event.event_id)
             value = planned.event.to_json_bytes() if b is None else b.value
             sys.stdout.write(value.decode("utf-8") + "\n")
         return 0
@@ -201,13 +256,14 @@ def run(
     producer = EventProducer(cfg.bootstrap_servers, cfg.topic, cfg.client_id)
     try:
         partitions = producer.check_topic()
+        topic_id = producer.topic_id()       # before anything is sent (manifest v6)
     except RuntimeError as exc:
         log.error("kafka preflight failed", extra={"fields": {
             "error": str(exc), "bootstrap_servers": cfg.bootstrap_servers}})
         return 2
     log.info("kafka ready", extra={"fields": {
         "bootstrap_servers": cfg.bootstrap_servers, "topic": cfg.topic,
-        "partitions": partitions}})
+        "partitions": partitions, "topic_id": topic_id}})
 
     # "now" is taken after the Kafka check, which can take seconds: realtime
     # pace needs the timeline to start at the real current time.
@@ -217,29 +273,66 @@ def run(
     except ValueError as exc:
         log.error("invalid configuration", extra={"fields": {"error": str(exc)}})
         return 2
-    events = [p.event for p in plan]
+    events = [p.event for p in plan if p.copy is None]
+    phases: tuple[list[PlannedSend], list[PlannedSend]] | None = None
+    if gate is not None:
+        try:
+            if cfg.pace == PACE_REALTIME:
+                raise ValueError("a two-phase send needs pace=backfill")
+            phases = two_phase(plan, cfg.bad_copy_order)
+        except ValueError as exc:
+            log.error("invalid configuration", extra={"fields": {"error": str(exc)}})
+            return 2
     timing = _timing_fields(cfg, start_time, plan, now)
     log.info("generated events", extra={"fields": {
-        "events": len(events), "matches": cfg.num_matches, "seed": cfg.seed, **timing}})
+        "events": len(events), "messages": len(plan), "matches": cfg.num_matches,
+        "seed": cfg.seed, **timing}})
 
     bad = bad_events(cfg, events)
     if bad:
         log.info("bad-data mode", extra={"fields": {
             "bad_events": len(bad), "bad_fraction": cfg.bad_fraction,
             "kinds": dict(Counter(b.kind for b in bad.values()))}})
+    copies = bad_copies(cfg, events, bad)
+    if copies or cfg.dup_fraction > 0:
+        log.info("copies", extra={"fields": {
+            "messages": len(plan), "dup_copies": sum(1 for p in plan if p.copy == "dup"),
+            "bad_copies": len(copies), "bad_copy_order": cfg.bad_copy_order,
+            "shuffle_window_s": cfg.shuffle_window_s}})
     producer.tracker.offsets_for = frozenset(bad)
 
-    def send(event: GameEvent) -> None:
-        b = bad.get(event.event_id)
-        if b is None:
-            producer.send(event)
+    def send(planned: PlannedSend) -> None:
+        event = planned.event
+        if planned.copy == COPY_BAD:
+            producer.send(event, copies[event.event_id].value, copy=COPY_BAD)
+            return
+        b = bad.get(event.event_id)            # a duplicate is never of a v4 bad event
+        args = (event,) if b is None else (event, b.value)
+        if planned.copy is None:
+            producer.send(*args)                 # the original send: as before slice 5a
         else:
-            producer.send(event, b.value)
+            producer.send(*args, copy=planned.copy)
 
     stats = SendStats()
     interrupted = False
     try:
-        if cfg.pace == PACE_REALTIME:
+        if phases is not None:
+            assert gate is not None
+            first, rest = phases
+            send_backfill(first, send, rate_per_s=cfg.rate_per_s, stats=stats)
+            unacked = producer.flush(cfg.flush_timeout_s)
+            info: dict[str, object] = {
+                "messages": len(first), "unacked": unacked,
+                "event_ids": sorted({p.event.event_id for p in first})}
+            log.info("two-phase send: first phase sent", extra={"fields": {
+                "messages": len(first), "unacked": unacked, "rest": len(rest)}})
+            if gate(info) and not unacked:
+                send_backfill(rest, send, rate_per_s=cfg.rate_per_s, stats=stats)
+            else:
+                interrupted = True
+                log.warning("two-phase send stopped after the first phase", extra={
+                    "fields": {"unacked": unacked, "not_sent": len(rest)}})
+        elif cfg.pace == PACE_REALTIME:
             send_realtime(plan, send, wait=producer.poll, stats=stats)
         else:
             send_backfill(plan, send, rate_per_s=cfg.rate_per_s, stats=stats)
@@ -255,6 +348,7 @@ def run(
     manifest = build_manifest(
         run_id=run_id,
         config=cfg.public_dict(),
+        topic_id=topic_id,
         start_time=start_time,
         events=events,
         delivered_ids=tracker.delivered_ids,
@@ -267,6 +361,9 @@ def run(
         stats=stats,
         bad=bad if cfg.bad_fraction > 0 else None,
         bad_offsets=tracker.message_offsets,
+        copies_delivered=tracker.copies_delivered,
+        bad_copies=copies if cfg.bad_copy_fraction > 0 else None,
+        bad_copy_offsets=tracker.copy_offsets,
     )
     path = write_manifest(manifest, cfg.manifest_dir)
 
@@ -275,6 +372,9 @@ def run(
         "generated": len(events),
         "delivered": len(tracker.delivered_ids),
         "failed": len(tracker.failed_ids),
+        "messages_delivered": tracker.messages_delivered,
+        "copies_delivered": {k: len(v) for k, v in sorted(tracker.copies_delivered.items())},
+        "copies_failed": {k: len(v) for k, v in sorted(tracker.copies_failed.items()) if v},
         "undelivered_after_flush": remaining,
         "manifest": str(path),
         "partition_by_match": {m: sorted(p) for m, p in tracker.partitions_by_match.items()},
@@ -288,7 +388,7 @@ def run(
     if interrupted:
         log.warning("run interrupted", extra={"fields": summary})
         return 130
-    if tracker.failed_ids or remaining:
+    if tracker.failed_ids or any(tracker.copies_failed.values()) or remaining:
         log.error("run finished with delivery failures", extra={"fields": summary})
         return 1
     log.info("run complete", extra={"fields": summary})
@@ -298,7 +398,8 @@ def run(
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point."""
     args = parse_args(argv)
-    overrides = {k: v for k, v in vars(args).items() if k not in {"config", "dry_run"}}
+    overrides = {k: v for k, v in vars(args).items()
+                 if k not in {"config", "dry_run", "two_phase"}}
     try:
         cfg = load_config(args.config, overrides=overrides)
     except (OSError, ValueError, TypeError) as exc:
@@ -306,7 +407,11 @@ def main(argv: list[str] | None = None) -> int:
         log.error("invalid configuration", extra={"fields": {"error": str(exc)}})
         return 2
     setup_logging(cfg.log_level, component="simulator")
-    return run(cfg, dry_run=args.dry_run)
+    if args.two_phase and args.dry_run:
+        log.error("invalid configuration", extra={"fields": {
+            "error": "--two-phase cannot be used with --dry-run"}})
+        return 2
+    return run(cfg, dry_run=args.dry_run, gate=stdin_gate if args.two_phase else None)
 
 
 if __name__ == "__main__":

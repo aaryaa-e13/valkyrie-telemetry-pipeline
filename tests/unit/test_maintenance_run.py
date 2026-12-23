@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +19,7 @@ from e2e import faults_check as fc
 from e2e import maintenance_run as mr
 from e2e.replay_run import State
 from streaming import lease
+from streaming import log_protection as lp
 from streaming import maintenance as m
 
 DAY = 86400.0
@@ -134,6 +136,23 @@ def test_the_job_refuses_gold_tables_short_retention_and_unknown_names() -> None
     assert m.main(["--op", "vacuum", "--tables", "gold_runs", "--retain-hours", "24"]) == 2
 
 
+def test_the_job_refuses_optimize_and_vacuum_on_an_unprotected_table(tmp_path: Path) -> None:
+    paths = lake(tmp_path)
+    protect(paths, ["control"], value="true")
+    protect(paths, ["late"], value=None)
+    lk = str(paths.lake)
+    for op in ("optimize", "vacuum"):
+        with pytest.raises(m.Refused, match=rf"maintenance {op} refuses to start.*2 table"):
+            m.check_protected(op, ["silver", "control", "late"], lk)
+    m.check_protected("optimize", ["silver"], lk)               # protected: goes on
+    m.check_protected("optimize", ["match_results"], lk)        # no table yet: goes on
+    for op in ("vacuum-dry", "check-versions", "log-protect"):  # write no commit, or fix it
+        m.check_protected(op, ["control", "late"], lk)
+    # main refuses before Spark starts (pyspark is not even imported on the laptop)
+    assert m.main(["--op", "optimize", "--tables", "control", "--lake", lk]) == 2
+    assert m.main(["--op", "vacuum", "--tables", "late", "--lake", lk]) == 2
+
+
 def test_the_job_needs_both_leases_on_the_live_lake_only(tmp_path: Path) -> None:
     m.check_leases(str(tmp_path), "")                  # a copy: no lease needed
     with pytest.raises(m.Refused, match="not held"):
@@ -154,11 +173,27 @@ def test_relative_to_table(tmp_path: Path) -> None:
 Q = State("q-1", 5, 5, 5)
 
 
+def protect(paths: mr.Paths, names: Sequence[str] = tuple(mr.TABLES),
+            value: str | None = lp.PROTECTED) -> None:
+    """Version 0 of each existing named table gets the metaData action a table of our
+    sessions has, with Delta's log cleanup set to `value` (None: not set; D4.1)."""
+    for name in names:
+        f = paths.table(name) / "_delta_log" / f"{0:020d}.json"
+        if not f.exists():
+            continue
+        acts = [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
+        acts = [a for a in acts if "metaData" not in a]
+        conf = {} if value is None else {lp.PROPERTY: value}
+        acts.insert(1, {"metaData": {"id": f"id-{name}", "configuration": conf}})
+        f.write_text("".join(json.dumps(a) + "\n" for a in acts))
+
+
 def lake(tmp_path: Path, *, bronze_newest: int = 4, extra_silver: bool = False,
          gold_cut: dict[str, int] | None = None, gold_started_only: bool = False,
-         optimize_silver_at: int | None = None) -> mr.Paths:
+         optimize_silver_at: int | None = None, protected: bool = True) -> mr.Paths:
     """Bronze v0..bronze_newest, silver consumed through v4; one control row and one
-    completed gold run at CUT."""
+    completed gold run at CUT. `protected`: every table's version 0 says Delta's log
+    cleanup is off, as tables made by our sessions do (D4.1)."""
     paths = mr.Paths(tmp_path / "data")
     for v in range(bronze_newest + 1):
         commit(paths.table("bronze"), v, [{"event_id": f"e{v}"}])
@@ -185,6 +220,8 @@ def lake(tmp_path: Path, *, bronze_newest: int = 4, extra_silver: bool = False,
         'v1\n{}\n' + json.dumps({"reservoirVersion": 5, "index": -1,
                                  "isStartingVersion": False}) + "\n")
     (paths.data / "status").mkdir()
+    if protected:
+        protect(paths)
     return paths
 
 
@@ -243,6 +280,32 @@ def test_refusals_write_nothing_and_leave_no_lease(tmp_path: Path, case: str,
     rep = mr.run("optimize", ["silver"], w.ops(), paths, token="mt-t")
     assert rep.exit_code == 2 and match in (rep.refused or ""), rep.refused
     assert w.calls == [] and not paths.writer_lease.exists() and not paths.gold_lease.exists()
+
+
+@pytest.mark.parametrize("op", ["optimize", "vacuum"])
+def test_optimize_and_vacuum_refuse_an_unprotected_table_before_any_lease(
+        tmp_path: Path, op: str) -> None:
+    paths, w = lake(tmp_path), World()
+    protect(paths, ["silver"], value="true")
+    protect(paths, ["control"], value=None)
+    rep = mr.run(op, ["silver", "control"], w.ops(), paths, token="mt-t")
+    assert rep.exit_code == 2, rep
+    assert f"make {op} refuses to start" in (rep.refused or "")
+    assert "control: delta.enableExpiredLogCleanup is not set" in (rep.refused or "")
+    assert "silver: delta.enableExpiredLogCleanup is 'true'" in (rep.refused or "")
+    assert w.calls == [] and not paths.writer_lease.exists() and not paths.gold_lease.exists()
+    # on a copy too: the check reads the lake it works on
+    copy = paths.data / "backup" / "x" / "lake"
+    copy.parent.mkdir(parents=True)
+    shutil.copytree(paths.lake, copy)
+    rep = mr.run("optimize", ["silver"], w.ops(), paths, lake=copy, token="mt-t")
+    assert rep.exit_code == 2 and "silver: delta" in (rep.refused or "") and w.calls == []
+
+
+def test_vacuum_dry_does_not_check_the_property(tmp_path: Path) -> None:
+    paths = lake(tmp_path, protected=False)
+    rep = mr.run("vacuum-dry", ["control"], World().ops(), paths, token="mt-t")
+    assert rep.refused is None, rep.refused
 
 
 def test_a_lease_held_by_a_replay_or_gold_refuses_and_is_kept(tmp_path: Path) -> None:
@@ -587,6 +650,26 @@ def test_the_checked_list_allows_approved_files_and_aged_orphans_with_0_rows_onl
     approved["tables"]["control"]["paths"].append("part-00000.parquet")
     with pytest.raises(mr.Refused, match="removed file part-00000.parquet"):
         mr.vacuum_allowed(paths, ["control"], approved, NOW)
+
+
+def test_an_unreadable_orphan_is_never_an_orphan_with_0_rows(tmp_path: Path) -> None:
+    """D4.7 (S7.3): a footer that does not read may hide rows. The independent list marks
+    it, the comparison flags it, and the checked list refuses it unless it is approved."""
+    paths = lake(tmp_path)
+    ctl = paths.table("control")
+    (ctl / "o-cut.parquet").write_bytes(b"")
+    os.utime(ctl / "o-cut.parquet", (NOW - 8 * DAY, NOW - 8 * DAY))
+    ind = fc.vacuum_candidates(ctl, NOW, 168)
+    e = {x["path"]: x for x in ind["files"]}["o-cut.parquet"]
+    assert (e["kind"], e["rows"], e["unreadable"]) == ("orphan", None, True)
+    assert fc.compare_vacuum_lists(["o-cut.parquet"], ind) == [
+        "unreadable orphan (it may have held rows): o-cut.parquet"]
+    approved = {"tables": {"control": {"eligible": True, "paths": []}}}
+    with pytest.raises(mr.Refused, match="unreadable orphan o-cut.parquet"):
+        mr.vacuum_allowed(paths, ["control"], approved, NOW)
+    readable = {x["path"]: x for x in fc.vacuum_candidates(ctl, NOW, 168)["files"]
+                if x["path"] != "o-cut.parquet"}
+    assert all(x.get("unreadable") is False for x in readable.values() if x["kind"] == "orphan")
 
 
 def test_the_checked_list_refuses_a_removed_file_that_ages_within_the_hour(

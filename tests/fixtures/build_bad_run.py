@@ -35,6 +35,7 @@ PATH = Path(__file__).with_name("bad_run.json")
 NOW = datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC)
 BASE_SEED = 42
 TOPIC = "game-events"
+TOPIC_ID = "F_rleh6QQ-G9C3_3-lxn9w"      # manifest v6 (slice 8b); any valid ID will do
 SEND_GAP = timedelta(milliseconds=1)
 INGEST_LAG = timedelta(milliseconds=200)
 
@@ -67,7 +68,8 @@ def build() -> dict[str, Any]:
             "good": e.to_dict() if b is not None else None,
         })
     manifest = build_manifest(
-        run_id="fixture-bad-run", config=cfg.public_dict(), start_time=start, events=events,
+        run_id="fixture-bad-run", config=cfg.public_dict(), topic_id=TOPIC_ID, start_time=start,
+        events=events,
         delivered_ids=[e.event_id for e in events], failed_ids=[],
         partitions_by_match={e.match_id: {0} for e in events},
         offsets_by_partition={0: PartitionOffsets(0, len(events) - 1, len(events))},

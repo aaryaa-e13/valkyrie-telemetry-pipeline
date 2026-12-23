@@ -139,11 +139,13 @@ def test_dedupe_prefers_a_valid_copy_then_the_lowest_offset(
 
 # --- 4. the first decision is final, across batches (plan 2.6; addendum A) --------------
 
-def test_a_valid_copy_after_a_dlq_copy_is_stranded_and_counted(
+def test_a_valid_copy_after_a_dlq_copy_is_accepted_and_resolves_it(
         spark: SparkSession, tmp_path: Path, tail_offsets: Any,
         caplog: pytest.LogCaptureFixture) -> None:
-    """Addendum A, real path: batch 0 DLQs a bad copy; batch 1's valid copies (one on
-    time, one late) are dup_of_dlq / late_dup_of_dlq and not inserted; WARNING logged."""
+    """Addendum A, real path, as Phase 4 slice 5b changed it (D3.1, D4.5): batch 1 DLQs
+    two bad copies; batch 2's valid copies (one on time, one late) are inserted, each
+    into its own table, and each resolves its entry (`valid_copy`); none is counted as
+    dup_of_dlq / late_dup_of_dlq any more. Before 5b they were stranded."""
     cfg = _ready(spark, tmp_path, tail_offsets)
     b0 = [(1, ev("s-on", kind="champion_pick", team="green")),
           (2, ev("s-late", when=T0 - timedelta(hours=2), region="XX")), (3, ev("anchor"))]
@@ -151,16 +153,28 @@ def test_a_valid_copy_after_a_dlq_copy_is_stranded_and_counted(
     assert (r0["rejected_rows"], r0["dlq_keyed_inserted_this_attempt"]) == (2, 2)
     b1 = [(4, ev("s-on", kind="champion_pick", when=T0 + timedelta(seconds=5))),
           (5, ev("s-late", when=T0 - timedelta(hours=2))), (6, ev("new", when=T0))]
-    with caplog.at_level(logging.WARNING, logger="streaming.silver"):
+    v_res = current_version(cfg.resolutions_path)
+    with caplog.at_level(logging.INFO, logger="streaming.silver"):
         r1 = process_batch(bronze(spark, b1), 2, cfg, "q")
     _check_r8(r1)
     assert (r1["dup_of_dlq"], r1["late_dup_of_dlq"], r1["inserted_this_attempt"],
-            r1["late_inserted_this_attempt"]) == (1, 1, 1, 0)
-    assert _ids(spark, cfg.table_path) == {"anchor", "new"}
-    assert _ids(spark, cfg.late_path) == set()
-    assert set(_dlq(spark, cfg)) == {"id:s-on", "id:s-late"}
-    assert any("valid copy stranded in DLQ" in r.getMessage() for r in caplog.records)
-    _check_disjoint(spark, cfg)
+            r1["late_inserted_this_attempt"], r1["ontime_rows"], r1["late_rows"]) \
+        == (0, 0, 2, 1, 2, 1)
+    assert _ids(spark, cfg.table_path) == {"anchor", "new", "s-on"}
+    assert _ids(spark, cfg.late_path) == {"s-late"}
+    assert set(_dlq(spark, cfg)) == {"id:s-on", "id:s-late"}            # kept: the audit
+    res = {x["dlq_key"]: x for x in _load(spark, cfg.resolutions_path)}
+    assert {k: (x["event_id"], x["resolved_by"], x["resolved_to"], x["replay_id"],
+                x["resolved_query_id"], x["resolved_batch_id"], x["rules_version_used"])
+            for k, x in res.items()} == {
+        "id:s-on": ("s-on", "valid_copy", "silver", None, "q", 2, 1),
+        "id:s-late": ("s-late", "valid_copy", "late", None, "q", 2, 1)}
+    # One resolutions commit, inside the batch's cut.
+    assert current_version(cfg.resolutions_path) == v_res + 1 == r1["resolutions_version"]
+    assert any("valid copies resolved their DLQ entries" in r.getMessage()
+               for r in caplog.records)
+    assert not any("stranded" in r.getMessage() for r in caplog.records)
+    _check_disjoint(spark, cfg)                                    # D_open is empty now
 
 
 @fast
@@ -181,13 +195,17 @@ def test_a_bad_copy_of_an_accepted_id_is_not_dead_lettered(
 def test_a_keyless_entry_with_an_event_id_does_not_block_that_id(
         spark: SparkSession, tmp_path: Path, tail_offsets: Any) -> None:
     """Addendum A.3: an H3 row is keyed by offset; a later valid copy of its id is
-    accepted (the keyless entry is 'superseded', not stranded)."""
+    accepted (the keyless entry is 'superseded', not stranded). Phase 4 slice 5b: and it
+    is never resolved by that copy (a keyless entry is not in D_open): no resolution."""
     cfg = _ready(spark, tmp_path, tail_offsets)
     process_batch(bronze(spark, [(1, ev("k", event_time="later")), (2, ev("z"))]), 1, cfg, "q")
+    v_res = current_version(cfg.resolutions_path)
     r1 = process_batch(bronze(spark, [(3, ev("k"))]), 2, cfg, "q")
     assert (r1["dup_of_dlq"], r1["inserted_this_attempt"]) == (0, 1)
     assert set(_dlq(spark, cfg)) == {off_key(1)}
     assert _ids(spark, cfg.table_path) == {"k", "z"}
+    assert _load(spark, cfg.resolutions_path) == []
+    assert current_version(cfg.resolutions_path) == v_res          # nothing committed
 
 
 # --- 5. no-op MERGEs commit nothing (addendum B.2) ----------------------------------------

@@ -1,0 +1,15 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-f4e770b97ae5 Creating 
+ Container valkyrie-spark-run-f4e770b97ae5 Created 
+.                                                                        [100%]
+==================================== PASSES ====================================
+________________________ test_create_merge_merge_again _________________________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/22 16:46:39 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+=========================== short test summary info ============================
+PASSED tests/spark/test_delta_compat.py::test_create_merge_merge_again
+1 passed in 33.57s

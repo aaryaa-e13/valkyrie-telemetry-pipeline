@@ -48,6 +48,11 @@ Live lake (data/lake). Order; each refusal is exit 2 and writes nothing:
                  lists is on disk; then check-versions;
     7. both leases released.
 
+optimize and vacuum first refuse (exit 2, no lease taken, nothing written) while a named
+table of the lake they work on exists without delta.enableExpiredLogCleanup = false in its
+JSON log, as the streaming job, gold and replay do (D4.1); the job checks it again.
+vacuum-dry writes no commit and is not checked; log-protect sets the property.
+
 A copy of the lake (`--lake data/backup/.../lake`): steps 1-4 and 7 are skipped (nothing
 live is touched); the job and the checks run against the copy.
 
@@ -57,7 +62,30 @@ trial on a copy, plan 4.4).
 
 Prints one `MAINTENANCE {json}` line. Exit code: 0, 1 (a check or the job failed) or 2.
 
+`--op log-protect --confirm` (`make log-protect`, Phase 4 slice 1, plan 5.8; D4.0 D1): one
+`ALTER TABLE ... SET TBLPROPERTIES ('delta.enableExpiredLogCleanup' = 'false')` per table
+that lacks it, so Delta never deletes a commit file of ours. Steps 1-4, then the job, then:
+    - preconditions as 3a-3c, plus every table's JSON log complete 0..N. "Caught up" (3b)
+      also accepts bronze commits after the version silver consumed when each is a
+      log-protect ALTER (plan M3: the re-run after a kill finds bronze's ALTER there);
+    - leases (step 2): only a stale lease of an earlier log-protect run (holder
+      `mt-log-protect-...`) is taken over, by D3.10's rule (plan C3, M4). The other ops do
+      not take over a log-protect lease: `make log-protect` finishes its own run;
+    - the job ALTERs only the tables whose JSON log is not yet protected; none: no job;
+    - checks (each failure: exit 1, leases KEPT; re-run the same command): per table, a
+      table ALTERed now has exactly one new commit, only commitInfo (SET TBLPROPERTIES)
+      and metaData, equal to the metaData before except the property; a table already
+      protected has no new commit; every JSON commit 0..N is on disk; the property reads
+      "false" in the JSON log; over the whole log exactly one commit set it.
+On a copy (`--lake <folder>/lake` under data/, with the copy's `checkpoints/` beside it,
+plan M1) every step runs against the copy, its own leases included (M2), except the
+backup. `--op log-check` (`make log-check`): read-only, no lease, no Spark; per table the
+newest version, completeness and the property, and the temp files an interrupted write
+left in the log (reported, never a failure). Exit 0 only when every table is complete and
+protected.
+
     .venv/bin/python -m e2e.maintenance_run --op vacuum-dry --backup pre-vacuum
+    .venv/bin/python -m e2e.maintenance_run --op log-protect --confirm --backup pre-log-protect
 """
 
 from __future__ import annotations
@@ -81,11 +109,13 @@ from e2e import faults_check as fc
 from e2e.replay_run import Paths as ReplayPaths
 from e2e.replay_run import State, read_state
 from streaming import lease
+from streaming import log_protection as lp
 from streaming.start_guard import committed_source_offset
 
 EXIT_OK, EXIT_FAILED, EXIT_REFUSED = 0, 1, 2
 JOB = "valkyrie-spark"
-OPS = ("optimize", "vacuum-dry", "vacuum", "backup")
+OPS = ("optimize", "vacuum-dry", "vacuum", "backup", "log-protect", "log-check")
+LOG_PROTECT_HOLDER = "mt-log-protect-"     # new_token("log-protect")'s prefix (plan M4)
 RETAIN_HOURS = 168
 APPROVED_MAX_AGE_S = 24 * 3600    # owner, 2026-12-16: an older approved dry run is refused
 LOOKAHEAD_S = 3600                # step 3f checks the files that age within this time
@@ -102,8 +132,10 @@ TABLES: dict[str, str] = {               # the same names as streaming.maintenan
     "champion_patch_stats": "gold/champion_patch_stats",
 }
 CUT_TABLES = ("silver", "late", "dlq", "resolutions")     # the order of a cut tuple
+PROTECTION_CHECKED_OPS = ("optimize", "vacuum")             # the ops that commit (D4.1)
 DEFAULT_TABLES = {"optimize": ("silver", "control"), "vacuum-dry": tuple(TABLES),
-                  "vacuum": (), "backup": ()}
+                  "vacuum": (), "backup": (), "log-protect": tuple(TABLES),
+                  "log-check": tuple(TABLES)}
 
 
 @dataclass(frozen=True)
@@ -183,7 +215,16 @@ def job_lines(output: str) -> list[dict[str, Any]]:
 
 # --- leases ----------------------------------------------------------------------------------
 
-def take_leases(paths: Paths, token: str, ops: Ops, rep: Report) -> None:
+def may_take_over(op: str, holder: str) -> bool:
+    """Whose stale lease an op may take over (plan M4). log-protect: only a log-protect
+    run's (replay's same-id rule; C3: the same command finishes its own run). Any other op:
+    a maintenance run's, never a log-protect run's."""
+    if op == "log-protect":
+        return holder.startswith(LOG_PROTECT_HOLDER)
+    return holder.startswith("mt-") and not holder.startswith(LOG_PROTECT_HOLDER)
+
+
+def take_leases(paths: Paths, token: str, ops: Ops, rep: Report, op: str = "") -> None:
     taken: list[Path] = []
     try:
         for p in (paths.writer_lease, paths.gold_lease):
@@ -191,7 +232,13 @@ def take_leases(paths: Paths, token: str, ops: Ops, rep: Report) -> None:
                 lease.acquire(p, token)
             except lease.LeaseHeldError as exc:
                 held = lease.read(p)
-                if held is None or not held.holder.startswith("mt-"):
+                if held is None or not may_take_over(op, held.holder):
+                    if held is not None and held.holder.startswith(LOG_PROTECT_HOLDER):
+                        raise Refused(f"{exc}: a log-protect run holds it; run make "
+                                      "log-protect again to finish it") from None
+                    if held is not None and held.holder.startswith("mt-"):
+                        raise Refused(f"{exc}: another maintenance run holds it; finish it "
+                                      "with its own command first") from None
                     raise Refused(f"{exc}: a replay, gold or another writer holds it") from None
                 try:
                     t = lease.take_over_stale(p, token, service_running=ops.batch_running)
@@ -241,9 +288,14 @@ def preconditions(op: str, paths: Paths, state: State) -> dict[str, Any]:
     consumed, why = consumed_bronze_version(paths.checkpoint)
     out["bronze"] = {"newest": bronze_v, "consumed": consumed}
     if consumed is None or consumed != bronze_v:
-        raise Refused(f"not caught up: bronze is at v{bronze_v}, silver consumed up to "
-                      f"{consumed if consumed is not None else why}; start the job until it "
-                      "is idle, then stop it")
+        after = protect_commits_after(op, paths, consumed, bronze_v)
+        if after is None or after[1]:
+            raise Refused(f"not caught up: bronze is at v{bronze_v}, silver consumed up to "
+                          f"{consumed if consumed is not None else why}; start the job until "
+                          "it is idle, then stop it"
+                          + (f" (not only log-protect ALTERs after it: {after[1][:3]})"
+                             if after else ""))
+        out["bronze"]["log_protect_commits_after_consumed"] = after[0]
     ctl = [r for r in fc.cut_rows(paths.table("control"), ("silver_query_id", "batch_id"))
            if r["silver_query_id"] == state.query_id and fc.cut_tuple(r) is not None]
     rp = fc.cut_rows(paths.table("replays"), ("replay_id", "phase"))
@@ -274,6 +326,20 @@ def preconditions(op: str, paths: Paths, state: State) -> dict[str, Any]:
                                          "replay": replay[1] if replay else None,
                                          "gold": gold[1]})
     return out
+
+
+def protect_commits_after(op: str, paths: Paths, consumed: int | None, newest: int | None
+                          ) -> tuple[list[int], list[str]] | None:
+    """Plan M3, log-protect only: bronze's commits after the version silver consumed, and
+    why any of them is not a log-protect ALTER (no data, only the property). None when the
+    rule does not apply (another op, nothing consumed, bronze not ahead)."""
+    if op != "log-protect" or consumed is None or newest is None or newest <= consumed:
+        return None
+    try:
+        problems = lp.problems_after(paths.table("bronze"), consumed)
+    except lp.LogProtectionError as exc:
+        problems = [str(exc)]
+    return list(range(consumed + 1, newest + 1)), problems
 
 
 # --- rule #6: no file a pinned cut reads is vacuumed (D3.11, owner decision 1) ---------------
@@ -386,6 +452,8 @@ def vacuum_allowed(paths: Paths, tables: Sequence[str], approved: Mapping[str, A
                 continue
             elif e["kind"] == "orphan" and e["rows"] == 0:
                 aged.append(e["path"])
+            elif e.get("unreadable"):          # never "0 rows": it may have held rows (D4.7)
+                bad.append(f"{t}: unreadable orphan {e['path']}")
             else:
                 bad.append(f"{t}: {e['kind']} with {e['rows']} rows {e['path']}")
         out[t] = {"paths": sorted(want | set(aged)), "aged_orphans": sorted(aged)}
@@ -497,6 +565,7 @@ def dry_run_result(paths: Paths, lake: Path, records: Sequence[dict[str, Any]], 
             "files": len(rec["files"]), "bytes": sum(e["bytes"] for e in files),
             "kinds": kinds, "eligible": kinds in ([], ["orphan"]),
             "orphans_with_rows": sum(1 for e in files if e["kind"] == "orphan" and e["rows"]),
+            "orphans_unreadable": sum(1 for e in files if e.get("unreadable")),
             "oldest": _iso(min((e["mtime"] for e in files), default=None)),
             "newest": _iso(max((e["mtime"] for e in files), default=None)),
             "young_orphans": ind["young_orphans"], "young_removed": ind["young_removed"],
@@ -560,6 +629,9 @@ def run(op: str, tables: Sequence[str], ops: Ops, paths: Paths, *, lake: Path | 
                 raise Refused(f"--lake {target} must be a copy under {paths.data}/, not the "
                               "live lake")
             container_lake = "/data/" + str(target.resolve().relative_to(paths.data.resolve()))
+        if op in PROTECTION_CHECKED_OPS and (
+                problems := lp.unprotected({t: paths.table(t, target) for t in tables})):
+            raise Refused(lp.refusal(f"make {op}", problems))
         if op == "vacuum":
             if not live:
                 raise Refused("a real VACUUM runs on the live lake only: rule #6 reads the "
@@ -574,7 +646,7 @@ def run(op: str, tables: Sequence[str], ops: Ops, paths: Paths, *, lake: Path | 
         if live:
             if ops.job_running():
                 raise Refused(f"the streaming job ({JOB}) is running: make spark-stop first")
-            take_leases(paths, rep.token, ops, rep)
+            take_leases(paths, rep.token, ops, rep, op)
             try:
                 rep.preconditions = preconditions(op, paths, ops.read_state())
                 if op == "vacuum" and approved is not None:
@@ -666,6 +738,140 @@ def run(op: str, tables: Sequence[str], ops: Ops, paths: Paths, *, lake: Path | 
     return rep
 
 
+# --- log-protect and log-check (Phase 4 slice 1, plan 5.8) -----------------------------------
+
+def log_paths(lake: Path | None, live: Paths | None = None) -> tuple[Paths, str, bool]:
+    """(the data folder to work in, the lake's path inside the container, live?) for
+    log-protect and log-check. A copy is `<folder>/lake` under data/, never the live lake;
+    its own checkpoints and leases sit beside it (plan M1, M2)."""
+    live = live or Paths()
+    if lake is None:
+        return live, "/data/lake", True
+    lake = Path(lake)
+    if lake.resolve() == live.lake.resolve() or live.data.resolve() not in lake.resolve().parents:
+        raise Refused(f"--lake {lake} must be a copy under {live.data}/, not the live lake")
+    if lake.name != "lake":
+        raise Refused(f"--lake {lake}: a copy's lake folder is named 'lake', with the copy's "
+                      "checkpoints/ beside it")
+    rel = lake.resolve().relative_to(live.data.resolve()).as_posix()
+    return Paths(lake.parent), f"/data/{rel}", False
+
+
+def log_check(paths: Paths, tables: Sequence[str]) -> tuple[dict[str, Any], int]:
+    """`make log-check`: per table its newest version, completeness and the property, read
+    from the JSON log only. Exit 0 only when every table is complete and protected. Temp
+    files in a log (an interrupted write's) are listed and counted, never a failure (owner,
+    2026-12-18)."""
+    rep = {t: lp.table_report(paths.table(t)) for t in tables}
+    ok = all(r["complete"] and r["protected"] for r in rep.values())
+    temp = {t: r["temp_files"] for t, r in rep.items() if r["temp_files"]}
+    return {"lake": str(paths.lake), "tables": rep,
+            "complete": sum(1 for r in rep.values() if r["complete"]),
+            "protected": sum(1 for r in rep.values() if r["protected"]),
+            "of": len(rep), "temp_files": sum(len(v) for v in temp.values()),
+            "temp_files_by_table": temp}, EXIT_OK if ok else EXIT_FAILED
+
+
+def check_log_protect(paths: Paths, tables: Sequence[str], todo: Sequence[str],
+                      before: Mapping[str, int], meta_before: Mapping[str, dict[str, Any]]
+                      ) -> tuple[dict[str, Any], list[str]]:
+    """The checks after the job (plan 5.8, step 1), from the JSON logs."""
+    out: dict[str, Any] = {}
+    problems: list[str] = []
+    for t in tables:
+        p = paths.table(t)
+        r = lp.table_report(p)
+        newest = r["newest"] if r["newest"] is not None else -1
+        added = newest - before[t]
+        rec: dict[str, Any] = {"version_before": before[t], "version_after": newest,
+                               "new_commits": added, "altered_now": t in todo,
+                               "complete": r["complete"], "property": r["property"],
+                               "protect_commits": r["protect_commits"]}
+        if not r["complete"]:
+            problems.append(f"{t}: JSON log not complete: {r['problem']}")
+        if not r["protected"]:
+            problems.append(f"{t}: not protected: the property reads {r['property']!r}")
+        if r["complete"] and len(r["protect_commits"] or []) != 1:
+            problems.append(f"{t}: {len(r['protect_commits'] or [])} commits set the property, "
+                            f"not 1: {r['protect_commits']}")
+        if t in todo:
+            if added != 1:
+                problems.append(f"{t}: {added} new commits, not exactly 1")
+            else:
+                why = lp.protect_commit_problems(meta_before[t], lp.read_actions(p, newest))
+                rec["commit_problems"] = why
+                problems += [f"{t}: version {newest}: {w}" for w in why]
+        elif added != 0:
+            problems.append(f"{t}: {added} new commits on a table that was protected already")
+        out[t] = rec
+    return {"tables": out}, problems
+
+
+def run_log_protect(tables: Sequence[str], ops: Ops, paths: Paths, container_lake: str, *,
+                    live: bool, backup_label: str | None = None,
+                    token: str | None = None) -> Report:
+    """`make log-protect` (module docstring). `paths` is the live data folder or a copy's."""
+    rep = Report("log-protect", token or new_token("log-protect"), list(tables), str(paths.lake))
+    try:
+        if backup_label and not live:
+            raise Refused("BACKUP= copies the live lake; a copy needs none")
+        if not paths.checkpoint.is_dir():
+            raise Refused(f"no streaming checkpoint at {paths.checkpoint}: a copy needs the "
+                          "lake's checkpoints/ beside it (plan M1)")
+        if ops.job_running():
+            raise Refused(f"the streaming job ({JOB}) is running: make spark-stop first")
+        take_leases(paths, rep.token, ops, rep, "log-protect")
+        try:
+            # first: preconditions() reads rows through read_commits, which refuses an
+            # incomplete log with an exception, not a refusal
+            logs = {t: lp.table_report(paths.table(t)) for t in TABLES}
+            seen = {t: {k: r[k] for k in ("newest", "complete", "property", "problem")}
+                    for t, r in logs.items()}
+            bad = {t: r["problem"] or "no table" for t, r in logs.items()
+                   if r["problem"] or r["newest"] is None}
+            if bad:
+                raise Refused(f"JSON logs not complete or not readable: {bad}. Protection "
+                              "can no longer give those commits back: STOP and decide")
+            rep.preconditions = preconditions("log-protect", paths, ops.read_state())
+            rep.preconditions["logs"] = seen
+            if ops.job_running():
+                raise Refused(f"the streaming job ({JOB}) started meanwhile")
+        except Refused:
+            release_leases(paths, rep.token, rep)
+            raise
+        if backup_label:
+            try:
+                rep.backup = backup(paths, backup_label)
+            except Refused:
+                release_leases(paths, rep.token, rep)
+                raise
+    except Refused as exc:
+        rep.refused = str(exc)
+        rep.exit_code = EXIT_REFUSED
+        return rep
+    before = {t: int(logs[t]["newest"]) for t in tables}
+    todo = [t for t in tables if not logs[t]["protected"]]
+    meta_before = {t: lp.metadata_at(paths.table(t), before[t])[1] for t in todo}
+    rep.checks["todo"] = todo
+    if todo:
+        code, output = ops.run_job("log-protect", todo, container_lake, rep.token)
+        rep.job_exit = code
+        rep.job = job_lines(output)
+        if code != EXIT_OK:
+            why = [r.get("error") or r.get("failures") for r in rep.job
+                   if r.get("msg") in ("maintenance refused", "maintenance done")]
+            rep.problems.append(f"the maintenance job exited {code}" + (f": {why}" if why else ""))
+    checks, problems = check_log_protect(paths, tables, todo, before, meta_before)
+    rep.checks.update(checks)
+    rep.problems += problems
+    if rep.problems:
+        rep.exit_code = EXIT_FAILED
+        rep.leases = "kept (a check failed: look, then run make log-protect again)"
+    else:
+        release_leases(paths, rep.token, rep)
+    return rep
+
+
 def docker_ops(paths: Paths) -> Ops:
     from e2e import docker_ops as d
 
@@ -692,9 +898,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--lake", type=Path, default=None, help="a COPY under data/ (trial)")
     p.add_argument("--backup", default=None, help="label of a dated copy taken first")
     p.add_argument("--approved", type=Path, default=None, help="the dry-run file (vacuum)")
-    p.add_argument("--confirm", action="store_true", help="required for --op vacuum")
+    p.add_argument("--confirm", action="store_true",
+                   help="required for --op vacuum and --op log-protect")
     a = p.parse_args(argv)
     tables = [t.strip() for t in a.tables.split(",") if t.strip()] or list(DEFAULT_TABLES[a.op])
+    if a.op in ("log-protect", "log-check"):
+        return main_log(a.op, tables, a.lake, a.backup, a.confirm)
     if a.op == "backup" and (a.lake is not None or not a.backup):
         p.error("--op backup copies the live lake: it needs --backup LABEL and no --lake")
     if (not tables and a.op != "backup") or any(t not in TABLES for t in tables):
@@ -709,6 +918,31 @@ def main(argv: list[str] | None = None) -> int:
               approved=approved)
     print("MAINTENANCE " + json.dumps(asdict(rep), sort_keys=True, default=str))
     return rep.exit_code
+
+
+def main_log(op: str, tables: Sequence[str], lake: Path | None, backup_label: str | None,
+             confirm: bool) -> int:
+    """log-protect (needs --confirm) and log-check (read-only)."""
+    if bad := [t for t in tables if t not in TABLES]:
+        print(f"--tables: unknown {bad}; one or more of {', '.join(TABLES)}", file=sys.stderr)
+        return EXIT_REFUSED
+    try:
+        paths, container_lake, live = log_paths(lake)
+    except Refused as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return EXIT_REFUSED
+    if op == "log-check":
+        rep, code = log_check(paths, tables)
+        print("LOGCHECK " + json.dumps(rep, sort_keys=True, default=str))
+        return code
+    if not confirm:
+        print("make log-protect writes one commit per table: it needs CONFIRM=1",
+              file=sys.stderr)
+        return EXIT_REFUSED
+    rep2 = run_log_protect(tables, docker_ops(paths), paths, container_lake, live=live,
+                           backup_label=backup_label)
+    print("MAINTENANCE " + json.dumps(asdict(rep2), sort_keys=True, default=str))
+    return rep2.exit_code
 
 
 if __name__ == "__main__":

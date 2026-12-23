@@ -20,6 +20,7 @@ are unit-tested without Spark. Nothing here imports the silver job.
          consistency section, which already owned the D2.3 balance.)
     R10  good data is never dead-lettered: no DLQ row carries a run's event id (R10a)
          or sits at offsets only the run wrote (R10b). See r10_verdicts.
+    R15  (Phase 4 slice 5b) a valid copy resolves the open DLQ entry. See r15_check.
 
 A control row written before Phase 3 (rules_version NULL) is counted and skipped by
 R8, never judged. "Not checkable" is never a PASS.
@@ -187,6 +188,9 @@ def r10_verdicts(r10: Mapping[str, Any]) -> tuple[dict[str, str], list[str]]:
 #   R10c  every rejection the manifest expects (v4 bad_data) is in the DLQ under the
 #         expected dlq_key (id:<id> or off:<topic>/<p>/<offset>) with the expected
 #         reason_code. A missing row, a wrong reason or a wrong key kind -> FAIL.
+#         v5 bad copies (Phase 4 slice 5a, D4.4): a bad_first copy expects its row
+#         id:<event_id> with its reason_code; a valid_first copy expects NO row (the job
+#         counts it as rejected_dup_of_accepted). A row there -> FAIL (`unexpected`).
 #   R10d  the flags the manifest expects == the quality_flags on the run's S ∪ L rows:
 #         a flagged event carries exactly its flag, every other run row carries none.
 #   R11   verify's own gates (streaming/oracle_gates.py) on the run's bronze rows give
@@ -198,15 +202,50 @@ def r10_verdicts(r10: Mapping[str, Any]) -> tuple[dict[str, str], list[str]]:
 # "Not checkable" is never a PASS.
 
 
+def r10c_bad_copies(copies: Iterable[tuple[str, str, bool]],
+                    actual: Mapping[str, str]) -> dict[str, Any]:
+    """R10c's part for v5 bad copies (pure).
+
+    copies: (dlq_key, expected reason_code, expects a row) per listed copy.
+    actual: dlq_key -> reason_code of the DLQ rows at the run's offsets.
+    """
+    out: dict[str, Any] = {"listed": 0, "expect_row": 0, "expect_none": 0, "found": 0,
+                           "missing": 0, "wrong_reason": 0, "unexpected": 0, "examples": []}
+    for key, reason, want_row in copies:
+        out["listed"] += 1
+        got = actual.get(key)
+        if not want_row:
+            out["expect_none"] += 1
+            if got is not None:
+                out["unexpected"] += 1
+                out["examples"].append(f"{key} (valid_first copy): a DLQ row ({got}), "
+                                       "expected none")
+            continue
+        out["expect_row"] += 1
+        if got is None:
+            out["missing"] += 1
+            out["examples"].append(f"{key} (bad_first copy, {reason}) not in DLQ")
+        elif got != reason:
+            out["wrong_reason"] += 1
+            out["examples"].append(f"{key} (bad_first copy): reason {got} != {reason}")
+        else:
+            out["found"] += 1
+    out["examples"] = out["examples"][:MAX_EXAMPLES]
+    return out
+
+
 def r10c_verdict(r: Mapping[str, Any]) -> tuple[str, list[str]]:
-    """R10c from verify's counts: expected, missing, wrong_reason, wrong_key_kind."""
+    """R10c from verify's counts: expected, missing, wrong_reason, wrong_key_kind, and
+    (v5) unexpected: DLQ rows of valid_first bad copies, which must have none."""
     if not r.get("checkable", True):
         return f"not checkable: {r.get('reason')}", [f"R10c not checkable: {r.get('reason')}"]
-    bad = {k: int(r[k]) for k in ("missing", "wrong_reason", "wrong_key_kind")}
+    bad = {k: int(r.get(k) or 0)
+           for k in ("missing", "wrong_reason", "wrong_key_kind", "unexpected")}
     if any(bad.values()):
         return "FAIL", [f"R10c: of {r['expected']} expected rejections, {bad['missing']} are "
                         f"not in the DLQ ({bad['wrong_key_kind']} of them under the other key "
-                        f"kind) and {bad['wrong_reason']} have another reason_code: "
+                        f"kind) and {bad['wrong_reason']} have another reason_code; "
+                        f"{bad['unexpected']} valid_first bad copies have a DLQ row: "
                         f"{r.get('examples')}"]
     return "PASS", []
 
@@ -279,3 +318,142 @@ def r14_verdict(r: Mapping[str, Any]) -> tuple[str, list[str]]:
                     f"copies that pass every hard rule, and the job counted "
                     f"dup_of_dlq + late_dup_of_dlq = {counter}; {agree}: valid events "
                     f"stranded in the DLQ (D3.1): {r.get('examples')}"]
+
+
+# --- Phase 4 slice 5b: R15, a valid copy resolves the open DLQ entry (D3.1, D4.5) --------
+#
+#   R15  for a v5 run with bad copies (manifest `bad_copies`):
+#        bad_first ids: exactly one row in S ∪ L; the DLQ entry `id:<event_id>` present;
+#          exactly one resolution of that entry, `valid_copy`, replay_id NULL,
+#          `resolved_to` = the table holding the row, (resolved_query_id,
+#          resolved_batch_id) = that row's (silver_query_id, silver_batch_id);
+#        valid_first ids: exactly one row in S ∪ L and no resolution (R10c judges "no DLQ
+#          row"; that the copy was counted in rejected_dup_of_accepted is checked by
+#          e2e.smoke_validcopy, which knows the batches: verify cannot tie a rejected copy's
+#          bronze row to a silver batch);
+#        no `valid_copy` resolution for a run id the manifest does not list as bad_first.
+#        Lake-wide, every run: each `valid_copy` resolution has dlq_key id:<event_id>, no
+#        replay id, a resolving (query, batch), its keyed DLQ row, and exactly one stream
+#        row (origin NULL) in the table it names, written by that (query, batch).
+#        "not checkable" for a run without bad copies, unless the lake-wide part FAILs.
+
+RESOLVED_BY_VALID_COPY = "valid_copy"
+
+
+def r15_check(bad_copies: Iterable[tuple[str, bool]], run_ids: Iterable[str],
+              accepted: Mapping[str, list[tuple[str, str | None, int | None, str | None]]],
+              dlq_keys: Iterable[str],
+              resolutions: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """R15's findings (pure).
+
+    bad_copies: (event_id, True for bad_first / False for valid_first) per listed copy.
+    run_ids: every event id of the run.
+    accepted: event_id -> its rows in S ∪ L as (table, silver_query_id, silver_batch_id,
+        origin), for every id this rule looks at (the run's and the resolved ones).
+    dlq_keys: the keyed DLQ keys present among those this rule looks at.
+    resolutions: every resolution row (dlq_key, event_id, resolved_by, resolved_to,
+        replay_id, resolved_query_id, resolved_batch_id).
+    """
+    have_dlq = set(dlq_keys)
+    res = list(resolutions)
+    by_key: dict[str, list[Mapping[str, Any]]] = {}
+    for r in res:
+        by_key.setdefault(r["dlq_key"], []).append(r)
+    examples: list[str] = []
+    out: dict[str, Any] = {"bad_first": 0, "valid_first": 0, "resolved": {"silver": 0, "late": 0},
+                           "run_violations": 0, "lake_valid_copy_resolutions": 0,
+                           "lake_violations": 0}
+
+    def bad(side: str, text: str) -> None:
+        out[f"{side}_violations"] += 1
+        if len(examples) < MAX_EXAMPLES:
+            examples.append(text)
+
+    def one_row(eid: str) -> tuple[str, str | None, int | None, str | None] | None:
+        rows = accepted.get(eid, [])
+        if len(rows) != 1:
+            bad("run", f"{eid}: in {len(rows)} rows of S ∪ L "
+                       f"({[r[0] for r in rows]}), want exactly 1")
+            return None
+        return rows[0]
+
+    first_ids: set[str] = set()
+    for eid, bad_first in bad_copies:
+        key = f"id:{eid}"
+        mine = by_key.get(key, [])
+        if not bad_first:
+            out["valid_first"] += 1
+            one_row(eid)
+            if mine:
+                bad("run", f"{key} (valid_first): {len(mine)} resolutions, want none")
+            continue
+        out["bad_first"] += 1
+        first_ids.add(eid)
+        row = one_row(eid)
+        if key not in have_dlq:
+            bad("run", f"{key} (bad_first): no DLQ entry")
+        if len(mine) != 1:
+            bad("run", f"{key} (bad_first): {len(mine)} resolutions, want exactly 1")
+            continue
+        r = mine[0]
+        if r.get("resolved_by") != RESOLVED_BY_VALID_COPY or r.get("replay_id") is not None:
+            bad("run", f"{key}: resolved by {r.get('resolved_by')} (replay "
+                       f"{r.get('replay_id')}), want {RESOLVED_BY_VALID_COPY}")
+        if row is None:
+            continue
+        table, q, b, _ = row
+        if r.get("resolved_to") != table:
+            bad("run", f"{key}: resolved_to {r.get('resolved_to')}, row in {table}")
+        if (r.get("resolved_query_id"), r.get("resolved_batch_id")) != (q, b):
+            bad("run", f"{key}: resolved by batch ({r.get('resolved_query_id')}, "
+                       f"{r.get('resolved_batch_id')}), row from ({q}, {b})")
+        elif r.get("resolved_by") == RESOLVED_BY_VALID_COPY and table in out["resolved"]:
+            out["resolved"][table] += 1
+    run = set(run_ids)
+    for r in res:
+        if r.get("resolved_by") != RESOLVED_BY_VALID_COPY:
+            continue
+        eid = r.get("event_id")
+        if eid in run and eid not in first_ids:
+            bad("run", f"{r['dlq_key']}: a valid_copy resolution for run id {eid}, which the "
+                       "manifest does not list as bad_first")
+        # lake-wide
+        out["lake_valid_copy_resolutions"] += 1
+        key = r["dlq_key"]
+        if key != f"id:{eid}":
+            bad("lake", f"{key}: valid_copy resolution for event {eid}")
+        if r.get("replay_id") is not None or r.get("resolved_query_id") is None \
+                or r.get("resolved_batch_id") is None:
+            bad("lake", f"{key}: replay {r.get('replay_id')}, batch "
+                        f"({r.get('resolved_query_id')}, {r.get('resolved_batch_id')})")
+        if key not in have_dlq:
+            bad("lake", f"{key}: valid_copy resolution without its keyed DLQ row")
+        rows = accepted.get(eid or "", [])
+        if len(rows) != 1:
+            bad("lake", f"{key}: in {len(rows)} rows of S ∪ L, want exactly 1")
+            continue
+        table, q, b, origin = rows[0]
+        if (table, q, b, origin) != (r.get("resolved_to"), r.get("resolved_query_id"),
+                                     r.get("resolved_batch_id"), None):
+            bad("lake", f"{key}: row ({table}, {q}, {b}, origin {origin}) != resolution "
+                        f"({r.get('resolved_to')}, {r.get('resolved_query_id')}, "
+                        f"{r.get('resolved_batch_id')}, origin None)")
+    out["violations"] = out["run_violations"] + out["lake_violations"]
+    out["examples"] = examples
+    return out
+
+
+def r15_verdict(r: Mapping[str, Any]) -> tuple[str, list[str]]:
+    """FAIL on any violation (the run's or the lake's); else not checkable for a run
+    without bad copies; else PASS."""
+    if not r.get("checkable"):
+        return f"not checkable: {r.get('reason')}", [f"R15 not checkable: {r.get('reason')}"]
+    if int(r["violations"]) > 0:
+        return "FAIL", [f"R15: {r['run_violations']} problems in the run's bad copies and "
+                        f"{r['lake_violations']} in the lake's {r['lake_valid_copy_resolutions']}"
+                        f" valid_copy resolutions: {r.get('examples')}"]
+    if not r.get("run_has_bad_copies"):
+        reason = (f"the run has no bad copies (lake-wide: "
+                  f"{r['lake_valid_copy_resolutions']} valid_copy resolutions consistent)")
+        return f"not checkable: {reason}", [f"R15 not checkable: {reason}"]
+    return "PASS", []

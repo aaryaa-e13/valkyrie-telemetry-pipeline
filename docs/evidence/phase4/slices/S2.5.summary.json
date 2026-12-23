@@ -1,0 +1,236 @@
+{
+ "mode": "demo",
+ "seed": 1797783835278,
+ "baseline_batch_id": 384,
+ "run_id": "20261220T162357Z_seed1797783835278",
+ "manifest": "manifests/run_20261220T162357Z_seed1797783835278.json",
+ "events": 1228,
+ "partitions": {
+  "0": [
+   2313,
+   2440
+  ],
+  "1": [
+   1782,
+   2096
+  ],
+  "2": [
+   2462,
+   2764
+  ],
+  "3": [
+   2590,
+   2707
+  ],
+  "4": [
+   2132,
+   2184
+  ],
+  "5": [
+   2192,
+   2502
+  ]
+ },
+ "catch_up": {
+  "wait_s": 6.4,
+  "batch_id": 385,
+  "notes": []
+ },
+ "silver_catch_up": {
+  "wait_s": 23.5,
+  "bronze_version": 387,
+  "batch_id": 345,
+  "notes": []
+ },
+ "verify": {
+  "result": "PASS",
+  "expected_unique_ids": 1228,
+  "found_unique_ids": 1228,
+  "missing_ids": 0,
+  "duplicate_rows": 0,
+  "silver": {
+   "result": "PASS",
+   "found_unique_ids": 1228,
+   "silver_found_ids": 13,
+   "late_found_ids": 1215,
+   "in_both_ids": 0,
+   "duplicate_rows": 0,
+   "duplicate_event_ids": 0,
+   "late_duplicate_event_ids": 0,
+   "ids_in_both_tables": 0,
+   "total_rows": 12607,
+   "late_total_rows": 1466,
+   "oracle": {
+    "verdicts": {
+     "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -2480902 ms)",
+     "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -2480902 ms)",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS"
+    },
+    "w_check": 60,
+    "labels": "(a)",
+    "labels_numbers": {
+     "silver_batches": 1,
+     "own_margin_ms": -2819915,
+     "max_keep_wait_ms": 2892631,
+     "clock_problems": 0
+    },
+    "isolation_margin_ms": -2480902,
+    "isolation": "not isolated: a foreign bronze row has clamped time >= min_t + W (margin -2480902 ms)"
+   },
+   "consistency": {
+    "checkable": true,
+    "silver_rows_upto_batch": 12607,
+    "late_rows_upto_batch": 1466,
+    "dlq_open_keyed_rows_upto_batch": 211,
+    "bronze_keyed_distinct_ids": 14284,
+    "control_excluded_total": 171,
+    "bronze_keyless_rows": 171
+   },
+   "dlq": {
+    "verdicts": {
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "PASS",
+     "R14": "PASS",
+     "R12": "PASS"
+    },
+    "dlq_rows_for_run": 0,
+    "dlq_total_rows": 708,
+    "phase3_batches": 181,
+    "cut": {
+     "silver": 328,
+     "late": 87,
+     "dlq": 16,
+     "resolutions": 10
+    },
+    "r11": {
+     "checkable": true,
+     "reason": null,
+     "bronze_rows": 1228,
+     "recomputed_rejections": 0
+    },
+    "r14": {
+     "checkable": true,
+     "reason": null,
+     "stranded_ids": 0,
+     "counter_dup_of_dlq": 0
+    },
+    "r12": {
+     "checkable": true,
+     "replays": 9,
+     "scope": {
+      "mode": "default",
+      "in_scope": [],
+      "skipped": [
+       "rp-20261128T172537Z_seed1795886733352",
+       "rp-20261128T174134Z_seed1795887690866",
+       "rp-20261128T180038Z_seed1795888834172",
+       "rp-20261204T215921Z_seed1796421557726",
+       "rp-20261204T221435Z_seed1796422471837",
+       "rf-replay_after_start-1796979035932",
+       "rf-replay_after_data-1796981013692",
+       "rf-replay_after_resolutions-1796981849703",
+       "rp-20261216T081236Z_seed1797408753799"
+      ],
+      "note": "replays newer than rp-20261216T081236Z_seed1797408753799 (verified 2026-12-16T08:23:47Z)"
+     },
+     "heavy_checked": [],
+     "seconds": {
+      "total": 13.1,
+      "heavy_b_g_h": 0.0
+     }
+    }
+   }
+  },
+  "rules": {
+   "result": "PASS",
+   "R0": "PASS",
+   "silver": "PASS",
+   "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -2480902 ms)",
+   "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -2480902 ms)",
+   "R6a": "PASS",
+   "R6b": "PASS",
+   "R6c": "PASS",
+   "R6d": "PASS",
+   "R8": "PASS",
+   "R9": "PASS",
+   "R10a": "PASS",
+   "R10b": "PASS",
+   "R10c": "PASS",
+   "R10d": "PASS",
+   "R11": "PASS",
+   "R14": "PASS",
+   "R12": "PASS",
+   "R12_parts": {
+    "R12a": 0,
+    "R12b": 0,
+    "R12c": 0,
+    "R12d": 0,
+    "R12e": 0,
+    "R12f": 0,
+    "R12g": 0,
+    "R12h": 0,
+    "R12i": 0
+   },
+   "R12_unreadable_cuts": [],
+   "R13_parts": null
+  }
+ },
+ "silver_evidence": {
+  "merge_timing": {
+   "batches": 1,
+   "batches_with_merge": 1,
+   "merge_ms": [
+    {
+     "batch_id": 345,
+     "rows_in": 1228,
+     "inserted": 13,
+     "merge_ms": 1706
+    }
+   ],
+   "max_merge_ms": 1706,
+   "median_merge_ms": 1706,
+   "trigger_ms": 10000,
+   "over_trigger": 0
+  },
+  "late": {
+   "batches": 1,
+   "snapshot_batches": 0,
+   "batches_with_late_rows": 1,
+   "late_rows": 1215,
+   "late_dup_of_silver": 0,
+   "late_inserted": 1215,
+   "dup_of_late": 0,
+   "clamped_rows": 0,
+   "watermarks": [
+    "2026-12-20T16:17:18.510000+00:00"
+   ],
+   "median_wm_read_ms": 1488,
+   "median_late_ms": 4570
+  },
+  "merge_scan": {
+   "measured": true,
+   "batch_id": 345,
+   "window": [
+    "2026-12-13",
+    "2026-12-27"
+   ],
+   "execution_id": 90,
+   "files_read": 54,
+   "partitions_read": 3,
+   "files_in_window": 54,
+   "live_files": 71,
+   "matches_log": true
+  }
+ },
+ "total_s": 250.0,
+ "result": "PASS",
+ "exit_code": 0
+}

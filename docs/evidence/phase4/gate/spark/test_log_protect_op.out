@@ -1,0 +1,15 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-b7714eadf790 Creating 
+ Container valkyrie-spark-run-b7714eadf790 Created 
+.                                                                        [100%]
+==================================== PASSES ====================================
+_ test_log_protect_alters_each_table_once_and_the_commit_passes_the_wrappers_check _
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/22 18:05:42 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+=========================== short test summary info ============================
+PASSED tests/spark/test_log_protect_op.py::test_log_protect_alters_each_table_once_and_the_commit_passes_the_wrappers_check
+1 passed in 44.10s

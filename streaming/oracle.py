@@ -11,12 +11,28 @@ Notation (C = the manifest's delivered ids; S, L = silver and late ids from C):
     W check     manifest v3 with late_events, and ONE W over the control rows of
                 every batch that inserted a run row, equal to the manifest's
                 assumed_watermark_s. Else "not checkable: <reason>".
+    labels      (Phase 4 slice 2, D4.2) the manifest's band labels hold: one of
+                (a) every row of the run in S ∪ L came from ONE silver batch;
+                (b) own_max < min_t + W, isolation's formula on the run's own
+                    rows (own_max = max clamped time of the run's keyed bronze
+                    rows; rows without a Kafka time never count);
+                (c) kept up: for every keep row found in S ∪ L, processed_at
+                    of its batch - its event_time < W, and its Kafka time <=
+                    that processed_at (a clock check).
+                Else "not checkable: labels may not hold (...)".
     isolation   foreign_max < min_t + W, where min_t = min event_time of the run's
                 keyed bronze rows and foreign_max = max clamped time of every
                 other keyed bronze row (the job's clamp: rows without a Kafka
                 time never count). Else "not checkable: not isolated".
-    R4          L ⊆ {late events with expected == "may_drop"}       (both gates)
-    R5          every keep id (on time or slight) is in S            (both gates)
+    R4          L ⊆ {late events with expected == "may_drop"}       (every gate)
+    R5          every keep id (on time or slight) is in S            (every gate)
+
+Gate order for R4/R5: W check, labels, isolation. C6 (plan section 6): under (c)
+no row, of this run or another, can move wm(N) past a keep row (proof in D4.2), so
+isolation would add nothing there. `verdicts(..., isolation_decides_under_c=False)`
+is that rule. The owner adopted it (2026-12-20); verify uses it since Phase 4 slice 5a
+(verify_manifest.ISOLATION_DECIDES_UNDER_C). The default here (True: isolation decides
+everywhere) is the rule before C6, kept for the tests that compare both.
     R6a         late row: event_time <= watermark_used, and watermark_used ==
                 its batch's control watermark_used                   (always)
     R6b         silver row of a slice-4 batch: event_time > wm of that batch
@@ -40,6 +56,7 @@ US = 1_000_000
 MAX_EXAMPLES = 20
 R6_RULES = ("R6a", "R6b", "R6c", "R6d")
 RULES = ("R4", "R5", *R6_RULES)
+LABEL_CONDITIONS = ("a", "b", "c")
 
 
 @dataclass(frozen=True)
@@ -58,6 +75,16 @@ class ControlRow:
         return self.delay_s is not None
 
 
+@dataclass(frozen=True)
+class KeepRow:
+    """One keep row of the run as stored in silver or late (times in epoch microseconds)."""
+
+    event_id: str
+    batch: tuple[str, int]       # (silver query id, batch id) that inserted it
+    t_us: int | None             # event_time
+    k_us: int | None             # kafka_timestamp
+
+
 def not_checkable(reason: str) -> dict[str, Any]:
     return {"checkable": False, "reason": reason}
 
@@ -73,6 +100,10 @@ def w_gate(manifest: Manifest, run_batches: Iterable[tuple[str, int]],
         # v4 bad-data run: the bands assume every id ends in S or L, but dead-lettered
         # ids end in neither (slice 2 judges those runs with R10c/R10d/R11 instead).
         return {**out, **not_checkable("bad-data run (manifest v4 bad_data): R4/R5 are "
+                                       "judged on good-data runs only")}
+    if manifest.bad_copies is not None:
+        # v5 run with bad copies (Phase 4 slice 5a, plan section 9): a bad-data run too.
+        return {**out, **not_checkable("bad-data run (manifest v5 bad_copies): R4/R5 are "
                                        "judged on good-data runs only")}
     out["manifest_w_s"] = manifest.pacing.assumed_watermark_s
     if manifest.late_events is None:
@@ -119,6 +150,64 @@ def isolation_gate(w_s: int | None, min_t_us: int | None,
     return {**out, "checkable": True, "reason": None}
 
 
+def labels_gate(w_s: int | None, run_batches: Iterable[tuple[str, int]],
+                min_t_us: int | None, own_max_us: int | None, keep: Iterable[KeepRow],
+                processed_at_us: Mapping[tuple[str, int], int | None]) -> dict[str, Any]:
+    """Do the manifest's band labels hold for this run? (a), (b), (c) of the module
+    docstring; checkable when one holds. `conditions_met` lists every one that holds,
+    `condition` the first of them. Exact: (b) needs own_max < min_t + W and (c) a wait
+    < W; equality is not enough. Keep rows that are missing are not passed in (R2 and R5
+    judge them), so (c) holds when no keep row was found."""
+    batches = sorted(set(run_batches))
+    out: dict[str, Any] = {
+        "w_s": w_s, "conditions_met": [], "condition": None,
+        "a": {"holds": False, "silver_batches": len(batches)},
+        "b": {"holds": False, "min_t_us": min_t_us, "own_max_us": own_max_us,
+              "margin_ms": None},
+        "c": {"holds": False, "keep_rows": 0, "max_wait_ms": None, "max_wait_event": None,
+              "clock_problems": 0, "clock_examples": []}}
+    if w_s is None:
+        return {**out, **not_checkable("no W to check against (W check not checkable)")}
+    if not batches:
+        return {**out, **not_checkable("no row of the run is in silver or late")}
+    w_us = w_s * US
+    out["a"]["holds"] = len(batches) == 1
+    b = out["b"]
+    if min_t_us is not None and own_max_us is None:
+        b.update(holds=True, note="no keyed row of the run has a Kafka time: none feeds the "
+                                  "watermark")
+    elif min_t_us is not None and own_max_us is not None:
+        margin_us = min_t_us + w_us - own_max_us
+        b.update(holds=margin_us > 0, margin_ms=margin_us // 1000)
+    c = out["c"]
+    waits: list[tuple[int, str]] = []
+    clock: list[dict[str, Any]] = []
+    for r in keep:
+        c["keep_rows"] += 1
+        at = processed_at_us.get(r.batch)
+        if at is None or r.k_us is None or r.t_us is None or r.k_us > at:
+            clock.append({"event_id": r.event_id, "batch": list(r.batch), "kafka_us": r.k_us,
+                          "processed_at_us": at})
+        else:
+            waits.append((at - r.t_us, r.event_id))
+    c["clock_problems"], c["clock_examples"] = len(clock), clock[:MAX_EXAMPLES]
+    if waits:
+        wait_us, eid = max(waits)
+        c["max_wait_ms"], c["max_wait_event"] = wait_us // 1000, eid
+    c["holds"] = not clock and all(w < w_us for w, _ in waits)
+    met = [k for k in LABEL_CONDITIONS if out[k]["holds"]]
+    out.update(conditions_met=met, condition=met[0] if met else None)
+    if met:
+        return {**out, "checkable": True, "reason": None}
+    why = [f"(a) {len(batches)} silver batches"]
+    why.append("(b) no keyed bronze row of the run" if min_t_us is None else
+               f"(b) own span: own_max >= min_t + W (margin {b['margin_ms']} ms)")
+    why.append(f"(c) {len(clock)} keep rows with no Kafka time, no batch start, or a Kafka "
+               "time after their batch started" if clock else
+               f"(c) max keep wait {c['max_wait_ms']} ms >= W")
+    return {**out, **not_checkable(f"labels may not hold ({'; '.join(why)})")}
+
+
 def band_of(manifest: Manifest) -> dict[str, str]:
     """event_id -> 'ontime' | 'slight' | 'very' (v3 with late_events only)."""
     assert manifest.late_events is not None
@@ -140,7 +229,8 @@ def band_counts(manifest: Manifest, s_ids: set[str], l_ids: set[str]) -> dict[st
 
 
 def r4_r5(manifest: Manifest, s_ids: set[str], l_ids: set[str]) -> dict[str, Any]:
-    """R4 (L ⊆ may_drop) and R5 (keep ⊆ S). Call only when both gates are checkable."""
+    """R4 (L ⊆ may_drop) and R5 (keep ⊆ S): the counts. Needs late_events (the W check
+    holds); judged only when every gate holds (`verdicts`)."""
     assert manifest.late_events is not None
     late = manifest.late_events
     may_drop = {e for e, x in late.items() if x.expected == "may_drop"}
@@ -199,13 +289,22 @@ def r6c(rows: Iterable[ControlRow]) -> dict[str, Any]:
             "examples": (mismatches + goes_down)[:MAX_EXAMPLES]}
 
 
-def verdicts(oracle: Mapping[str, Any]) -> dict[str, str]:
-    """Rule -> 'PASS' | 'FAIL' | 'not checkable: <reason>' for R4, R5, R6a-d."""
+def verdicts(oracle: Mapping[str, Any], *,
+             isolation_decides_under_c: bool = True) -> dict[str, str]:
+    """Rule -> 'PASS' | 'FAIL' | 'not checkable: <reason>' for R4, R5, R6a-d.
+
+    R4/R5 gates in order: W check, labels, isolation. `isolation_decides_under_c=False`
+    is C6 (plan section 6, D4.2): when (c) holds, isolation no longer decides; it still
+    does for (a) and (b). Verify passes False since Phase 4 slice 5a (owner's OK
+    2026-12-20); the default True is the rule before C6."""
     out: dict[str, str] = {}
-    w, iso = oracle["w_check"], oracle["isolation"]
+    w, lab, iso = oracle["w_check"], oracle["labels"], oracle["isolation"]
     if not w["checkable"]:
         gate = f"not checkable: W check: {w['reason']}"
-    elif not iso["checkable"]:
+    elif not lab["checkable"]:
+        gate = f"not checkable: {lab['reason']}"
+    elif not iso["checkable"] and (isolation_decides_under_c
+                                   or "c" not in lab["conditions_met"]):
         gate = f"not checkable: isolation: {iso['reason']}"
     else:
         gate = ""

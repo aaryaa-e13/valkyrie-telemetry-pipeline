@@ -1,0 +1,66 @@
+{
+ "scenario": "smoke-stop",
+ "fresh": false,
+ "result": "PASS",
+ "exit_code": 0,
+ "evidence": "data/e2e/smoke_stop_20261220T193616Z.json",
+ "stops": [
+  {
+   "at": 2.0,
+   "exit": 0,
+   "landed": "JVM start",
+   "seen_s": 2.23,
+   "stop_s": 10.39
+  },
+  {
+   "at": 5.0,
+   "exit": 0,
+   "landed": "JVM start",
+   "seen_s": 5.24,
+   "stop_s": 5.03
+  },
+  {
+   "at": 10.0,
+   "exit": 0,
+   "landed": "bronze prepare",
+   "seen_s": 10.25,
+   "stop_s": 15.66
+  },
+  {
+   "at": 15.0,
+   "exit": 0,
+   "landed": "bronze prepare",
+   "seen_s": 15.27,
+   "stop_s": 17.36
+  },
+  {
+   "at": 20.0,
+   "exit": 0,
+   "landed": "bronze prepare",
+   "seen_s": 24.24,
+   "stop_s": 9.0
+  },
+  {
+   "at": 30.0,
+   "exit": 0,
+   "landed": "silver prepare",
+   "seen_s": 30.33,
+   "stop_s": 14.24
+  },
+  {
+   "at": 40.0,
+   "exit": 0,
+   "landed": "running",
+   "seen_s": 40.3,
+   "stop_s": 2.18
+  },
+  {
+   "at": 50.0,
+   "exit": 0,
+   "landed": "running",
+   "seen_s": 50.24,
+   "stop_s": 1.5
+  }
+ ],
+ "total_s": 259.4
+}

@@ -1,0 +1,30 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-e009adf75b34 Creating 
+ Container valkyrie-spark-run-e009adf75b34 Created 
+................                                                         [100%]
+==================================== PASSES ====================================
+___________ test_the_corpus_gives_the_hand_written_tables_and_counts ___________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/22 17:50:22 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+=========================== short test summary info ============================
+PASSED tests/spark/test_gold.py::test_the_corpus_gives_the_hand_written_tables_and_counts
+PASSED tests/spark/test_gold.py::test_the_tables_have_one_file_each
+PASSED tests/spark/test_gold.py::test_the_same_cut_again_is_up_to_date_and_writes_nothing
+PASSED tests/spark/test_gold.py::test_a_second_computation_at_the_same_cut_gives_identical_rows
+PASSED tests/spark/test_gold.py::test_a_crash_after_each_step_then_the_next_run_equals_a_crash_free_run[started]
+PASSED tests/spark/test_gold.py::test_a_crash_after_each_step_then_the_next_run_equals_a_crash_free_run[match_results]
+PASSED tests/spark/test_gold.py::test_a_crash_after_each_step_then_the_next_run_equals_a_crash_free_run[champion_patch_stats]
+PASSED tests/spark/test_gold.py::test_a_crash_after_each_step_then_the_next_run_equals_a_crash_free_run[completed]
+PASSED tests/spark/test_gold.py::test_the_gold_lease_must_hold_the_token
+PASSED tests/spark/test_gold.py::test_a_held_writer_lease_is_refused
+PASSED tests/spark/test_gold.py::test_an_incomplete_replay_is_refused_then_its_cut_is_used
+PASSED tests/spark/test_gold.py::test_unordered_cuts_are_refused_before_any_write
+PASSED tests/spark/test_gold.py::test_no_phase3_control_row_is_refused
+PASSED tests/spark/test_gold.py::test_silver_and_late_overlapping_at_the_cut_is_refused
+PASSED tests/spark/test_gold.py::test_a_batch_crashed_after_its_late_write_is_not_in_gold
+PASSED tests/spark/test_gold.py::test_after_the_replay_gold_gains_exactly_the_sea_match
+16 passed in 530.58s (0:08:50)

@@ -14,13 +14,14 @@ Exit codes:
     0 PASS
     1 verify failed (missing ids or duplicates)
     2 setup problem (Kafka down, simulator failed, unusable manifest,
-      status file inconsistent with the topic)
+      status file inconsistent with the topic, topic IDs missing or different: D4.9)
     3 Spark did not catch up (timeout, or the container stopped)
     4 contiguity violation (another producer wrote into the run's offsets)
 
 Usage:
     python -m e2e.orchestrator --mode smoke
     python -m e2e.orchestrator --mode demo --matches 20
+    python -m e2e.orchestrator --mode mixed                    # copies + shuffle (5a)
     python -m e2e.orchestrator --mode smoke --timeout 2        # force a timeout
 """
 
@@ -66,6 +67,9 @@ MODES: dict[str, dict[str, Any]] = {
     "late": {"config": "simulator/config.late.yaml", "timeout": 180.0, "matches": None},
     # Used by e2e.smoke_bad (backfill, about 240 events with about 20 % bad, D3.7).
     "bad": {"config": "simulator/config.bad.yaml", "timeout": 120.0, "matches": None},
+    # make smoke-mixed (Phase 4 slice 5a, D4.4): the smoke's short timeline with 30 %
+    # duplicates and a 5 s shuffle (manifest v5); unique in == rows out.
+    "mixed": {"config": "simulator/config.mixed.yaml", "timeout": 90.0, "matches": None},
 }
 
 
@@ -121,7 +125,7 @@ def add_common_args(p: argparse.ArgumentParser) -> None:
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="VALKYRIE end-to-end run")
-    p.add_argument("--mode", choices=["demo", "smoke"], default="smoke")
+    p.add_argument("--mode", choices=["demo", "smoke", "mixed"], default="smoke")
     add_common_args(p)
     return p.parse_args(argv)
 
@@ -192,11 +196,19 @@ def wait_for_catch_up(
         current, _ = snapshot(args.status_path)
         result = catchup.check_caught_up(baseline, current, offsets, topic)
         waited = time.monotonic() - start
+        # Judged on a batch committed after the run was sent: an older status file may have
+        # been written by a job that did not know the ID yet.
+        ids = catchup.check_topic_id(manifest.version, manifest.topic_id,
+                                     current.topic_id if current else None)
+        if result.fresh and ids.verdict == "refused":
+            raise Abort(EXIT_SETUP, f"run {manifest.run_id}: {ids.text}")
         if result.caught_up:
+            say(f"      {ids.text}")
             if verbose:
                 say(catchup.format_lag_table(result.lag, remaining_at_start))
             return {"wait_s": round(waited, 1), "batch_id": current.batch_id if current else None,
-                    "notes": list(result.reasons)}
+                    "notes": list(result.reasons),
+                    "topic_id": {"check": ids.verdict, "manifest": manifest.topic_id}}
         spark = container_state(SPARK_CONTAINER)
         if not spark.running or waited >= timeout:
             raise Abort(EXIT_TIMEOUT, timeout_report(
@@ -321,7 +333,35 @@ def verify_report(manifest: Manifest, versions: list[int] | None = None,
         raise Abort(EXIT_SETUP if res.returncode == 2 else EXIT_VERIFY,
                     f"verify exited {res.returncode} without a JSON report:\n{tail}") from None
     record_r12_state(report, manifest.path.as_posix())
+    save_verify_report(report, manifest.path)
     return res.returncode, report
+
+
+VERIFY_REPORT_DIR_ENV = "E2E_VERIFY_REPORT_DIR"
+
+
+def save_verify_report(report: dict[str, Any], manifest: str | Path,
+                       folder: str | None = None) -> Path | None:
+    """Keep verify's whole JSON report with the evidence (Phase 4, owner 2026-12-20): when
+    E2E_VERIFY_REPORT_DIR is set (bench.smoke_measure sets it), write it there as
+    `verify-<manifest stem>-<n>.json`, n = 1, 2, ... for each verify of that manifest.
+    Unset: nothing is written. A failed write is reported and changes nothing."""
+    target = folder or os.environ.get(VERIFY_REPORT_DIR_ENV)
+    if not target:
+        return None
+    stem = Path(manifest).stem
+    try:
+        out = Path(target)
+        out.mkdir(parents=True, exist_ok=True)
+        n = 1 + sum(1 for _ in out.glob(f"verify-{stem}-*.json"))
+        f = out / f"verify-{stem}-{n}.json"
+        f.write_text(json.dumps(report, indent=1, sort_keys=True, default=str) + "\n",
+                     encoding="utf-8")
+    except OSError as exc:
+        say(f"      WARNING: verify report not saved in {target}: {exc}")
+        return None
+    say(f"      verify report saved: {f}")
+    return f
 
 
 def record_r12_state(report: dict[str, Any], manifest: str,
@@ -341,19 +381,42 @@ def record_r12_state(report: dict[str, Any], manifest: str,
     return st
 
 
+def copies_summary(manifest: Manifest, key: str = "") -> dict[str, Any]:
+    """Manifest v5 numbers for the SUMMARY line (REPORTED, slice 5a): messages sent
+    (copies included), copies per kind, events the shuffle moved. {} before v5."""
+    if manifest.messages_delivered is None:
+        return {}
+    d, sh, bc = manifest.duplicates, manifest.shuffle, manifest.bad_copies
+    return {f"{key}messages": manifest.messages_delivered,
+            f"{key}copies": {"dup": d.copies_delivered if d else 0,
+                             "bad_copy": bc.copies_delivered if bc else 0},
+            f"{key}shuffle": ({"window_s": sh.window_s, "moved": sh.moved,
+                              "max_shift_ms": sh.max_shift_ms} if sh else None)}
+
+
 def summarize_verify(report: dict[str, Any]) -> dict[str, Any]:
     """The verify keys that go into the SUMMARY line (bronze top level + silver)."""
     out = {k: report.get(k) for k in (
-        "result", "expected_unique_ids", "found_unique_ids", "missing_ids", "duplicate_rows")}
+        "result", "expected_unique_ids", "found_unique_ids", "missing_ids", "duplicate_rows",
+        "run_rows", "messages_delivered", "expected_copy_rows")}           # v5 (slice 5a)
     sv = report.get("silver") or {}
     out["silver"] = {k: sv.get(k) for k in (
         "result", "found_unique_ids", "silver_found_ids", "late_found_ids", "in_both_ids",
         "duplicate_rows", "duplicate_event_ids", "late_duplicate_event_ids",
         "ids_in_both_tables", "total_rows", "late_total_rows")}
     o = sv.get("oracle") or {}
-    out["silver"]["oracle"] = {   # R4-R6 verdicts and both gates, as of this verify (D2.5)
+    lab = o.get("labels") or {}
+    out["silver"]["oracle"] = {   # R4-R6 verdicts and the gates, as of this verify (D2.5)
         "verdicts": o.get("verdicts"),
         "w_check": (o.get("w_check") or {}).get("reason") or (o.get("w_check") or {}).get("w_s"),
+        # D4.2: the condition the labels hold by, e.g. "(c)", or why they may not
+        "labels": (f"({lab['condition']})" if lab.get("condition") else lab.get("reason"))
+        if lab else None,
+        "labels_numbers": {"silver_batches": (lab.get("a") or {}).get("silver_batches"),
+                           "own_margin_ms": (lab.get("b") or {}).get("margin_ms"),
+                           "max_keep_wait_ms": (lab.get("c") or {}).get("max_wait_ms"),
+                           "clock_problems": (lab.get("c") or {}).get("clock_problems")}
+        if lab else None,
         "isolation_margin_ms": (o.get("isolation") or {}).get("margin_ms"),
         "isolation": ((o.get("isolation") or {}).get("reason") or "isolated") if o else None}
     cons = sv.get("consistency") or {}
@@ -371,6 +434,10 @@ def summarize_verify(report: dict[str, Any]) -> dict[str, Any]:
             "checkable", "reason", "bronze_rows", "recomputed_rejections")},
         "r14": {k: (dl.get("r14") or {}).get(k) for k in (
             "checkable", "reason", "stranded_ids", "counter_dup_of_dlq")},
+        # Phase 4 slice 5b (D4.5): R15, valid copies and their resolutions
+        "r15": {k: (dl.get("r15") or {}).get(k) for k in (
+            "checkable", "reason", "bad_first", "valid_first", "resolved", "violations",
+            "lake_valid_copy_resolutions")},
         # slice 3 part 2: which replays got R12b, g, h in this verify (the scope)
         "r12": r12_summary(dl.get("r12") or {})}
     out["rules"] = rule_verdicts(report)     # slice 6: every rule, by name
@@ -390,7 +457,7 @@ def _parts(section: dict[str, Any], names: tuple[str, ...]) -> dict[str, int] | 
 def rule_verdicts(report: dict[str, Any]) -> dict[str, Any]:
     """Every rule's verdict as verify reported it (slice 6, D3.11), for SUMMARY lines:
     R0 (bronze offsets), the silver section's result (R1-R3, R7), R4-R6 (oracle),
-    R8-R12 and R14 (DLQ), R13 (gold, when --gold ran), plus the problem count of each
+    R8-R12, R14 and R15 (DLQ), R13 (gold, when --gold ran), plus the problem count of each
     R12 and R13 part and the replays whose cuts did not read. None: not in this report."""
     sv = report.get("silver") or {}
     dl = sv.get("dlq") or {}
@@ -398,7 +465,9 @@ def rule_verdicts(report: dict[str, Any]) -> dict[str, Any]:
     r0 = None
     if "duplicate_kafka_offsets" in report:
         r0 = ("FAIL" if report.get("duplicate_kafka_offsets")
-              or report.get("null_kafka_offset_rows") else "PASS")
+              or report.get("null_kafka_offset_rows")
+              or ("run_rows" in report and report["run_rows"] != report.get("messages_delivered"))
+              else "PASS")
     out: dict[str, Any] = {"result": report.get("result"), "R0": r0,
                            "silver": sv.get("result")}
     out.update((sv.get("oracle") or {}).get("verdicts") or {})
@@ -468,10 +537,13 @@ def send_and_wait(run: Run, args: argparse.Namespace, timeout: float, verbose: b
     assert manifest.kafka_offsets is not None and manifest.topic is not None
     run.summary.update({f"{key}run_id": manifest.run_id, f"{key}manifest": str(manifest.path),
                         f"{key}events": manifest.events_delivered,
+                        **copies_summary(manifest, key),
                         f"{key}partitions": {str(p): [r.min, r.max] for p, r in
                                              sorted(manifest.kafka_offsets.items())}})
     say(f"      {manifest.events_delivered} events, offsets "
         + ", ".join(f"p{p} {r.min}..{r.max}" for p, r in sorted(manifest.kafka_offsets.items())))
+    if manifest.copy_messages:
+        say(f"      + {manifest.copy_messages} copies: {manifest.messages_delivered} messages")
 
     say("[5/7] contiguity + freshness checks, then waiting for bronze "
         f"(timeout {timeout:.0f}s)")

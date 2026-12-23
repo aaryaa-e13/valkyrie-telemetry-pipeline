@@ -1,0 +1,10 @@
+{
+ "scenario": "smoke-stop",
+ "fresh": false,
+ "error": "the job is running; stop it first (make spark-stop)",
+ "result": "FAIL",
+ "exit_code": 2,
+ "evidence": "data/e2e/smoke_stop_20261222T214348Z.json",
+ "stops": [],
+ "total_s": 1.9
+}

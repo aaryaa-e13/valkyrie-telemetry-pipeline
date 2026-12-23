@@ -15,6 +15,9 @@ Only JSON commit files are read. Delta's `.checkpoint.parquet` files are a
 compacted copy of earlier commits and are not needed for a version range,
 because Delta keeps every commit JSON for its log retention (30 days by
 default; a missing file raises `DeltaLogError`, it is never skipped).
+`read_commits` refuses a log whose JSON commits do not run from version 0 to
+the newest without a gap (Delta's log cleanup deletes the oldest ones after a
+checkpoint): its readers replay the whole log, so a part would under-count.
 """
 
 from __future__ import annotations
@@ -28,8 +31,13 @@ from typing import Any
 COMMIT_RE = re.compile(r"^\d{20}\.json$")
 
 
-class DeltaLogError(Exception):
-    """The log cannot prove a count (gap, missing stats, non-append action)."""
+class DeltaLogError(ValueError):
+    """The log cannot prove a count (commit 0 missing, gap, missing stats, non-append action).
+
+    A ValueError, so the callers that already refuse on ValueError when commit 0 is gone
+    (`e2e.maintenance_run`: rule #6 and the checked list) still refuse cleanly now that
+    `read_commits` raises first.
+    """
 
 
 def _log_dir(table: Path | str) -> Path:
@@ -46,14 +54,33 @@ def read_commit(table: Path | str, version: int) -> list[dict[str, Any]]:
     return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
-def read_commits(table: Path) -> list[tuple[int, list[dict[str, Any]]]]:
-    """All JSON commits of a Delta table as (version, actions), oldest first."""
-    out = []
-    for f in sorted(_log_dir(table).iterdir()):
-        if COMMIT_RE.match(f.name):
-            actions = [json.loads(line) for line in f.read_text().splitlines() if line.strip()]
-            out.append((int(f.name[:20]), actions))
-    return out
+def read_commits(table: Path | str) -> list[tuple[int, list[dict[str, Any]]]]:
+    """All JSON commits of a Delta table as (version, actions): versions 0, 1, ... newest.
+
+    Every user of this list replays it from the start (live files, row counts, txn
+    lookups), so a log that is not complete is refused, never read in part.
+
+    Raises:
+        DeltaLogError: there is no JSON commit for version 0 (also when the log has no
+            JSON commit at all; Delta's log cleanup deletes the oldest commit files once
+            a newer checkpoint exists), or a version between 0 and the newest has no
+            commit file, or a commit file disappears while it is read.
+        FileNotFoundError: the table has no `_delta_log` folder.
+    """
+    log = _log_dir(table)
+    versions = sorted(int(f.name[:20]) for f in log.iterdir() if COMMIT_RE.match(f.name))
+    if not versions or versions[0] != 0:
+        left = (f"the oldest JSON commit left is version {versions[0]}" if versions
+                else "the log has no JSON commit")
+        raise DeltaLogError(f"{log}: JSON commit 0 is missing ({left}); Delta's log cleanup "
+                            "may have removed it. The log cannot be replayed from version 0")
+    if len(versions) != versions[-1] + 1:
+        skipped = sorted(set(range(versions[-1] + 1)) - set(versions))
+        shown = ", ".join(str(v) for v in skipped[:10]) + (", ..." if len(skipped) > 10 else "")
+        raise DeltaLogError(f"{log}: {len(skipped)} version(s) skipped between 0 and "
+                            f"{versions[-1]}: no JSON commit for {shown}. The log cannot be "
+                            "replayed in full")
+    return [(v, read_commit(table, v)) for v in versions]
 
 
 def current_version(table: Path | str) -> int | None:

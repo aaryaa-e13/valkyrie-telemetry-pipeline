@@ -20,12 +20,17 @@ V1 = FIXTURES / "v1_run_20261114T131326Z_seed42.json"
 V2_PRE_E2 = FIXTURES / "v2_pre_e2_run_20261115T095317Z_seed1794736395320.json"
 V2_E2 = FIXTURES / "v2_e2_run_20261115T101248Z_seed703.json"
 V3 = FIXTURES / "v3_run_20261115T105409Z_seed723.json"
+# Phase 4 slice 5a (the writer moved to v5): two real v4 files, S4.2's `make smoke` and a
+# `make smoke-faults` C run (12 bad events: 7 malformed_json, 5 unknown_type).
+V4 = FIXTURES / "v4_run_20261220T194059Z_seed1797795654724.json"
+V4_BAD = FIXTURES / "v4_bad_run_20261216T084029Z_seed1797410313006.json"
 
 # file -> (version, delivered events)
-EXPECTED = {V1: (1, 14), V2_PRE_E2: (2, 12), V2_E2: (2, 13), V3: (3, 13)}
+EXPECTED = {V1: (1, 14), V2_PRE_E2: (2, 12), V2_E2: (2, 13), V3: (3, 13), V4: (4, 14),
+            V4_BAD: (4, 12)}
 
 
-def test_all_four_fixture_files_exist() -> None:
+def test_every_fixture_file_is_listed() -> None:
     assert sorted(p.name for p in FIXTURES.glob("*.json")) == sorted(p.name for p in EXPECTED)
 
 
@@ -82,10 +87,23 @@ def test_v3_records_pacing_and_late_events() -> None:
         assert 0 <= late.stream_lag_ms <= late.delay_ms
 
 
+def test_v4_reads_bad_data_and_has_no_v5_fields() -> None:
+    """A v4 file still reads as before slice 5a: bad_data as written, no copies."""
+    good, bad = load_manifest(V4), load_manifest(V4_BAD)
+    for m in (good, bad):
+        assert m.messages_delivered is None and m.copy_messages == 0
+        assert (m.duplicates, m.shuffle, m.bad_copies) == (None, None, None)
+        assert m.bad_copy_entries == [] and not m.bad_list_missing
+    assert good.bad_data is None and good.expected_dlq_ids == frozenset()
+    assert bad.bad_data is not None and bad.bad_data.bad_events is not None
+    assert bad.bad_data.bad_counts == {"malformed_json": 7, "unknown_type": 5}
+    assert set(bad.bad_data.bad_events) == bad.event_ids              # all 12 are bad
+
+
 def test_a_future_version_of_a_real_file_is_rejected(tmp_path: Path) -> None:
     data = json.loads(V3.read_text())
-    data["manifest_version"] = 5
-    path = tmp_path / "v5.json"
+    data["manifest_version"] = 7
+    path = tmp_path / "v7.json"
     path.write_text(json.dumps(data))
     with pytest.raises(ManifestError, match="not supported"):
         load_manifest(path)

@@ -20,6 +20,7 @@ SILVER_MAX_FILES_PER_TRIGGER files per batch) and, per micro-batch
     6. silver: on-time rows minus ids already in late (full scan, late is small),
        then insert-only MERGE with DATE bounds from on-time rows only:
        ON t.event_id = s.event_id AND t.event_date BETWEEN DATE'lo' AND DATE'hi'.
+    6b. resolutions (Phase 4 slice 5b, below).
     7. one control row per batch, EVERY batch, a plain append with
        txnAppId = silver query id, txnVersion = the batch id: a replay writes
        nothing. The guard reads that txn.
@@ -45,11 +46,24 @@ Phase 3 (slice 1; plan docs/plans/phase3-plan.md, D3.1-D3.3):
     passes every hard rule, then the lowest offset (D2.3 for all-valid batches).
   * write order: DLQ -> late -> silver -> cut versions -> control row -> commits/N.
     DLQ rows are keyed by `dlq_key` ('id:<event_id>' or 'off:<topic>/<p>/<offset>').
-    The first decision for an id is final: an accepted copy of an id that is open in
-    the DLQ is counted (dup_of_dlq, late_dup_of_dlq: a stranded valid copy, D3.1) and
-    not inserted; a rejected copy of an accepted id is rejected_dup_of_accepted.
+    The first decision for an id was final: an accepted copy of an id open in the DLQ
+    was counted (dup_of_dlq, late_dup_of_dlq: a stranded valid copy, D3.1) and not
+    inserted (changed in Phase 4 slice 5b, below); a rejected copy of an accepted id is
+    rejected_dup_of_accepted.
   * the control row records the versions of silver, late, DLQ and resolutions read
     after the batch's writes: a consistent cut for gold and verify (addendum B).
+
+Phase 4 slice 5b (D3.1, D4.5): a valid copy resolves the open DLQ entry. An accepted copy
+of an id open in the DLQ goes to silver or late like any accepted row (its own batch's
+watermark, R6 unchanged); then write_resolutions appends a resolution
+(`resolved_by = 'valid_copy'`) for every stream row of the batch, found by query and batch
+id, whose id is still open. Write order: DLQ -> late -> silver -> resolutions -> cut ->
+control row -> commits/N; dup_of_dlq and late_dup_of_dlq stay in the row and are 0.
+
+Phase 4 slice 1 (D4.1): start-up refuses (exit 2, not overridable) while a table this job
+creates or writes (silver, control, late, DLQ, resolutions, replays) exists without
+delta.enableExpiredLogCleanup = false in its JSON log; new tables get it from the session
+default (streaming/spark_session.py).
 """
 
 from __future__ import annotations
@@ -79,6 +93,7 @@ from pyspark.sql.types import (
 
 from common import delta_log
 from streaming import dlq, faults, gates
+from streaming import log_protection as lp
 from streaming.bronze import table_has_data, table_txn_version
 from streaming.config import SilverJobConfig
 from streaming.schemas import EVENT_JSON_SCHEMA
@@ -653,13 +668,30 @@ def check_silver_guard(spark: SparkSession, cfg: SilverJobConfig) -> str:
     return "rebuild"
 
 
+def log_protected_tables(cfg: SilverJobConfig) -> dict[str, str]:
+    """The tables the silver job creates or writes, by log-check's names (D4.1)."""
+    return {"silver": cfg.table_path, "control": cfg.control_path, "late": cfg.late_path,
+            "dlq": cfg.dlq_path, "resolutions": cfg.resolutions_path,
+            "replays": cfg.replays_path}
+
+
+def silver_guards(spark: SparkSession, cfg: SilverJobConfig) -> str:
+    """Silver's start-up checks that only read: log cleanup off on every existing table of the
+    job (D4.1; JSON logs), then the guard. Returns the guard's mode, raises
+    SilverStartupError. Neither needs Kafka or the bronze table."""
+    if problems := lp.unprotected(log_protected_tables(cfg)):
+        raise SilverStartupError(lp.refusal("silver", problems))
+    return check_silver_guard(spark, cfg)
+
+
 def prepare_silver(spark: SparkSession, cfg: SilverJobConfig) -> str:
-    """Guard first (it must see the tables as they were), then create/check tables."""
+    """`silver_guards` (before any write: the guard must see the tables as they were), then
+    create/check tables (a new one gets the property from the session default)."""
     from delta.tables import DeltaTable
 
     if not DeltaTable.isDeltaTable(spark, cfg.bronze_path):
         raise SilverStartupError(f"bronze table {cfg.bronze_path} does not exist")
-    mode = check_silver_guard(spark, cfg)
+    mode = silver_guards(spark, cfg)
     ensure_silver_tables(spark, cfg)
     return mode
 
@@ -840,41 +872,22 @@ def write_dlq(spark: SparkSession, cfg: SilverJobConfig, plan: BatchPlan) -> Dlq
                      int((time.monotonic() - t0) * 1000))
 
 
-def read_d_open(spark: SparkSession, cfg: SilverJobConfig,
-                plan: BatchPlan) -> tuple[DataFrame | None, int]:
-    """D_open's ids, persisted (release with unpersist), and the read's ms.
+def _classify(src: DataFrame, other: DataFrame) -> DataFrame:
+    """src + the _in_other flag (an id already in the other table stays there, D2.4).
 
-    Read AFTER the DLQ write: it then holds this batch's rejected ids too, which are
-    never among its accepted ids (one copy per id), so every attempt of the batch
-    sees the same set for its accepted rows. No accepted rows: no read."""
-    if plan.split.late + plan.split.ontime == 0:
-        return None, 0
-    t0 = time.monotonic()
-    ids = dlq.open_keyed_ids(spark, cfg.dlq_path, cfg.resolutions_path).persist()
-    ids.count()
-    return ids, int((time.monotonic() - t0) * 1000)
-
-
-def _classify(src: DataFrame, other: DataFrame, d_open: DataFrame | None) -> DataFrame:
-    """src + _in_other / _in_dlq flags (the first decision is final, plan 2.6)."""
+    Phase 4 slice 5b (D3.1, D4.5): an id open in the DLQ no longer blocks an accepted
+    copy. The copy is inserted, and write_resolutions then resolves the open entry."""
     out = src.join(other.select("event_id").distinct().withColumn("_in_other", F.lit(True)),
                    "event_id", "left")
-    if d_open is None:
-        out = out.withColumn("_in_dlq", F.lit(False))
-    else:
-        out = out.join(d_open.withColumn("_in_dlq", F.lit(True)), "event_id", "left")
-    return (out.withColumn("_in_other", F.coalesce(F.col("_in_other"), F.lit(False)))
-            .withColumn("_in_dlq", F.coalesce(F.col("_in_dlq"), F.lit(False))))
+    return out.withColumn("_in_other", F.coalesce(F.col("_in_other"), F.lit(False)))
 
 
-def _classified_counts(df: DataFrame) -> tuple[int, int, int]:
-    """(in the other table, in D_open only, candidates)."""
+def _classified_counts(df: DataFrame) -> tuple[int, int]:
+    """(in the other table, candidates)."""
     one = lambda cond: F.coalesce(F.sum(F.when(cond, 1).otherwise(0)), F.lit(0))  # noqa: E731
-    r = df.agg(one(F.col("_in_other")).alias("o"),
-               one(~F.col("_in_other") & F.col("_in_dlq")).alias("d"),
-               one(~F.col("_in_other") & ~F.col("_in_dlq")).alias("c")).first()
+    r = df.agg(one(F.col("_in_other")).alias("o"), one(~F.col("_in_other")).alias("c")).first()
     assert r is not None
-    return int(r["o"]), int(r["d"]), int(r["c"])
+    return int(r["o"]), int(r["c"])
 
 
 def _target_columns(rows: DataFrame, extra: tuple[str, ...] = ()) -> tuple[str, ...]:
@@ -884,7 +897,6 @@ def _target_columns(rows: DataFrame, extra: tuple[str, ...] = ()) -> tuple[str, 
 @dataclass(frozen=True)
 class LateResult:
     dup_of_silver: int = 0
-    dup_of_dlq: int = 0
     inserted: int = 0
     already_present: int = 0
     lo: date | None = None
@@ -892,9 +904,8 @@ class LateResult:
     ms: int = 0
 
 
-def write_late(spark: SparkSession, cfg: SilverJobConfig, plan: BatchPlan,
-               d_open: DataFrame | None = None) -> LateResult:
-    """Step 3: accepted late rows in neither silver nor D_open -> insert-if-absent into late.
+def write_late(spark: SparkSession, cfg: SilverJobConfig, plan: BatchPlan) -> LateResult:
+    """Step 3: accepted late rows not in silver -> insert-if-absent into late.
 
     The silver lookup is pruned to the late rows' own dates +- H (late_merge_lo/hi),
     so one old late row never widens silver's MERGE window. No late rows: no read,
@@ -910,17 +921,16 @@ def write_late(spark: SparkSession, cfg: SilverJobConfig, plan: BatchPlan,
                  .where(F.col(PARTITION_COLUMN).between(F.lit(lo), F.lit(hi))))
     late_rows = plan.rows.where(F.col(LATE_FLAG) & F.col(REASON).isNull())
     cols = _target_columns(plan.rows, tuple(f.name for f in LATE_EXTRA_FIELDS))
-    src = (_classify(late_rows, in_silver, d_open)
+    src = (_classify(late_rows, in_silver)
            .withColumn("watermark_used", F.timestamp_micros(F.lit(plan.wm_us)))
            .withColumn("lag_behind_wm_ms",
                        F.floor((F.lit(plan.wm_us) - F.unix_micros("event_time")) / 1000)
                        .cast("long"))).persist()
     try:
-        in_s, in_d, candidates = _classified_counts(src)
+        in_s, candidates = _classified_counts(src)
         inserted = 0
         if candidates > 0:
-            src.where(~F.col("_in_other") & ~F.col("_in_dlq")).select(*cols) \
-               .createOrReplaceTempView(LATE_VIEW)
+            src.where(~F.col("_in_other")).select(*cols).createOrReplaceTempView(LATE_VIEW)
             result = spark.sql(
                 f"MERGE INTO delta.`{cfg.late_path}` t USING {LATE_VIEW} s "
                 "ON t.event_id = s.event_id WHEN NOT MATCHED THEN INSERT "
@@ -928,14 +938,13 @@ def write_late(spark: SparkSession, cfg: SilverJobConfig, plan: BatchPlan,
             inserted = int(result["num_inserted_rows"]) if result is not None else 0
     finally:
         src.unpersist()
-    return LateResult(in_s, in_d, inserted, candidates - inserted, lo, hi,
+    return LateResult(in_s, inserted, candidates - inserted, lo, hi,
                       int((time.monotonic() - t0) * 1000))
 
 
 @dataclass(frozen=True)
 class SilverResult:
     dup_of_late: int = 0
-    dup_of_dlq: int = 0
     inserted: int = 0
     already_present: int = 0
     lo: date | None = None
@@ -944,12 +953,11 @@ class SilverResult:
     skipped: bool = True
 
 
-def write_silver(spark: SparkSession, cfg: SilverJobConfig, plan: BatchPlan,
-                 d_open: DataFrame | None = None) -> SilverResult:
-    """Step 4: accepted on-time rows in neither late nor D_open -> insert-only MERGE.
+def write_silver(spark: SparkSession, cfg: SilverJobConfig, plan: BatchPlan) -> SilverResult:
+    """Step 4: accepted on-time rows not in late -> insert-only MERGE.
 
     Bounds: DATE literals from the on-time rows only (never NULL, D2.3). No candidate
-    left after removing ids already in late or D_open: no MERGE, no commit.
+    left after removing ids already in late: no MERGE, no commit.
     """
     if plan.split.ontime == 0:
         return SilverResult()
@@ -958,13 +966,12 @@ def write_silver(spark: SparkSession, cfg: SilverJobConfig, plan: BatchPlan,
     in_late = spark.read.format("delta").load(cfg.late_path)
     ontime = plan.rows.where(~F.col(LATE_FLAG) & F.col(REASON).isNull())
     cols = _target_columns(plan.rows)
-    src = _classify(ontime, in_late, d_open).persist()
+    src = _classify(ontime, in_late).persist()
     try:
-        in_l, in_d, candidates = _classified_counts(src)
+        in_l, candidates = _classified_counts(src)
         if candidates == 0:
-            return SilverResult(dup_of_late=in_l, dup_of_dlq=in_d)
-        src.where(~F.col("_in_other") & ~F.col("_in_dlq")).select(*cols) \
-           .createOrReplaceTempView(MERGE_VIEW)
+            return SilverResult(dup_of_late=in_l)
+        src.where(~F.col("_in_other")).select(*cols).createOrReplaceTempView(MERGE_VIEW)
         t0 = time.monotonic()
         result = spark.sql(
             f"MERGE INTO delta.`{cfg.table_path}` t USING {MERGE_VIEW} s "
@@ -974,8 +981,120 @@ def write_silver(spark: SparkSession, cfg: SilverJobConfig, plan: BatchPlan,
     finally:
         src.unpersist()
     inserted = int(result["num_inserted_rows"]) if result is not None else 0
-    return SilverResult(in_l, in_d, inserted, candidates - inserted, lo, hi, ms,
-                        skipped=False)
+    return SilverResult(in_l, inserted, candidates - inserted, lo, hi, ms, skipped=False)
+
+
+@dataclass(frozen=True)
+class ResolutionResult:
+    """Step 4b (Phase 4 slice 5b, D3.1, D4.5). `open_accepted`: accepted ids of the plan
+    open in the DLQ after the data writes; `found`: those with a stream row of this batch
+    in silver or late; `inserted`: resolutions this attempt wrote (`found - inserted` were
+    already there, from a killed attempt). Logged, not stored: no control column."""
+
+    open_accepted: int = 0
+    found: int = 0
+    to_silver: int = 0
+    to_late: int = 0
+    inserted: int = 0
+    d_open_ms: int = 0
+    ms: int = 0
+
+
+def _batch_rows(spark: SparkSession, path: str, plan: BatchPlan, lo: date | None = None,
+                hi: date | None = None) -> DataFrame:
+    """Event ids of this batch's stream rows in silver or late, found by query and batch id
+    (never from what an attempt inserted). `origin IS NULL`: a replay row keeps its DLQ
+    entry's batch id (R12d), so without it a replayed row could pass for one of ours.
+    Silver is pruned to the batch's own on-time dates (`lo`, `hi`): its rows have them."""
+    df = spark.read.format("delta").load(path)
+    if lo is not None and hi is not None:
+        df = df.where(F.col(PARTITION_COLUMN).between(F.lit(lo), F.lit(hi)))
+    return (df.where((F.col("silver_query_id") == F.lit(plan.query_id))
+                     & (F.col("silver_batch_id") == F.lit(plan.batch_id))
+                     & F.col("origin").isNull())
+            .select("event_id"))
+
+
+def write_resolutions(spark: SparkSession, cfg: SilverJobConfig,
+                      plan: BatchPlan) -> ResolutionResult:
+    """Step 4b: resolve the DLQ entries this batch's valid copies settle (D3.1).
+
+    After the data writes, every stream row of batch N in silver or late whose id is still
+    open in the DLQ (D_open: keyed entries without a resolution) gets a resolution:
+    `resolved_by = 'valid_copy'`, `replay_id` NULL, `resolved_to` = the table holding the
+    row, `resolved_query_id` / `resolved_batch_id` = this batch, `rules_version_used` = the
+    batch's rules version. Insert-if-absent on `dlq_key`.
+
+    The ids come from batch N's rows in the tables, by query and batch id, so a re-run
+    after a kill between the silver write and this step still writes them; after a kill
+    behind this step, the entries are no longer open and nothing is written. D_open is read
+    here, after the data writes; it holds the batch's own rejected ids too, which are never
+    among its accepted ids (one copy per id per batch). Only the plan's accepted ids that
+    are open are looked up (a superset of the answer: every stream row of batch N is one
+    of them), so a batch with none reads no table and commits nothing. A keyless entry
+    (keyed by offset) is never in D_open, so a valid copy never resolves it.
+
+    An open accepted id without a row of batch N means the id was already accepted before
+    (a state R9 reports): it is logged as a WARNING and left alone.
+
+    Raises:
+        DlqWriteError: the MERGE inserted another number of rows than planned.
+    """
+    if plan.split.late + plan.split.ontime == 0:
+        return ResolutionResult()
+    t0 = time.monotonic()
+    d_open = dlq.open_keyed_ids(spark, cfg.dlq_path, cfg.resolutions_path)
+    accepted = plan.rows.where(F.col(REASON).isNull()).select("event_id")
+    open_ids = accepted.join(d_open, "event_id", "left_semi").persist()
+    try:
+        n_open = open_ids.count()
+        d_open_ms = int((time.monotonic() - t0) * 1000)
+        if n_open == 0:
+            return ResolutionResult(d_open_ms=d_open_ms, ms=d_open_ms)
+        parts = []
+        if plan.split.ontime > 0:
+            parts.append(_batch_rows(spark, cfg.table_path, plan, plan.split.ontime_min_date,
+                                     plan.split.ontime_max_date)
+                         .withColumn("resolved_to", F.lit("silver")))
+        if plan.split.late > 0:
+            parts.append(_batch_rows(spark, cfg.late_path, plan)
+                         .withColumn("resolved_to", F.lit("late")))
+        found = parts[0] if len(parts) == 1 else parts[0].unionByName(parts[1])
+        rows = (found.join(open_ids, "event_id", "left_semi").select(
+            F.concat(F.lit("id:"), F.col("event_id")).alias("dlq_key"), "event_id",
+            "resolved_to",
+            F.lit(dlq.RESOLVED_BY_VALID_COPY).alias("resolved_by"),
+            F.lit(None).cast("string").alias("replay_id"),
+            F.lit(plan.rules_version).cast("int").alias("rules_version_used"),
+            F.lit(plan.query_id).alias("resolved_query_id"),
+            F.lit(plan.batch_id).cast("long").alias("resolved_batch_id"),
+            F.lit(plan.started).cast("timestamp").alias("resolved_at"))).persist()
+        try:
+            st = rows.agg(F.count(F.lit(1)).alias("n"),
+                          F.coalesce(F.sum(F.when(F.col("resolved_to") == "late", 1)
+                                           .otherwise(0)), F.lit(0)).alias("late")).first()
+            assert st is not None
+            n_found, n_late = int(st["n"]), int(st["late"])
+            present = spark.read.format("delta").load(cfg.resolutions_path).select("dlq_key")
+            new = rows.join(present, "dlq_key", "left_anti").persist()
+            try:
+                expected = new.count()
+                inserted = dlq.insert_if_absent(spark, cfg.resolutions_path, new,
+                                                dlq.RESOLUTIONS_COLUMNS, "dlq_key",
+                                                dlq.RESOLUTIONS_VIEW, expected)
+            finally:
+                new.unpersist()
+        finally:
+            rows.unpersist()
+    finally:
+        open_ids.unpersist()
+    if n_found != n_open:
+        log.warning("accepted ids open in the DLQ without a row of this batch: left open "
+                    "(already accepted earlier; R9 reports it)", extra={"fields": {
+                        "query": cfg.query_name, "batch_id": plan.batch_id,
+                        "open_accepted": n_open, "found": n_found}})
+    return ResolutionResult(n_open, n_found, n_found - n_late, n_late, inserted, d_open_ms,
+                            int((time.monotonic() - t0) * 1000))
 
 
 @dataclass(frozen=True)
@@ -1008,7 +1127,10 @@ def control_row(cfg: SilverJobConfig, plan: BatchPlan, late: LateResult,
                 silver: SilverResult, dlq_res: DlqResult | None = None,
                 cut: Cut | None = None, d_open_ms: int = 0) -> dict[str, Any]:
     """Step 5's row. Deterministic per batch except *_this_attempt, *_already_present,
-    *_ms and processed_at (their sums per class are deterministic, plan 2.5)."""
+    *_ms and processed_at (their sums per class are deterministic, plan 2.5).
+
+    `dup_of_dlq` and `late_dup_of_dlq` are 0 from Phase 4 slice 5b on: an id open in the
+    DLQ no longer blocks a valid copy (D4.5). They stay in the row (R8, R14's counter)."""
     c = plan.counts
     dr = dlq_res or DlqResult()
     return {
@@ -1043,9 +1165,9 @@ def control_row(cfg: SilverJobConfig, plan: BatchPlan, late: LateResult,
         "dlq_keyed_inserted_this_attempt": dr.keyed_inserted,
         "dlq_keyed_already_present": dr.keyed_present,
         "rejected_dup_of_accepted": dr.rejected_dup_of_accepted,
-        "late_dup_of_dlq": late.dup_of_dlq,
+        "late_dup_of_dlq": 0,
         "late_already_present": late.already_present,
-        "dup_of_dlq": silver.dup_of_dlq,
+        "dup_of_dlq": 0,
         "ontime_already_present": silver.already_present,
         "reject_counts": dict(dr.reject_counts),
         "flag_counts": dict(plan.split.flag_counts),
@@ -1060,9 +1182,11 @@ def control_row(cfg: SilverJobConfig, plan: BatchPlan, late: LateResult,
 
 def process_batch(df: DataFrame, batch_id: int, cfg: SilverJobConfig,
                   query_id: str) -> dict[str, Any]:
-    """One bronze micro-batch -> DLQ, late, silver, cut, control row (in that order).
+    """One bronze micro-batch -> DLQ, late, silver, resolutions, cut, control row (in that
+    order; resolutions: Phase 4 slice 5b, D4.5).
 
-    Returns the control row as a dict (also logged as "silver batch").
+    Returns the control row as a dict (also logged as "silver batch", with the
+    resolution step's counts, which the control table does not store).
     Raises (the batch fails, nothing more is written for it): SnapshotStatusError,
     SplitError, MergeBoundsError, DlqWriteError.
     """
@@ -1072,33 +1196,34 @@ def process_batch(df: DataFrame, batch_id: int, cfg: SilverJobConfig,
     try:
         plan = plan_batch(df, batch_id, cfg, query_id, started)
         n_late, n_ontime = plan.split.late, plan.split.ontime
-        d_open: DataFrame | None = None
         try:
             faults.hit("after_read", batch_id, n_late, n_ontime)   # test-only hooks (D2.6)
             dlq_res = write_dlq(spark, cfg, plan)
             faults.hit("after_dlq", batch_id, n_late, n_ontime,
                        dlq_rows=plan.counts.excluded_total + plan.split.rejected)
-            d_open, d_open_ms = read_d_open(spark, cfg, plan)
-            late = write_late(spark, cfg, plan, d_open)
+            late = write_late(spark, cfg, plan)
             faults.hit("after_late", batch_id, n_late, n_ontime)
-            silver = write_silver(spark, cfg, plan, d_open)
+            silver = write_silver(spark, cfg, plan)
             faults.hit("after_silver", batch_id, n_late, n_ontime)
+            res = write_resolutions(spark, cfg, plan)
+            faults.hit("after_resolutions", batch_id, n_late, n_ontime,
+                       resolutions=res.inserted)
         finally:
             plan.release()
-            if d_open is not None:
-                d_open.unpersist()
         cut = read_cut(cfg)
-        row = control_row(cfg, plan, late, silver, dlq_res, cut, d_open_ms)
+        row = control_row(cfg, plan, late, silver, dlq_res, cut, res.d_open_ms)
         write_control_row(spark, cfg.control_path, row)
         faults.hit("after_control", batch_id, n_late, n_ontime)
-        stranded = late.dup_of_dlq + silver.dup_of_dlq
-        if stranded:
-            log.warning("valid copy stranded in DLQ (D3.1: fixed in Phase 4)", extra={
-                "fields": {"query": cfg.query_name, "batch_id": int(batch_id),
-                           "dup_of_dlq": silver.dup_of_dlq,
-                           "late_dup_of_dlq": late.dup_of_dlq}})
+        if res.found:
+            log.info("valid copies resolved their DLQ entries (D3.1)", extra={"fields": {
+                "query": cfg.query_name, "batch_id": int(batch_id), "to_silver": res.to_silver,
+                "to_late": res.to_late, "inserted_this_attempt": res.inserted}})
         log.info("silver batch", extra={"fields": {
             "query": cfg.query_name, "cut_ms_each": cut.ms_each,
+            "valid_copy_open_accepted": res.open_accepted,
+            "valid_copy_resolutions": res.found,
+            "valid_copy_resolutions_inserted_this_attempt": res.inserted,
+            "resolutions_ms": res.ms,
             **{k: (v.isoformat() if isinstance(v, date) else v) for k, v in row.items()}}})
         return row
     finally:

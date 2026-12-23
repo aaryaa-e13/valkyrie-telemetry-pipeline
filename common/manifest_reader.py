@@ -10,6 +10,12 @@ Supported versions:
     4  as v3, plus `bad_data` (deliberate bad data, Phase 3 slice 2): None when bad-data
        mode was off. Otherwise its counts and, unless left out, one BadEventEntry per
        delivered corrupted event with its expected result and Kafka (partition, offset).
+    5  as v4, plus copies and a shuffled send order (Phase 4 slice 5a, D4.4):
+       `messages_delivered` (copies included; v1-v4: None, one message per id),
+       `duplicates`, `shuffle` and `bad_copies` (each None when off). event_ids and
+       events_delivered keep their meaning: the unique logical ids.
+    6  as v5, plus `topic_id` (Phase 4 slice 8b, D4.9): the Kafka ID of the topic the run was
+       sent to. A v6 file without a usable one is refused. v1-v5: None (not recorded).
 
 What "no lateness information" means depends on the version:
     v1/v2  lateness was NOT RECORDED: `pacing`, `late_counts` and `late_events`
@@ -27,12 +33,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-SUPPORTED_VERSIONS = frozenset({1, 2, 3, 4})
+from common.topic_id import canonical_topic_id
+
+SUPPORTED_VERSIONS = frozenset({1, 2, 3, 4, 5, 6})
+TOPIC_ID_VERSION = 6                 # the first version that must carry the topic's Kafka ID
 BAD_CLASSES = frozenset({"dlq", "flag"})
 KEY_KINDS = frozenset({"id", "offset"})
 PACE_MODES = frozenset({"backfill", "realtime"})
 BANDS = ("slight", "very")
 EXPECTATIONS = frozenset({"keep", "may_drop"})
+BAD_COPY_ORDERS = frozenset({"bad_first", "valid_first"})
 
 
 class ManifestError(ValueError):
@@ -146,6 +156,66 @@ class BadData:
 
 
 @dataclass(frozen=True)
+class Duplicates:
+    """The v5 `duplicates` section: exact byte copies sent again later."""
+
+    dup_fraction: float
+    copy_window: str
+    copies_planned: int
+    copies_delivered: int
+    ids: frozenset[str] | None          # delivered copies' ids; None when left out
+    ids_omitted_reason: str | None
+
+
+@dataclass(frozen=True)
+class Shuffle:
+    """The v5 `shuffle` section (REPORTED numbers)."""
+
+    window_s: float
+    moved: int
+    max_shift_ms: int
+
+
+@dataclass(frozen=True)
+class BadCopyEntry:
+    """One delivered bad copy (v5): the same event_id as a valid event, one keyed fault."""
+
+    event_id: str
+    match_id: str
+    event_type: str
+    kind: str
+    field: str | None
+    expected_reason: str
+    order: str                    # "bad_first" or "valid_first"
+    kafka_partition: int
+    kafka_offset: int
+
+    @property
+    def dlq_key(self) -> str:
+        """The key a DLQ row of this copy has (always keyed by id)."""
+        return f"id:{self.event_id}"
+
+    @property
+    def expects_dlq_row(self) -> bool:
+        """bad_first: the copy is dead-lettered; valid_first: no row (the job counts it
+        as rejected_dup_of_accepted)."""
+        return self.order == "bad_first"
+
+
+@dataclass(frozen=True)
+class BadCopies:
+    """The v5 `bad_copies` section."""
+
+    bad_copy_fraction: float
+    order: str
+    copies_planned: int
+    copies_delivered: int
+    by_reason: dict[str, int]
+    copies: dict[str, BadCopyEntry] | None    # event_id -> entry; None when left out
+    copies_omitted_reason: str | None
+
+
+@dataclass(frozen=True)
 class Manifest:
     """The parts of a run manifest that verification needs."""
 
@@ -169,6 +239,13 @@ class Manifest:
     late_events_omitted_reason: str | None = None
     # v4: None when bad-data mode was off (and for v1-v3: they describe good data only).
     bad_data: BadData | None = None
+    # v5 (slice 5a): every acknowledged message, copies included; None for v1-v4.
+    messages_delivered: int | None = None
+    duplicates: Duplicates | None = None
+    shuffle: Shuffle | None = None
+    bad_copies: BadCopies | None = None
+    # v6 (slice 8b): the topic's Kafka ID, always set; None for v1-v5 (not recorded).
+    topic_id: str | None = None
 
     @property
     def event_ids(self) -> frozenset[str]:
@@ -183,8 +260,20 @@ class Manifest:
 
     @property
     def bad_list_missing(self) -> bool:
-        """True when bad events were sent but their list was left out."""
-        return self.bad_data is not None and self.bad_data.bad_events is None
+        """True when bad events or bad copies were sent but their list was left out."""
+        return ((self.bad_data is not None and self.bad_data.bad_events is None)
+                or (self.bad_copies is not None and self.bad_copies.copies is None))
+
+    @property
+    def copy_messages(self) -> int:
+        """Acknowledged extra messages (v5: messages - unique ids; v1-v4: 0)."""
+        return 0 if self.messages_delivered is None else (
+            self.messages_delivered - self.events_delivered)
+
+    @property
+    def bad_copy_entries(self) -> list[BadCopyEntry]:
+        """The listed bad copies ([] when there are none or the list was left out)."""
+        return list((self.bad_copies.copies or {}).values()) if self.bad_copies else []
 
 
 def _opt_int(value: Any) -> int | None:
@@ -326,6 +415,96 @@ def _parse_bad_data(raw: Any, delivered_ids: set[str]) -> BadData | None:
     return bd
 
 
+def _parse_copies(data: dict[str, Any], delivered_ids: set[str], events_delivered: int,
+                  bad: BadData | None) -> dict[str, Any]:
+    """The v5 fields, cross-checked (listed ids delivered, copies within the messages)."""
+    messages = int(data["totals"]["messages_delivered"])
+    if messages < events_delivered:
+        raise ValueError(f"messages_delivered {messages} < events_delivered {events_delivered}")
+    dup: Duplicates | None = None
+    raw = data["duplicates"]
+    if raw is not None:
+        ids = raw["ids"]
+        reason = raw["ids_omitted_reason"]
+        if (ids is None) == (reason is None):
+            raise ValueError("duplicates: give exactly one of ids and ids_omitted_reason")
+        idset = None if ids is None else frozenset(str(e) for e in ids)
+        if idset is not None and len(idset) != len(ids):
+            raise ValueError("duplicates: an id is listed twice")
+        if idset is not None and not idset <= delivered_ids:
+            raise ValueError(f"duplicates: ids not delivered: {sorted(idset - delivered_ids)[:3]}")
+        dup = Duplicates(float(raw["dup_fraction"]), str(raw["copy_window"]),
+                         int(raw["copies_planned"]), int(raw["copies_delivered"]), idset,
+                         None if reason is None else str(reason))
+        if idset is not None and len(idset) > dup.copies_delivered:
+            raise ValueError("duplicates: more ids listed than copies delivered")
+    shuffle: Shuffle | None = None
+    if data["shuffle"] is not None:
+        r = data["shuffle"]
+        shuffle = Shuffle(float(r["window_s"]), int(r["moved"]), int(r["max_shift_ms"]))
+        if shuffle.max_shift_ms > shuffle.window_s * 1000:
+            raise ValueError(f"shuffle: max_shift_ms {shuffle.max_shift_ms} > the window")
+    copies: BadCopies | None = None
+    raw = data["bad_copies"]
+    if raw is not None:
+        order = raw["order"]
+        if order not in BAD_COPY_ORDERS:
+            raise ValueError(f"bad_copies: unknown order {order!r}")
+        listed = raw["copies"]
+        reason = raw["copies_omitted_reason"]
+        if (listed is None) == (reason is None):
+            raise ValueError("bad_copies: give exactly one of copies and copies_omitted_reason")
+        entries: dict[str, BadCopyEntry] | None = None
+        if listed is not None:
+            entries = {}
+            bad_ids = set((bad.bad_events or {}) if bad else ())
+            bad_at = {(b.kafka_partition, b.kafka_offset)
+                      for b in ((bad.bad_events or {}) if bad else {}).values()}
+            at: set[tuple[int, int]] = set()
+            for e in listed:
+                c = BadCopyEntry(
+                    event_id=str(e["event_id"]), match_id=str(e["match_id"]),
+                    event_type=str(e["event_type"]), kind=str(e["kind"]), field=e["field"],
+                    expected_reason=str(e["expected_reason"]), order=str(e["order"]),
+                    kafka_partition=int(e["kafka_partition"]),
+                    kafka_offset=int(e["kafka_offset"]))
+                want = c.dlq_key if c.expects_dlq_row else None
+                if c.order != order or e["expected_dlq_key"] != want:
+                    raise ValueError(f"bad copy {c.event_id}: order or expected_dlq_key "
+                                     "does not fit the section's order")
+                if c.event_id in entries:
+                    raise ValueError(f"bad copy {c.event_id} is listed twice")
+                if c.event_id not in delivered_ids:
+                    raise ValueError(f"bad copy {c.event_id} is not a delivered event")
+                if c.event_id in bad_ids:
+                    raise ValueError(f"bad copy {c.event_id} is also a v4 bad event")
+                where = (c.kafka_partition, c.kafka_offset)
+                if min(where) < 0 or where in at or where in bad_at:
+                    raise ValueError(f"bad copy {c.event_id}: offset {where} negative or "
+                                     "shared with another listed message")
+                at.add(where)
+                entries[c.event_id] = c
+        copies = BadCopies(
+            bad_copy_fraction=float(raw["bad_copy_fraction"]), order=str(order),
+            copies_planned=int(raw["copies_planned"]),
+            copies_delivered=int(raw["copies_delivered"]),
+            by_reason={str(k): int(v) for k, v in raw["by_reason"].items()},
+            copies=entries, copies_omitted_reason=None if reason is None else str(reason))
+        if entries is not None:
+            got: dict[str, int] = {}
+            for c in entries.values():
+                got[c.expected_reason] = got.get(c.expected_reason, 0) + 1
+            if got != copies.by_reason:
+                raise ValueError(f"bad_copies: by_reason {copies.by_reason} does not match "
+                                 f"the listed copies {got}")
+    extra = (dup.copies_delivered if dup else 0) + (copies.copies_delivered if copies else 0)
+    if messages != events_delivered + extra:
+        raise ValueError(f"messages_delivered {messages} != events_delivered "
+                         f"{events_delivered} + copies delivered {extra}")
+    return {"messages_delivered": messages, "duplicates": dup, "shuffle": shuffle,
+            "bad_copies": copies}
+
+
 def parse_manifest(data: dict[str, Any], path: Path | str = "<memory>") -> Manifest:
     """Validate and convert a manifest dict.
 
@@ -384,6 +563,21 @@ def parse_manifest(data: dict[str, Any], path: Path | str = "<memory>") -> Manif
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise ManifestError(f"{path}: invalid bad_data: {exc!r}") from exc
 
+    v5: dict[str, Any] = {}
+    if version >= 5:
+        try:
+            v5 = _parse_copies(data, {event_id for _, event_id in pairs}, delivered, bad_data)
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise ManifestError(f"{path}: invalid v5 copies: {exc!r}") from exc
+
+    topic_id: str | None = None
+    if version >= TOPIC_ID_VERSION:
+        try:
+            topic_id = canonical_topic_id(data.get("topic_id"))
+        except ValueError as exc:
+            raise ManifestError(f"{path}: a v{version} manifest must have the topic's Kafka ID "
+                                f"(topic_id): {exc}") from exc
+
     return Manifest(
         path=path,
         version=version,
@@ -398,6 +592,8 @@ def parse_manifest(data: dict[str, Any], path: Path | str = "<memory>") -> Manif
         late_events=late_events,
         late_events_omitted_reason=omitted_reason,
         bad_data=bad_data,
+        topic_id=topic_id,
+        **v5,
     )
 
 

@@ -1,0 +1,256 @@
+{
+ "label": "p4-G4.03-mixed",
+ "target": "smoke-mixed",
+ "exit_code": 0,
+ "seconds": 280.6,
+ "window": [
+  "2026-12-22T21:13:02.821789+00:00",
+  "2026-12-22T21:17:45.351374+00:00"
+ ],
+ "spark_started_by_this_run": false,
+ "silver_batches": 1,
+ "first_after_start_ms": null,
+ "silver_add_batch_ms": [
+  12274
+ ],
+ "silver_median_ms": 12274,
+ "silver_max_ms": 12274,
+ "silver_over_10s": 1,
+ "bronze_add_batch_ms": [
+  2999
+ ],
+ "steps": {
+  "batches": 1,
+  "wm_read_ms": {
+   "ms": [
+    1653
+   ],
+   "median": 1653
+  },
+  "d_open_read_ms": {
+   "ms": [
+    1473
+   ],
+   "median": 1473
+  },
+  "merge_ms": {
+   "ms": [
+    1491
+   ],
+   "median": 1491
+  },
+  "cut_ms": {
+   "ms": [
+    10
+   ],
+   "median": 10
+  },
+  "dlq_ms": {
+   "ms": [
+    0
+   ],
+   "median": 0
+  }
+ },
+ "files_read": 140,
+ "memory": {
+  "label": "p4-G4.03-mixed",
+  "container_peak_limit_gib": 2.8,
+  "samples": 92,
+  "container_peak_gib": 1.77,
+  "container_end_gib": 1.707,
+  "jvm": {
+   "measured": true,
+   "heap_peak_bytes": 668550408,
+   "offheap_peak_bytes": 368331864,
+   "max_storage_memory_bytes": 777623961,
+   "gc_ms": 2004,
+   "uptime_ms": 921983
+  },
+  "container_state": {
+   "status": "running",
+   "oom_killed": false,
+   "exit_code": 0
+  },
+  "heap_peak_gib": 0.623,
+  "gc_share": 0.0022,
+  "over_thresholds": []
+ },
+ "containers": {
+  "containers": {
+   "valkyrie-kafka": {
+    "anon_gib": 0.525,
+    "anon_max": 563892224,
+    "at_current_max": {
+     "anon": 563892224,
+     "current": 598478848,
+     "file": 26877952
+    },
+    "at_current_max_gib": {
+     "anon": 0.525,
+     "current": 0.557,
+     "file": 0.025
+    },
+    "current_max": 598478848,
+    "file_gib": 0.026,
+    "file_max": 27561984,
+    "limit_bytes": 1073741824,
+    "name": "valkyrie-kafka",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.573,
+    "peak_max": 615522304,
+    "samples": 166,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-kafka-init-run-a4cc9b06f468": {
+    "anon_gib": 0.094,
+    "anon_max": 100524032,
+    "at_current_max": {
+     "anon": 100524032,
+     "current": 105377792,
+     "file": 438272
+    },
+    "at_current_max_gib": {
+     "anon": 0.094,
+     "current": 0.098,
+     "file": 0.0
+    },
+    "current_max": 105377792,
+    "file_gib": 0.0,
+    "file_max": 438272,
+    "limit_bytes": 536870912,
+    "name": "valkyrie-kafka-init-run-a4cc9b06f468",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.101,
+    "peak_max": 108294144,
+    "samples": 4,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-spark": {
+    "anon_gib": 1.751,
+    "anon_max": 1879687168,
+    "at_current_max": {
+     "anon": 1879687168,
+     "current": 1907490816,
+     "file": 8581120
+    },
+    "at_current_max_gib": {
+     "anon": 1.751,
+     "current": 1.776,
+     "file": 0.008
+    },
+    "current_max": 1907490816,
+    "file_gib": 0.009,
+    "file_max": 9244672,
+    "limit_bytes": 3221225472,
+    "name": "valkyrie-spark",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 1.777,
+    "peak_max": 1908207616,
+    "samples": 166,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-spark-tools-run-8ad3cef77cf7": {
+    "anon_gib": 1.916,
+    "anon_max": 2057465856,
+    "at_current_max": {
+     "anon": 2057465856,
+     "current": 2085797888,
+     "file": 7213056
+    },
+    "at_current_max_gib": {
+     "anon": 1.916,
+     "current": 1.943,
+     "file": 0.007
+    },
+    "current_max": 2085797888,
+    "file_gib": 0.011,
+    "file_max": 12324864,
+    "limit_bytes": 2684354560,
+    "name": "valkyrie-spark-tools-run-8ad3cef77cf7",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 1.945,
+    "peak_max": 2088910848,
+    "samples": 139,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   }
+  },
+  "errors": 1,
+  "laptop_sum_at": "21:16:53",
+  "laptop_sum_max_gib": 4.131,
+  "sum_of_peaks_gib": 4.397,
+  "ticks": 166
+ },
+ "nmt": {
+  "measured": true,
+  "containers": {
+   "valkyrie-spark": {
+    "at_max_anon": null,
+    "errors": [],
+    "failed": 0,
+    "last": null,
+    "max_committed_kb": {},
+    "own_kb_max": null,
+    "own_within_limit": null,
+    "rest_kb_max": null,
+    "samples": 11,
+    "samples_with_nmt": 0,
+    "series": "<left out: 11 entries>",
+    "thread_groups_at_max": {
+     "QueryStageCreat": 16,
+     "ResultQueryStag": 14,
+     "Thread": 12,
+     "block-manager-a": 100,
+     "block-manager-s": 100,
+     "broadcast-excha": 12,
+     "map-output-disp": 8,
+     "shuffle-exchang": 14
+    },
+    "threads_max": {
+     "java": 364,
+     "python": 7
+    }
+   },
+   "valkyrie-spark-tools-run-8ad3cef77cf7": {
+    "at_max_anon": null,
+    "errors": [],
+    "failed": 0,
+    "last": null,
+    "max_committed_kb": {},
+    "own_kb_max": null,
+    "own_within_limit": null,
+    "rest_kb_max": null,
+    "samples": 8,
+    "samples_with_nmt": 0,
+    "series": "<left out: 8 entries>",
+    "thread_groups_at_max": {
+     "QueryStageCreat": 16,
+     "ResultQueryStag": 21,
+     "Thread": 17,
+     "block-manager-a": 100,
+     "block-manager-s": 99,
+     "broadcast-excha": 52,
+     "map-output-disp": 8,
+     "shuffle-exchang": 42
+    },
+    "threads_max": {
+     "java": 425,
+     "python": 3
+    }
+   }
+  },
+  "interval_s": 30.0
+ }
+}

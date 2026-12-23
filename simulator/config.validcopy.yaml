@@ -1,0 +1,25 @@
+# make smoke-validcopy (Phase 4 slice 5b, DECISIONS D4.5): two runs, sent with --two-phase.
+#   * 3 matches of 20-30 s (about 15-21 events), the plain smoke's match shape.
+#   * bad_copy_fraction 0.5: about half of the events get an extra copy with the same
+#     event_id and one keyed hard-rule fault (simulator.corrupt.BAD_COPY_KINDS).
+#   * the order comes from the harness: --bad-copy-order bad_first for one run,
+#     valid_first for the other.
+# The two-phase send puts the first message of every pair in an earlier silver batch than
+# the second (the harness waits for the job in between): bad_first, the bad copy is
+# dead-lettered first and the valid copy then resolves it; valid_first, the valid copy is
+# accepted first and the bad copy is rejected_dup_of_accepted.
+# Span bound (simulator.generator.max_timeline_span_ms): (3 - 1) x 5 s + 5 s jitter
+# + 2 x 4 s picks + 30 s = 53 s < W (60 s). Every event of a run is then on time in either
+# phase: no batch's watermark passes one of the run's own events (D3.11), so each valid
+# copy goes to silver. tests/unit/test_validcopy.py pins the bound.
+seed: 42
+num_matches: 3
+players_per_team: 1
+kills_per_match_min: 1
+kills_per_match_max: 2
+items_per_player_min: 0
+items_per_player_max: 1
+match_duration_s_min: 20
+match_duration_s_max: 30
+match_interval_s: 5
+bad_copy_fraction: 0.5

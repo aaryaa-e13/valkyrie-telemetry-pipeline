@@ -1,0 +1,265 @@
+{
+ "mode": "smoke-faults",
+ "points": {
+  "inside_bronze": {
+   "attempts": [
+    {
+     "attempt": 1,
+     "manifest": "manifests/run_20261220T161818Z_seed1797783496658.json",
+     "events": 13,
+     "batch": 384,
+     "files": {
+      "offsets": true,
+      "commits": false
+     },
+     "bronze_txn": 383,
+     "state": "i",
+     "exit_code": 137,
+     "oom_killed": false,
+     "delta_down": {
+      "bronze": {
+       "rows": 0,
+       "orphan_files_empty": 0,
+       "orphan_files_with_rows": 0,
+       "orphan_rows": 0
+      },
+      "silver": {
+       "rows": 0,
+       "orphan_files_empty": 0,
+       "orphan_files_with_rows": 0,
+       "orphan_rows": 0
+      },
+      "late": {
+       "rows": 0,
+       "orphan_files_empty": 0,
+       "orphan_files_with_rows": 0,
+       "orphan_rows": 0
+      },
+      "control": {
+       "rows": 0,
+       "orphan_files_empty": 0,
+       "orphan_files_with_rows": 0,
+       "orphan_rows": 0
+      },
+      "dlq": {
+       "rows": 0,
+       "orphan_files_empty": 0,
+       "orphan_files_with_rows": 0,
+       "orphan_rows": 0
+      },
+      "resolutions": {
+       "rows": 0,
+       "orphan_files_empty": 0,
+       "orphan_files_with_rows": 0,
+       "orphan_rows": 0
+      },
+      "replays": {
+       "rows": 0,
+       "orphan_files_empty": 0,
+       "orphan_files_with_rows": 0,
+       "orphan_rows": 0
+      }
+     },
+     "fallback": false,
+     "memory": {
+      "label": "smoke-faults inside_bronze 1",
+      "container_peak_limit_gib": 2.8,
+      "samples": 29,
+      "container_peak_gib": 1.624,
+      "container_end_gib": 1.624,
+      "jvm": {
+       "measured": true,
+       "heap_peak_bytes": 776220360,
+       "offheap_peak_bytes": 319437056,
+       "max_storage_memory_bytes": 777623961,
+       "gc_ms": 870,
+       "uptime_ms": 61536
+      },
+      "container_state": {
+       "status": "running",
+       "oom_killed": false,
+       "exit_code": 0
+      },
+      "heap_peak_gib": 0.723,
+      "gc_share": 0.0141,
+      "over_thresholds": []
+     },
+     "memory_stops": [],
+     "bronze_guard": {
+      "ts": "2026-12-20T16:19:16.285+00:00",
+      "level": "INFO",
+      "logger": "streaming.bronze",
+      "msg": "start-up state",
+      "component": "pipeline",
+      "table_path": "/data/lake/bronze/game_events",
+      "checkpoint_path": "/data/checkpoints/bronze",
+      "query_id": "f0ffa9c0-09c2-4cf0-8205-7c60a0a12103",
+      "checkpoint_planned": 384,
+      "checkpoint_committed": 383,
+      "table_txn": 383,
+      "mode": "resume",
+      "note": null
+     },
+     "rules": {
+      "result": "PASS",
+      "R0": "PASS",
+      "silver": "PASS",
+      "R4": "PASS",
+      "R5": "PASS",
+      "R6a": "PASS",
+      "R6b": "PASS",
+      "R6c": "PASS",
+      "R6d": "PASS",
+      "R8": "PASS",
+      "R9": "PASS",
+      "R10a": "PASS",
+      "R10b": "PASS",
+      "R10c": "PASS",
+      "R10d": "PASS",
+      "R11": "PASS",
+      "R14": "PASS",
+      "R12": "PASS",
+      "R12_parts": {
+       "R12a": 0,
+       "R12b": 0,
+       "R12c": 0,
+       "R12d": 0,
+       "R12e": 0,
+       "R12f": 0,
+       "R12g": 0,
+       "R12h": 0,
+       "R12i": 0
+      },
+      "R12_unreadable_cuts": [],
+      "R13_parts": null
+     },
+     "bronze_rows_added_log": 13,
+     "delta_after": {
+      "bronze": {
+       "rows": 13,
+       "orphan_files_empty": 0,
+       "orphan_files_with_rows": 0,
+       "orphan_rows": 0
+      },
+      "silver": {
+       "rows": 13,
+       "orphan_files_empty": 0,
+       "orphan_files_with_rows": 0,
+       "orphan_rows": 0
+      },
+      "late": {
+       "rows": 0,
+       "orphan_files_empty": 0,
+       "orphan_files_with_rows": 0,
+       "orphan_rows": 0
+      },
+      "control": {
+       "rows": 1,
+       "orphan_files_empty": 0,
+       "orphan_files_with_rows": 0,
+       "orphan_rows": 0
+      },
+      "dlq": {
+       "rows": 0,
+       "orphan_files_empty": 0,
+       "orphan_files_with_rows": 0,
+       "orphan_rows": 0
+      },
+      "resolutions": {
+       "rows": 0,
+       "orphan_files_empty": 0,
+       "orphan_files_with_rows": 0,
+       "orphan_rows": 0
+      },
+      "replays": {
+       "rows": 0,
+       "orphan_files_empty": 0,
+       "orphan_files_with_rows": 0,
+       "orphan_rows": 0
+      }
+     }
+    }
+   ],
+   "hit": "i",
+   "seconds": 326.6,
+   "result": "PASS"
+  }
+ },
+ "order": [
+  "inside_bronze"
+ ],
+ "lake_start": {
+  "bronze": {
+   "version": 385,
+   "rows": 13458,
+   "live_files": 944,
+   "orphan_files_empty": 0,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "silver": {
+   "version": 326,
+   "rows": 12581,
+   "live_files": 70,
+   "orphan_files_empty": 0,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "late": {
+   "version": 86,
+   "rows": 251,
+   "live_files": 172,
+   "orphan_files_empty": 23,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ]
+  },
+  "control": {
+   "version": 350,
+   "rows": 344,
+   "live_files": 63,
+   "orphan_files_empty": 13,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ]
+  },
+  "dlq": {
+   "version": 16,
+   "rows": 708,
+   "live_files": 137,
+   "orphan_files_empty": 4,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "resolutions": {
+   "version": 10,
+   "rows": 327,
+   "live_files": 18,
+   "orphan_files_empty": 3,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "replays": {
+   "version": 21,
+   "rows": 18,
+   "live_files": 18,
+   "orphan_files_empty": 8,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ]
+  }
+ },
+ "spark_left_running": true,
+ "result": "PASS",
+ "exit_code": 0
+}

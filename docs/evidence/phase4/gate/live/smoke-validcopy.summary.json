@@ -1,0 +1,195 @@
+{
+ "mode": "smoke-validcopy",
+ "seed": 1797975190194,
+ "V1": {
+  "order": "bad_first",
+  "seed": 1797975190194,
+  "phase1_messages": 13,
+  "phase1_ids": 13,
+  "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+  "b1": 466,
+  "simulator_tail": [
+   "{\"ts\": \"2026-12-22T21:33:12.691+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"kafka ready\", \"component\": \"simulator\", \"bootstrap_servers\": \"kafka:29092\", \"topic\": \"game-events\", \"partitions\": 6, \"topic_id\": \"F_rleh6QQ-G9C3_3-lxn9w\"}",
+   "{\"ts\": \"2026-12-22T21:33:12.694+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"generated events\", \"component\": \"simulator\", \"events\": 19, \"messages\": 32, \"matches\": 3, \"seed\": 1797975190194, \"pace\": \"backfill\", \"time_scale\": 1.0, \"start_time\": \"2026-12-22T21:32:30.515000+00:00\", \"wall_clock\": \"2026-12-22T21:33:12.692+00:00\", \"first_event_time\": \"2026-12-22T21:32:33.570+00:00\", \"last_event_time\": \"2026-12-22T21:33:12.692+00:00\", \"first_event_age_s\": 39.122, \"last_event_age_s\": 0.0, \"late_slight\": 0, \"late_very\": 0, \"last_send_in_s\": 0.0}",
+   "{\"ts\": \"2026-12-22T21:33:12.695+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"copies\", \"component\": \"simulator\", \"messages\": 32, \"dup_copies\": 0, \"bad_copies\": 13, \"bad_copy_order\": \"bad_first\", \"shuffle_window_s\": 0.0}",
+   "{\"ts\": \"2026-12-22T21:33:13.185+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"two-phase send: first phase sent\", \"component\": \"simulator\", \"messages\": 13, \"unacked\": 0, \"rest\": 19}",
+   "PHASE1 {\"event_ids\": [\"1165d81d-081b-5889-b3f8-c8e8eb2eaf16\", \"52f462e6-c437-5cef-9597-549c96252f06\", \"5feb8e49-de4f-5083-83d7-b09d056370c3\", \"7d5e3492-799a-5fc8-873b-db7d074a1df9\", \"7ddbb823-ef49-502d-bf72-d916a2d0d5cd\", \"c7572677-993b-51c9-bb79-2ccce956a350\", \"cae7bb15-fe26-5a5e-b253-a7d3d0e21e06\", \"cf507365-1a49-5f2f-ace8-a66b4e983cea\", \"d6fad40d-211c-5da6-ab3d-3bf4422c6976\", \"daf969f0-9926-5227-972e-7f8c8bac6f40\", \"ec066744-2a63-50d5-b4d8-4cfc20c8e5ab\", \"efc77707-2c3b-56b3-b425-85e3ba3949d1\", \"f5772388-124b-5755-9b41-81b81f106d3a\"], \"messages\": 13, \"unacked\": 0}",
+   "{\"ts\": \"2026-12-22T21:33:49.605+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"run complete\", \"component\": \"simulator\", \"run_id\": \"20261222T213312Z_seed1797975190194\", \"generated\": 19, \"delivered\": 19, \"failed\": 0, \"messages_delivered\": 32, \"copies_delivered\": {\"bad_copy\": 13}, \"copies_failed\": {}, \"undelivered_after_flush\": 0, \"manifest\": \"manifests/run_20261222T213312Z_seed1797975190194.json\", \"partition_by_match\": {\"3f3c9efc-970d-4bf3-9e76-1b679fa5e691\": [2], \"a516056a-b7c5-4cb1-9e24-25d088247847\": [2], \"d05feb88-de78-450e-8253-cbfe80accb3b\": [3]}, \"pace\": \"backfill\", \"sent\": 32, \"future_events\": 0, \"max_ahead_ms\": -3, \"max_behind_ms\": null, \"bad_events\": 0}"
+  ],
+  "manifest": "manifests/run_20261222T213312Z_seed1797975190194.json",
+  "events": 19,
+  "messages": 32,
+  "copies": {
+   "dup": 0,
+   "bad_copy": 13
+  },
+  "shuffle": null,
+  "catch_up": {
+   "wait_s": 2.1,
+   "batch_id": 553,
+   "notes": [],
+   "topic_id": {
+    "check": "equal",
+    "manifest": "F_rleh6QQ-G9C3_3-lxn9w"
+   }
+  },
+  "silver_catch_up": {
+   "wait_s": 26.6,
+   "bronze_version": 555,
+   "batch_id": 467,
+   "notes": []
+  },
+  "checks": {
+   "b1": 466,
+   "batches_after_b1": [
+    467
+   ],
+   "rejected_dup_of_accepted_after_b1": 0,
+   "resolved": {
+    "silver": 13,
+    "late": 0
+   }
+  },
+  "rules": {
+   "result": "PASS",
+   "R0": "PASS",
+   "silver": "PASS",
+   "R4": "not checkable: W check: bad-data run (manifest v5 bad_copies): R4/R5 are judged on good-data runs only",
+   "R5": "not checkable: W check: bad-data run (manifest v5 bad_copies): R4/R5 are judged on good-data runs only",
+   "R6a": "PASS",
+   "R6b": "PASS",
+   "R6c": "PASS",
+   "R6d": "PASS",
+   "R8": "PASS",
+   "R9": "PASS",
+   "R10a": "PASS",
+   "R10b": "PASS",
+   "R10c": "PASS",
+   "R10d": "PASS",
+   "R11": "not checkable: 13 ids have more than one bronze copy (copies may sit in different batches): ['1165d81d-081b-5889-b3f8-c8e8eb2eaf16', '52f462e6-c437-5cef-9597-549c96252f06', '5feb8e49-de4f-5083-83d7-b09d056370c3', '7d5e3492-799a-5fc8-873b-db7d074a1df9', '7ddbb823-ef49-502d-bf72-d916a2d0d5cd']",
+   "R14": "PASS",
+   "R12": "PASS",
+   "R15": "PASS",
+   "R12_parts": {
+    "R12a": 0,
+    "R12b": 0,
+    "R12c": 0,
+    "R12d": 0,
+    "R12e": 0,
+    "R12f": 0,
+    "R12g": 0,
+    "R12h": 0,
+    "R12i": 0
+   },
+   "R12_unreadable_cuts": [],
+   "R13_parts": null
+  },
+  "r15": {
+   "bad_first": 13,
+   "valid_first": 0,
+   "resolved": {
+    "silver": 13,
+    "late": 0
+   },
+   "violations": 0,
+   "lake_valid_copy_resolutions": 74
+  }
+ },
+ "V2": {
+  "order": "valid_first",
+  "seed": 1797975190195,
+  "phase1_messages": 7,
+  "phase1_ids": 7,
+  "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+  "b1": 468,
+  "simulator_tail": [
+   "{\"ts\": \"2026-12-22T21:38:29.069+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"kafka ready\", \"component\": \"simulator\", \"bootstrap_servers\": \"kafka:29092\", \"topic\": \"game-events\", \"partitions\": 6, \"topic_id\": \"F_rleh6QQ-G9C3_3-lxn9w\"}",
+   "{\"ts\": \"2026-12-22T21:38:29.071+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"generated events\", \"component\": \"simulator\", \"events\": 21, \"messages\": 28, \"matches\": 3, \"seed\": 1797975190195, \"pace\": \"backfill\", \"time_scale\": 1.0, \"start_time\": \"2026-12-22T21:37:44.083000+00:00\", \"wall_clock\": \"2026-12-22T21:38:29.069+00:00\", \"first_event_time\": \"2026-12-22T21:37:44.341+00:00\", \"last_event_time\": \"2026-12-22T21:38:29.069+00:00\", \"first_event_age_s\": 44.728, \"last_event_age_s\": 0.0, \"late_slight\": 0, \"late_very\": 0, \"last_send_in_s\": 0.0}",
+   "{\"ts\": \"2026-12-22T21:38:29.072+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"copies\", \"component\": \"simulator\", \"messages\": 28, \"dup_copies\": 0, \"bad_copies\": 7, \"bad_copy_order\": \"valid_first\", \"shuffle_window_s\": 0.0}",
+   "{\"ts\": \"2026-12-22T21:38:29.082+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"two-phase send: first phase sent\", \"component\": \"simulator\", \"messages\": 7, \"unacked\": 0, \"rest\": 21}",
+   "PHASE1 {\"event_ids\": [\"11c3387b-aa12-5373-bdf5-d181412dfb94\", \"4cded74b-8401-5c1b-a11f-3c334011d8a3\", \"82f9e5c4-f323-5289-b9c3-9b5fa2cfa908\", \"a469422d-1bbf-5637-96e9-edbd86f4053c\", \"b45e53cc-0a7a-5fa7-8960-e09b7fdcfe5c\", \"c77ed2c0-9ec6-5be3-9643-6d8b3eab2305\", \"fdbf17af-8cea-5bf8-9064-1274f6cbfaf6\"], \"messages\": 7, \"unacked\": 0}",
+   "{\"ts\": \"2026-12-22T21:38:55.895+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"run complete\", \"component\": \"simulator\", \"run_id\": \"20261222T213828Z_seed1797975190195\", \"generated\": 21, \"delivered\": 21, \"failed\": 0, \"messages_delivered\": 28, \"copies_delivered\": {\"bad_copy\": 7}, \"copies_failed\": {}, \"undelivered_after_flush\": 0, \"manifest\": \"manifests/run_20261222T213828Z_seed1797975190195.json\", \"partition_by_match\": {\"09dfe5c1-5f3f-4f8b-949a-35928d220a1b\": [4], \"f3b77889-1222-4e70-b2e2-1667a8ef25f4\": [1], \"3d7c53a8-199d-4f57-bfa0-23e834814546\": [3]}, \"pace\": \"backfill\", \"sent\": 28, \"future_events\": 0, \"max_ahead_ms\": -1756, \"max_behind_ms\": null, \"bad_events\": 0}"
+  ],
+  "manifest": "manifests/run_20261222T213828Z_seed1797975190195.json",
+  "events": 21,
+  "messages": 28,
+  "copies": {
+   "dup": 0,
+   "bad_copy": 7
+  },
+  "shuffle": null,
+  "catch_up": {
+   "wait_s": 7.4,
+   "batch_id": 555,
+   "notes": [],
+   "topic_id": {
+    "check": "equal",
+    "manifest": "F_rleh6QQ-G9C3_3-lxn9w"
+   }
+  },
+  "silver_catch_up": {
+   "wait_s": 22.3,
+   "bronze_version": 557,
+   "batch_id": 469,
+   "notes": []
+  },
+  "checks": {
+   "b1": 468,
+   "batches_after_b1": [
+    469
+   ],
+   "rejected_dup_of_accepted_after_b1": 7,
+   "resolved": {
+    "silver": 0,
+    "late": 0
+   }
+  },
+  "rules": {
+   "result": "PASS",
+   "R0": "PASS",
+   "silver": "PASS",
+   "R4": "not checkable: W check: bad-data run (manifest v5 bad_copies): R4/R5 are judged on good-data runs only",
+   "R5": "not checkable: W check: bad-data run (manifest v5 bad_copies): R4/R5 are judged on good-data runs only",
+   "R6a": "PASS",
+   "R6b": "PASS",
+   "R6c": "PASS",
+   "R6d": "PASS",
+   "R8": "PASS",
+   "R9": "PASS",
+   "R10a": "PASS",
+   "R10b": "PASS",
+   "R10c": "PASS",
+   "R10d": "PASS",
+   "R11": "not checkable: 7 ids have more than one bronze copy (copies may sit in different batches): ['11c3387b-aa12-5373-bdf5-d181412dfb94', '4cded74b-8401-5c1b-a11f-3c334011d8a3', '82f9e5c4-f323-5289-b9c3-9b5fa2cfa908', 'a469422d-1bbf-5637-96e9-edbd86f4053c', 'b45e53cc-0a7a-5fa7-8960-e09b7fdcfe5c']",
+   "R14": "PASS",
+   "R12": "PASS",
+   "R15": "PASS",
+   "R12_parts": {
+    "R12a": 0,
+    "R12b": 0,
+    "R12c": 0,
+    "R12d": 0,
+    "R12e": 0,
+    "R12f": 0,
+    "R12g": 0,
+    "R12h": 0,
+    "R12i": 0
+   },
+   "R12_unreadable_cuts": [],
+   "R13_parts": null
+  },
+  "r15": {
+   "bad_first": 0,
+   "valid_first": 7,
+   "resolved": {
+    "silver": 0,
+    "late": 0
+   },
+   "violations": 0,
+   "lake_valid_copy_resolutions": 74
+  }
+ },
+ "total_s": 621.9,
+ "result": "PASS",
+ "exit_code": 0
+}
