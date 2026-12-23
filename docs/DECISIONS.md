@@ -3809,3 +3809,41 @@ tables built by dbt that must equal gold at the same cut. The streaming job, `co
   Postgres' command line beats `ALTER SYSTEM`, so the check had never been off. A setting on the role wins over both.
 - **The image** `postgres:18.7` is pinned by its digest,
   `sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579`.
+
+### D6.1 Slice 6.1: Postgres and the loader (2026-12-23)
+`make warehouse-up` starts Postgres (Compose profile `warehouse`). `python -m warehouse.loader.load` copies the newest
+gold run's cut of silver and late into `raw.events`. Tests: `make test-warehouse`, on a small real Delta table.
+- **One transaction per load.** Take the lock, find the files, copy silver's rows, copy late's rows, compare the counts,
+  write one row to `raw.loads`, commit. A load is there with its record, or not at all.
+- **Which files:** the first load takes the files that are live at the cut. A later one takes the files added since the last
+  cut, but only those with new rows. OPTIMIZE writes old rows into new files (`dataChange=false`).
+- **Three checks on every load:** the primary key `event_id` (an event in silver and late, or loaded twice, ends the load);
+  the number of rows, counted by Postgres and compared with the Delta log; and each file's size.
+- **It refuses (exit 2, nothing written):** no gold run, or an unfinished one; an older cut; another table id; a commit that removes
+  rows; a deletion vector; an unknown protocol or action; a gap in the log; a file that is gone, has another size, no row
+  count or is added twice; a needed column that is missing, has another type or is a partition column; a second load
+  at the same time; a character that Postgres cannot store (below).
+- **A new column in the lake does not stop the load,** but the output names it (`unknown_columns`). Stopping would turn every
+  added column into an outage; saying nothing would hide it.
+- **Two traps that the quality gates let through:**
+  - *Far-future times.* An event time may lie in the year 2999 (a soft flag, so the row is kept). pyarrow reads Spark's times
+    as nanoseconds by default, which end in 2262, and gives another year without an error. The loader reads
+    microseconds, Spark's own precision.
+  - *The NUL character* in a text field, for example in `item_id`. Silver keeps such an event, Postgres cannot store it. The
+    loader names the event and refuses. It does not change the text, because then Postgres would no longer
+    equal the lake. So **one such event would stop the warehouse until someone decides**. None exists today.
+- **The password** is random, written into `.env` by `make warehouse-up`, and never in git. The port is open on this laptop only.
+  Postgres keeps the password that it had when its volume was new.
+- **No parallel workers in Postgres:** they need more shared memory than Docker gives a container by default.
+- **The fixture lake** (`tests/fixtures/warehouse_lake`, 53 files, 344 KB) was made once by Spark with the job's own table code
+  (`tests/warehouse/make_fixture.py`). Cut 2 is exactly the shared gold corpus. Its oldest files lack Phase 3's three
+  columns, and one OPTIMIZE lies between cut 2 and cut 3, both as on the live lake. The real gold job ran at each cut, and its
+  tables equal the ones written by hand before.
+- **The checks E1 and E2** (`tests/warehouse/checks.py`) share no code with the loader. E1 lists the files from the whole log,
+  not from "what was added since", and compares every row and column. The tests also compare with the Python
+  rows that Spark was given.
+- **The warehouse tests are not part of `make test-unit`:** they need Postgres. Without it they fail; they are never skipped.
+  `spark.yml` leaves `tests/warehouse/` out, so they do not start the Spark suite.
+- **Results (2026-12-23):** a naive loader (every added file, no refusal) failed 30 of the 33 tests; the real one passes all.
+  On the live lake, only read, into a scratch database: 16,771 rows of 465 files in 3.6 s, 145 MiB, E1 and E2 without a
+  finding.

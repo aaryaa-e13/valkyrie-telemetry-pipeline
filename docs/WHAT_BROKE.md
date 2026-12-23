@@ -1069,3 +1069,15 @@ None of this touches the pipeline.
   misread. And CI runs the unit tests in both zones on every push (D10.1).
 - **Lesson:** a fresh clone on the same laptop is not a fresh machine. And a fake must copy the real
   format, not a similar one that the code happens to accept.
+
+## Phase 6
+
+### A second load would have waited without a word (Phase 6 slice 6.1; found by its own test before the first commit)
+- **Symptom (2026-12-23):** the test run hung. `pg_stat_activity` showed the loader waiting for a lock that the test held.
+- **Cause:** a load has two transactions. The second one asked for the lock without waiting. The first one, which creates the
+  tables, used the variant that waits, and it comes first. So a second load at the same time would hang, not refuse.
+- **Fix:** one function takes the lock, for both, and never waits. A second load says "another load is running" and ends
+  with exit 2.
+- **Test:** `test_a_second_load_at_the_same_time`. The scratch databases of the tests now have a time limit for locks and
+  statements, so a mistake like this ends as a failed test and not as a hanging one.
+- **Lesson:** a test that can wait for ever needs a limit, or it reports nothing at all.
