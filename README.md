@@ -1,6 +1,7 @@
 # Project VALKYRIE
 
 [![ci](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/ci.yml)
+[![spark-tests](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/spark.yml/badge.svg?branch=main)](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/spark.yml)
 
 On every push, GitHub Actions runs `make lint` and `make test-unit` on a clean Ubuntu machine, once
 in UTC and once in Asia/Kolkata time (D10.1). Runs against a live Kafka and Spark job (the smokes and

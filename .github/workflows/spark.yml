@@ -1,0 +1,51 @@
+# The Spark suite on GitHub (D10.2). 11 machines share the test files.
+# Each file gets its own JVM and 4 GiB container, as on the laptop.
+name: spark-tests
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - ".github/workflows/spark.yml"
+      - "Makefile"
+      - "common/**"
+      - "docker-compose.yml"
+      - "docker/spark/**"
+      - "e2e/**"
+      - "requirements/spark.txt"
+      - "simulator/**"
+      - "streaming/**"
+      - "tests/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spark:
+    name: Spark tests, machine ${{ matrix.machine }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: build the Spark image
+        run: make dirs spark-image
+      - name: run this machine's share of the files
+        env:
+          INDEX: ${{ strategy.job-index }}
+          TOTAL: ${{ strategy.job-total }}
+        run: |
+          files=$(ls tests/spark/test_*.py \
+            | awk -v i="$INDEX" -v n="$TOTAL" 'NR % n == i' | xargs)
+          echo "this machine runs: $files"
+          make test-spark SPARK_TEST_FILES="$files"

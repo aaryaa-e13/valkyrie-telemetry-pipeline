@@ -3692,3 +3692,27 @@ every push to any branch and for pull requests.
 - **What it does not do:** no Docker, no Kafka, no live run. Those stay on the laptop.
 - **Alternatives not taken:** more time zones (two are enough to show that a test depends on the zone); a
   fresh clone on the laptop only (it shares the laptop's settings).
+
+### D10.2 The Spark suite on GitHub (2026-12-23)
+`.github/workflows/spark.yml` runs all Spark tests on GitHub's machines when a push changes a file that
+they use (the list is in the workflow), or when someone starts it by hand.
+- **What it is for:** a phase gate may count this run instead of the laptop's, once it has been green on
+  GitHub once. On the laptop the suite took 12,465 s in the last gate (D4.10), and nothing else that
+  needs the memory can run beside it.
+- **What is the same as on the laptop:**
+  - the image recipe: `make spark-image` builds it from the same Dockerfile, pinned lists and jar hashes;
+  - the limit: 4 GiB for each test container (`make test-spark`);
+  - one JVM per test file.
+
+  An OOM kill ends the test process, so that file fails and the machine's job turns red.
+- **What is not recorded there: memory peaks.** The laptop's gates sample them (highest 3.622 GiB of 4, D4.10).
+  GitHub shows only that a file stayed within the limit.
+- **The files are divided by number, not by a list.** 11 machines sort `tests/spark/test_*.py`, count the files,
+  and each takes every 11th. A new test file joins by itself, and none can be forgotten. By the
+  laptop's times of D4.10 the shares take 1 to 36 minutes; each machine may take 90.
+- **When counting a run for a gate, compare the number of files with the repo** (27 today, 298 tests).
+  `make test-spark` with an empty list of files exits 0, so a machine without files would be green too. With
+  27 files and 11 machines that does not happen.
+- **It does not replace live runs.** The tests use no Kafka broker.
+- **Alternatives not taken:** one machine for the whole suite (3.5 hours at the laptop's speed); a list of files
+  per machine (evenly loaded, but a new file could be left out without an error).
