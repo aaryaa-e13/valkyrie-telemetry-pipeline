@@ -3588,3 +3588,84 @@ checkpoint still holds the old ones.
   - **Not tested:** the recovery steps above, and a topic recreated while the job runs.
   - **Gate:** lint 0; 1489 unit and chaos tests; faults-config-check 0; all 27 Spark test files, 298
     tests, one container each, 0 OOM kills, 0 swap, 12,465 s. The commit's tree is the tested one.
+
+### D4.10 The final Phase 4 gate (2026-12-23)
+Plan `docs/plans/phase4-plan.md` section 14, run at `f404148` on 2026-12-22 and 23 with a clean `git status`.
+The last code commit is `3a5023d`; the commit after it changes only README.md and docs/DECISIONS.md.
+Outputs: `docs/evidence/phase4/gate/`.
+- **Results (VERIFIED): PASS.**
+  - `make lint` and `make test-unit` (1489 passed; 1490 since `d50be50`, see below) exit 0, also in a fresh
+    clone; `make faults-config-check` prints 0.
+  - 298 Spark tests in 27 files, one JVM each, all passed: 12,465 s, 0 OOM kills, 0 swap, highest anon
+    3.622 GiB of 4. **The suite ran in slice 8b,** on the tree of `3a5023d`. It counted for the gate
+    because only docs had changed since (owner, 0h).
+  - The live batch, 12 commands: 1,233 messages, 8 SIGKILLs of the job, 2 restarts of Kafka. Every event is
+    stored exactly once, and every command passed.
+  - `make verify LAYER=all VERIFY_ARGS="--gold --all-replays"`: PASS in 726 s. R12 all 9 parts 0 over 11
+    replays, R13 all 7 parts 0.
+  - `make log-check`: 10 of 10 tables complete and protected.
+- **Round 6 (`make chaos-gate`, seed 20261226): PASS in 27.1 min,** 268 messages.
+
+  | Stop | Landed | Last write | Silver P / C |
+  |---|---|---|---|
+  | 1 SIGKILL | silver batch | silver | 476 / 475 |
+  | 2 SIGKILL | start-up, 476 pending | silver | 476 / 475 |
+  | 3 SIGKILL | silver batch | late | 478 / 477 |
+  | 4 SIGKILL | silver batch | silver | 478 / 477 |
+  | 5 SIGKILL | silver + bronze batch | none | 480 / 479 |
+  | Kafka restart 1 | bronze had planned the batch: 14 of 14 messages unread | | |
+  | Kafka restart 2 | the same: 12 of 12 unread | | |
+
+  - Kafka answered again after 16.41 and 12.08 s. No outage ended the job.
+  - So the counting from bronze's table (D4.9) works live: both restarts hit a running read.
+- **Where the verdicts come from:**
+  - R4/R5: smoke-late's own verify, PASS and isolated (margin 391 s), as in D3.12 ruling 4.1 A. The final
+    verify's run has bad data on purpose, so it cannot judge them.
+  - `smoke-faults`: two runs, one point each (next item).
+- **The gate took three starts. Both stops were the gate script's fault, not the pipeline's** (WHAT_BROKE):
+  1. The script left the job running, so `make smoke-stop` refused to begin (exit 2, nothing sent).
+  2. Claude Code had added a guard to the script, unasked, to stay within the approved number of kills. It
+     ended `smoke-faults` by mistake: `after_resolutions` had been judged PASS, `inside_bronze` had not been
+     judged to the end.
+- **Decisions of the owner (2026-12-23):**
+  - Runs that passed before a stop keep counting while the code is the same.
+  - `after_resolutions` counts from the run that was ended; only `inside_bronze` ran again. It passed on its
+    first try: batch 560 planned, not in the table, 13 rows after the restart.
+  - **Rules for a gate from now on:** only the project's own commands and harness judge or end a run, and a
+    script of Claude Code only starts runs and records. After a mistake in such a script, the run is started
+    again from the beginning, once per run, and the report says so.
+- **Memory** (no line crossed): job container at most 2.464 GiB (smoke-validcopy), heap at most 1.046 GiB, GC at
+  most 1.9 %. The full verify peaked at 2.196 GiB of its 2.5.
+- **Reported, no failure:**
+  - "Not checkable" in round 6: R4/R5 on the long run (labels) and on the first small run (not isolated), R11 on
+    the long run (copies), R15 (no bad copies). The last small run passed R4 and R5.
+  - Left behind by round 6: 1 more 0-byte orphan file in the control table (now 3), and some empty ones in late.
+  - `make smoke-stop` prints "it was stopped when we began" also after it refused because the job was running,
+    and it does stop the job. README lists it as a known limit. Not fixed here: a code change would need the
+    gate's tests again.
+  - The owner deleted the scratch lake of D4.3, `data/scratch/p4-stop/`, on 2026-12-21.
+- **After the gate, only `docs/`, `README.md` and `tests/` changed** (from `f404148` on; the code is still that of
+  `3a5023d`).
+  - **Why tests:** the owner ran `f404148` on a second computer, and 2 of the 1489 unit tests failed. They passed
+    only on a machine set to UTC, because the fakes printed Docker's times in a wrong format. The fakes are
+    fixed in `d50be50`, and one test is new (WHAT_BROKE). `e2e/` was not touched: it reads real Docker times
+    correctly.
+  - **Now:** 1490 unit tests pass with `TZ` set to UTC, Asia/Kolkata and America/Los_Angeles, in the repo and in
+    a fresh clone.
+  - **The gate still counts,** because no file that a live run or a Spark test uses has changed. The import graph
+    proves it (`docs/evidence/phase4/after-gate/import_graph.py`, output in `import-graph.txt`):
+
+    | Start from | Files reached | Changed files among them |
+    |---|---|---|
+    | live runs: all 83 Python files of `e2e/`, `streaming/`, `simulator/`, `common/`, `bench/`, `docker/` | 83, none in `tests/` | none |
+    | all 32 files of `tests/spark/` | 79, two of them in `tests/` outside `tests/spark/`: `gates_corpus.py`, `gold_corpus.py` | none |
+    | control: `tests/chaos/` | | both changed files, so the script can find them |
+
+    The import graph covers Python only. For all other files `git diff --name-only 3a5023d HEAD` is enough: the
+    Makefile, the configs, the Docker files and the test fixtures are not in it. The Docker images copy only
+    `common/`, `streaming/`, `simulator/`, `docker/` and `requirements/`.
+- **For the next phase's first commit** (owner, 2026-12-23):
+  1. `docker_time()` must refuse a time it cannot read. Today it reads a text without a zone as local time and
+     says nothing.
+  2. `make smoke-stop` must not stop a job that it refused to work with, nor say "it was stopped when we began".
+  3. CI runs the unit tests in two time zones. The repo has no CI yet.

@@ -1013,6 +1013,33 @@ None of this touches the pipeline.
 - **Lesson:** a new check that needs another service belongs after the checks that need nothing, or it
   must let them speak before it fails.
 
+### The final gate's own script stopped the gate twice (Phase 4 final gate; Claude Code's scripts)
+- **Symptom 1 (2026-12-22):** `make smoke-stop` refused to begin, exit 2: "the job is running; stop it first".
+  - **Cause:** the script started one run after the other and never asked what state each one needs. The run
+    before it leaves the job running; smoke-stop needs it stopped.
+  - **Fix:** a table, read from the code, of what each run needs and leaves. The script now stops or starts the
+    job in between, and checks that the lake is at rest.
+- **Symptom 2 (2026-12-23):** `make smoke-faults` ended with "Terminated" after 30 minutes, right before its last
+  checks.
+  - **Cause:** Claude Code had added a guard that nobody had asked for. It counted the job's exits, to end the run
+    before a kill beyond the approved number. It asked Docker for the events of the container `valkyrie-spark`. Docker
+    matches that name by its beginning, so the verify containers (`valkyrie-spark-tools-run-...`) counted too.
+  - **Why no test saw it:** Claude Code had tested the counting with invented lists, never with Docker's real
+    events.
+  - **Fix:** no guard. The number of kills a run may need is asked before it starts.
+- **Outcome:** no harm to the data. Every event of the ended run is stored once. The gate went on by the owner's
+  decision (D4.10).
+- **Lesson:** a script around a test may start it and write down what happened. It must not judge it or end it.
+
+### smoke-stop says "it was stopped when we began" when it was not (Phase 4 slice 4, seen in the final gate) — KNOWN LIMIT
+- **Symptom:** with the job running, `make smoke-stop` refuses (exit 2), as it should. Then it stops the job and
+  prints "the job is running; stopping it (it was stopped when we began)".
+- **Cause:** the clean-up at the end of `e2e/smoke_stop.py` stops any running job. It assumes that the run had
+  passed its first check, which says that the job is stopped.
+- **Outcome:** the stop is graceful, so nothing is lost. But a job that someone wanted to keep running is stopped.
+- **Not fixed:** found during the final gate, where code must not change. Run `make spark-stop` first. It is on
+  the list for the next phase's first commit (D4.10).
+
 ### Two unit tests passed only on a machine set to UTC (Phase 4 close-out; Claude Code's fakes)
 - **Symptom (2026-12-23):** the owner ran `f404148` on a second computer, and 2 of the 1489 unit tests
   failed there. Both are in `tests/chaos/test_chaos_broker.py`: the job ends with exit 1 because of a
