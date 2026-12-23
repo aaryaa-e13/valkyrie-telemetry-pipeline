@@ -6,6 +6,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import time
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -16,10 +19,11 @@ from common.manifest_reader import Manifest
 from e2e import chaos, chaos_broker
 from e2e import chaos_judge as judge
 from e2e import chaos_plan as plan
+from e2e import smoke_stop as ss
 from e2e.docker_ops import CommandError
 from e2e.orchestrator import EXIT_PASS, EXIT_VERIFY
 from streaming.start_guard import CheckpointState
-from tests.chaos_fakes import QUERY, FakeOps, FakeSend
+from tests.chaos_fakes import QUERY, FakeOps, FakeSend, docker_prints
 
 ROUND = plan.BROKER_ROUND
 LONG = ROUND.data_seed(1)
@@ -38,6 +42,29 @@ def test_the_broker_round_draws_its_pinned_stops() -> None:
     assert [s.i for s in stops] == [1, 2, 3, 4, 5, 6] and plan.draw_broker() == stops
     used = [r.data_seed(k) for r in plan.ROUNDS.values() for k in range(1, 5)]
     assert not set(used) & {ROUND.data_seed(k) for k in range(1, 5)}
+
+
+# --- the fakes print a time as Docker does ---------------------------------------------------
+
+@pytest.fixture
+def in_kolkata(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """This process's local time is UTC+05:30, whatever the machine is set to."""
+    with monkeypatch.context() as m:
+        m.setenv("TZ", "Asia/Kolkata")
+        time.tzset()
+        yield
+    time.tzset()
+
+
+def test_the_fakes_print_a_time_as_docker_does(in_kolkata: None) -> None:
+    """And docker_time() reads it far from UTC, where a zone lost on the way moves it by 5.5 h."""
+    assert time.timezone == -19800                    # the fixture works
+    real = "2026-12-23T05:59:04.561139285Z"           # docker inspect: this project's Kafka
+    assert ss.docker_time(real) == ss.log_time("2026-12-23T05:59:04.561139+00:00")
+    for t in (1.0, 1_000_000.25, 1_000_123.456789, 1_798_005_544.561139):
+        text = docker_prints(t)
+        assert re.sub(r"\d", "0", text) == re.sub(r"\d", "0", real)
+        assert ss.docker_time(text) == pytest.approx(t, abs=1e-6)
 
 
 # --- a fake broker beside the fake job ------------------------------------------------------
@@ -77,7 +104,7 @@ class BrokerFake(FakeOps):
 
     def kafka_state(self) -> dict[str, Any]:
         return {"Running": self.kafka_up or self.t < self.down_seen_at, "OOMKilled": False,
-                "StartedAt": datetime.fromtimestamp(self.kafka_started, UTC).isoformat()}
+                "StartedAt": docker_prints(self.kafka_started)}
 
     def down(self, code: int) -> None:
         self.stop_no += 1
@@ -98,7 +125,7 @@ class BrokerFake(FakeOps):
     def state(self) -> dict[str, Any]:
         st = super().state()
         if not self.up and self.job_ended is not None:
-            st["FinishedAt"] = datetime.fromtimestamp(self.job_ended, UTC).isoformat()
+            st["FinishedAt"] = docker_prints(self.job_ended)
         return st
 
     def not_at_rest(self) -> list[str]:

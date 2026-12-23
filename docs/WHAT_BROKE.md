@@ -1012,3 +1012,26 @@ None of this touches the pipeline.
   stop request or not).
 - **Lesson:** a new check that needs another service belongs after the checks that need nothing, or it
   must let them speak before it fails.
+
+### Two unit tests passed only on a machine set to UTC (Phase 4 close-out; Claude Code's fakes)
+- **Symptom (2026-12-23):** the owner ran `f404148` on a second computer, and 2 of the 1489 unit tests
+  failed there. Both are in `tests/chaos/test_chaos_broker.py`: the job ends with exit 1 because of a
+  broker stop, and the round must start it again. `TZ=Asia/Kolkata make test-unit` shows the same here.
+- **Cause:** the fakes printed Docker's times with Python's `isoformat()`, which ends in `+00:00`. Real
+  Docker prints nine digits and `Z`: `2026-12-23T05:59:04.561139285Z`.
+  - `docker_time()` in `e2e/smoke_stop.py` keeps six of the digits after the dot. In
+    `.123456+00:00` it counted the zone's zeros as digits too, and cut the zone off.
+  - Python reads a time without a zone as local time. So the job's end moved by the machine's distance
+    from UTC, and the round no longer saw that it ended during a broker stop.
+- **Why the gate did not see it:** this laptop is set to UTC, where local time is right by chance. The
+  gate's fresh clone ran on the same laptop.
+- **No live run was affected:** `docker_time()` reads what real Docker prints correctly in every zone.
+- **Fix:** the fakes only. `docker_prints()` in `tests/chaos_fakes.py` prints a time as Docker does, and all
+  three places use it. What the two tests check is unchanged.
+- **Test:** `test_the_fakes_print_a_time_as_docker_does` compares the helper's text with a time from the real
+  Kafka container, and reads it with the process set to `Asia/Kolkata`. With the old format it fails on
+  a UTC machine too.
+- **Still open:** `docker_time()` must refuse a time it cannot read, instead of guessing. That is on the
+  list for the next phase's first commit (D4.10).
+- **Lesson:** a fresh clone on the same laptop is not a fresh machine. And a fake must copy the real
+  format, not a similar one that the code happens to accept.

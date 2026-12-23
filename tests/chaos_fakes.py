@@ -23,6 +23,12 @@ RULES = {"result": "PASS", **{r: "PASS" for r in chaos_judge.MUST_PASS},
          "R4": "PASS", "R5": "PASS", "R11": "PASS", "R15": "PASS"}
 
 
+def docker_prints(t: float) -> str:
+    """Epoch seconds as Docker prints a State time: nine fraction digits and "Z". Not isoformat(),
+    whose "+00:00" real Docker never sends (WHAT_BROKE, the time zone entry of Phase 4)."""
+    return f"{datetime.fromtimestamp(t, UTC):%Y-%m-%dT%H:%M:%S.%f}000Z"
+
+
 class FakeSend:
     """The long run: `n` messages, evenly over `lasts_s`."""
 
@@ -158,7 +164,7 @@ class FakeOps:
     def state(self) -> dict[str, Any]:
         self.work()
         return {"Running": self.up, "ExitCode": self.exit, "OOMKilled": self.oom,
-                "FinishedAt": datetime.fromtimestamp(self.t, UTC).isoformat()}
+                "FinishedAt": docker_prints(self.t)}
 
     def signal(self, signal: str) -> None:
         self.work()
