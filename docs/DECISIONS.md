@@ -3646,7 +3646,7 @@ Outputs: `docs/evidence/phase4/gate/`.
   - The owner deleted the scratch lake of D4.3, `data/scratch/p4-stop/`, on 2026-12-21.
 - **After the gate, only `docs/`, `README.md` and `tests/` changed** (from `f404148` on; the code is still that of
   `3a5023d`).
-  - **Why tests:** the owner ran `f404148` on a second computer, and 2 of the 1489 unit tests failed. They passed
+  - **Why tests:** Claude (mentor) ran `f404148` on a second computer, and 2 of the 1489 unit tests failed. They passed
     only on a machine set to UTC, because the fakes printed Docker's times in a wrong format. The fakes are
     fixed in `d50be50`, and one test is new (WHAT_BROKE). `e2e/` was not touched: it reads real Docker times
     correctly.

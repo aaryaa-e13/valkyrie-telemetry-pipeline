@@ -1041,7 +1041,7 @@ None of this touches the pipeline.
   the list for the next phase's first commit (D4.10).
 
 ### Two unit tests passed only on a machine set to UTC (Phase 4 close-out; Claude Code's fakes)
-- **Symptom (2026-12-23):** the owner ran `f404148` on a second computer, and 2 of the 1489 unit tests
+- **Symptom (2026-12-23):** Claude (mentor) ran `f404148` on a second computer, and 2 of the 1489 unit tests
   failed there. Both are in `tests/chaos/test_chaos_broker.py`: the job ends with exit 1 because of a
   broker stop, and the round must start it again. `TZ=Asia/Kolkata make test-unit` shows the same here.
 - **Cause:** the fakes printed Docker's times with Python's `isoformat()`, which ends in `+00:00`. Real
