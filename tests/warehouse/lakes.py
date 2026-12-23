@@ -70,7 +70,7 @@ def rewrite_data(lake: Path, table: str, version: int,
 
 def set_value(column: str, value: Any, row: int = 0) -> Callable[[pa.Table], pa.Table]:
     def change(data: pa.Table) -> pa.Table:
-        values = data.column(column).to_pylist()
+        values = list(data.column(column).combine_chunks())     # scalars: a time may be any year
         values[row] = value
         i = data.schema.get_field_index(column)
         return data.set_column(i, data.schema.field(i), pa.array(values, data.schema.field(i).type))

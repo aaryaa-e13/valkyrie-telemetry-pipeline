@@ -266,6 +266,7 @@ jars-lock: ## Regenerate docker/spark/jars.sha256 (cross-checked with Maven Cent
 warehouse-up: env ## Start Postgres (profile warehouse); writes a random password into .env first if there is none
 	@$(PY) -m warehouse.password
 	$(COMPOSE) --profile warehouse up -d --wait postgres
+	@$(PY) -m warehouse.password --check
 
 warehouse-stop: ## Stop Postgres (keeps its data volume)
 	$(COMPOSE) --profile warehouse stop postgres

@@ -117,9 +117,8 @@ def data_file(table: Path, add: Mapping[str, Any]) -> DataFile:
     return DataFile(path, row_count(table, add))
 
 
-def list_files(table: Path, since: int | None, until: int, columns: Mapping[str, str]
-               ) -> TableCut:
-    """The files to load to get from version `since` (None: from nothing) to version `until`."""
+def commits_until(table: Path, until: int) -> list[tuple[int, list[dict[str, Any]]]]:
+    """The table's commits up to one version, all of them of a kind that we know."""
     try:
         commits = delta_log.read_commits(table)
     except (delta_log.DeltaLogError, FileNotFoundError) as exc:
@@ -129,6 +128,18 @@ def list_files(table: Path, since: int | None, until: int, columns: Mapping[str,
                       f"{commits[-1][0]}")
     commits = [c for c in commits if c[0] <= until]
     check_actions(table, commits)
+    return commits
+
+
+def table_id_at(table: Path, until: int, columns: Mapping[str, str]) -> str:
+    """Another id than at the last load means another table: the lake was rebuilt."""
+    return check_columns(table, commits_until(table, until), columns)[0]
+
+
+def list_files(table: Path, since: int | None, until: int, columns: Mapping[str, str]
+               ) -> TableCut:
+    """The files to load to get from version `since` (None: from nothing) to version `until`."""
+    commits = commits_until(table, until)
     table_id, names = check_columns(table, commits, columns)
     adds = files_to_load(commits, since)
     paths = [a["path"] for a in adds]

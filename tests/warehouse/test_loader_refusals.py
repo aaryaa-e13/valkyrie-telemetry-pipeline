@@ -11,6 +11,8 @@ from typing import Any
 from urllib.parse import unquote
 
 import psycopg
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from tests.warehouse.checks import rows
@@ -142,6 +144,80 @@ def test_an_older_cut_is_refused(db: dict[str, Any], conn: psycopg.Connection[An
     code, out = run_load(db, lake_at(2, tmp_path))
     assert (code, out["status"]) == (2, "refused") and "older" in out["why"]
     assert state(conn) == before
+
+
+def another_id(lake: Path, table: str) -> None:
+    """The table as a rebuilt lake has it: every metaData names a new id."""
+    for f in sorted((lake / table / "_delta_log").glob("*.json")):
+        def change(acts: Acts) -> None:
+            for x in acts:
+                if "metaData" in x:
+                    x["metaData"]["id"] = "rebuilt"
+        edit(lake, table, int(f.stem), change)
+
+
+@pytest.mark.parametrize("table", [SILVER, LATE])
+@pytest.mark.parametrize("cut", [2, 1])
+def test_a_rebuilt_lake_is_never_up_to_date_and_never_only_older(
+        cut: int, table: str, db: dict[str, Any], conn: psycopg.Connection[Any], tmp_path: Path
+        ) -> None:
+    """Loaded: cut 2. Then a lake with new tables, whose newest cut has the same four version
+    numbers (2) or lower ones (1)."""
+    assert run_load(db, lake_at(2, tmp_path / "old"))[0] == 0
+    before = state(conn)
+    lake = lake_at(cut, tmp_path / "new")
+    another_id(lake, table)
+    code, out = run_load(db, lake)
+    assert (code, out["status"]) == (2, "refused"), out
+    assert "rebuilt" in out["why"] and "older" not in out["why"], out["why"]
+    assert state(conn) == before
+
+
+# --- values that silver accepts and the warehouse cannot hold (F3) --------------------------
+def far(year: int) -> pa.TimestampScalar:
+    """A time that Python has no datetime for."""
+    days = (year - 1970) * 365.2425
+    return pa.scalar(int(days * 86400) * 1_000_000, pa.timestamp("us"))
+
+
+LONG = "".join(chr(0x4E00 + i * 7 % 20000) for i in range(1500))       # does not compress away
+UNSTORABLE = {
+    "NUL in a text": ("item_id", "a\x00b", "NUL"),
+    "NUL in a flag": ("quality_flags", ["ok", "a\x00b"], "NUL"),
+    "a year after 9999": ("event_time", far(12345), "9999"),
+    "a year before 1": ("event_time", far(-3), "9999"),
+    **{f"{c} of 201 characters": (c, "x" * 201, "200") for c in (
+        "event_id", "match_id", "player_id", "champion_id", "patch_version")},
+    "gold whose sum would not fit": ("gold", 2**63 - 1, "gold"),
+    "event_id too long for an index": ("event_id", LONG, "200"),
+    "match_id too long for an index": ("match_id", LONG, "200")}
+
+
+@pytest.mark.parametrize("case", UNSTORABLE)
+def test_an_event_that_the_warehouse_cannot_hold_is_named(
+        case: str, db: dict[str, Any], conn: psycopg.Connection[Any], tmp_path: Path) -> None:
+    column, value, why = UNSTORABLE[case]
+    lake = lake_at(1, tmp_path)
+    before = adds(actions(lake, SILVER, 3))[0]["path"]
+    event_id = pq.read_table(lake / SILVER / unquote(before)).column("event_id")[0].as_py()
+    rewrite_data(lake, SILVER, 3, set_value(column, value))
+    code, out = run_load(db, lake)
+    assert (code, out["status"]) == (2, "refused"), out
+    shown = value[:20] if column == "event_id" else event_id
+    assert shown in out["why"] and f"column {column}" in out["why"], out["why"]
+    assert why in out["why"] and len(out["why"]) < 400
+    assert state(conn) == ([], [])
+
+
+@pytest.mark.parametrize("column", ["event_id", "match_id", "player_id"])
+def test_an_id_of_200_characters_is_loaded(column: str, db: dict[str, Any],
+                                           conn: psycopg.Connection[Any], tmp_path: Path) -> None:
+    lake = lake_at(1, tmp_path)
+    rewrite_data(lake, SILVER, 3, set_value(column, LONG[:200]))
+    assert run_load(db, lake)[0] == 0
+    got = conn.execute(f"select count(*) from raw.events where {column} = %s",  # type: ignore
+                       (LONG[:200],)).fetchone()
+    assert got == (1,)
 
 
 def test_no_gold_run_at_all(db: dict[str, Any], tmp_path: Path) -> None:

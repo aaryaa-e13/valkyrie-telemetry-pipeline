@@ -20,17 +20,17 @@ import argparse
 import json
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
 import psycopg
 
 from warehouse.config import ConfigError, WarehouseConfig
-from warehouse.loader.delta_files import REBUILD, TableCut, list_files
+from warehouse.loader.delta_files import REBUILD, TableCut, list_files, table_id_at
 from warehouse.loader.errors import LoadFailed, Refused
 from warehouse.loader.gold_runs import CUT_COLUMNS, GoldRun, newest_run
-from warehouse.loader.parquet_rows import read_rows
+from warehouse.loader.parquet_rows import UnreadableValue, read_rows
 
 EXIT_OK, EXIT_FAILED, EXIT_REFUSED = 0, 1, 2
 SQL_FOLDER = Path(__file__).resolve().parents[1] / "sql"
@@ -50,6 +50,12 @@ COLUMNS = {
 NOT_COPIED = {"event_date", "kafka_key", "kafka_topic", "kafka_timestamp", "bronze_ingest_time",
               "silver_query_id", "silver_batch_id", "silver_inserted_at", "watermark_used",
               "lag_behind_wm_ms"}
+# What the quality gates let through and the warehouse cannot hold (F3). KEYS: keys or indexed
+# columns of our tables; Postgres' index takes at most 2,704 bytes. MAX_GOLD: nine million
+# purchases of one match still fit into a bigint.
+KEYS = {"event_id", "match_id", "player_id", "champion_id", "patch_version"}
+MAX_KEY = 200
+MAX_GOLD = 10**12
 STEPS = ("silver_copied", "late_copied", "recorded", "committed")
 
 
@@ -75,21 +81,45 @@ def last_load(conn: psycopg.Connection[Any]) -> dict[str, Any] | None:
     return dict(zip([c.name for c in cur.description or ()], row, strict=True)) if row else None
 
 
+def unstorable(row: Sequence[Any]) -> tuple[str, str] | None:
+    """(column, reason) of the first value that Postgres or a table's key cannot hold."""
+    for (name, kind), value in zip(COLUMNS.items(), row, strict=True):
+        if value is None:
+            continue
+        if kind == "string" and "\x00" in value or (
+                kind == "array<string>" and any(x and "\x00" in x for x in value)):
+            return name, "a NUL character, which Postgres cannot store"
+        if name in KEYS and len(value) > MAX_KEY:
+            return name, f"{len(value)} characters; it is a key, so at most {MAX_KEY}"
+        if name == "gold" and value > MAX_GOLD:
+            return name, f"gold {value} is over {MAX_GOLD}; a match's sum may not fit"
+    return None
+
+
+def storable_rows(path: Path, source: str) -> Iterator[tuple[Any, ...]]:
+    """The file's rows. Refuses the first one with a value that the warehouse cannot hold: the
+    quality gates accept more than Postgres does (F3, D6.3b)."""
+    def refuse(event_id: Any, column: str, reason: str) -> Refused:
+        shown = str(event_id)
+        shown = shown if len(shown) <= 60 else f"{shown[:40]}... ({len(shown)} characters)"
+        return Refused(f"{source}: event {shown!r}, column {column}: {reason}. Silver holds this "
+                       "event, the warehouse cannot. Nothing was loaded")
+    try:
+        for row in read_rows(path, COLUMNS):
+            if problem := unstorable(row):
+                raise refuse(row[0], *problem)
+            yield row
+    except UnreadableValue as exc:
+        raise refuse(exc.first, exc.column, exc.reason) from exc
+
+
 def copy_files(conn: psycopg.Connection[Any], cut: TableCut, source: str, load_id: int) -> None:
     """Copies the files' rows, then asks Postgres how many it has and compares with the log."""
     names = ", ".join([*COLUMNS, "source", "load_id"])
-    row: tuple[Any, ...] = ()
-    try:
-        with conn.cursor().copy(f"copy raw.events ({names}) from stdin") as copy:
-            for f in cut.files:
-                for row in read_rows(f.path, COLUMNS):
-                    copy.write_row((*row, source, load_id))
-    except psycopg.DataError as exc:
-        bad = [c for c, v in zip(COLUMNS, row, strict=False) if "\x00" in str(v)]
-        if not bad:
-            raise
-        raise Refused(f"{source}: event {row[0]!r}, column {', '.join(bad)}: a NUL character, "
-                      "which Postgres cannot store") from exc
+    with conn.cursor().copy(f"copy raw.events ({names}) from stdin") as copy:
+        for f in cut.files:
+            for row in storable_rows(f.path, source):
+                copy.write_row((*row, source, load_id))
     got = conn.execute("select count(*) from raw.events where load_id = %s and source = %s",
                        (load_id, source)).fetchone()
     if got != (cut.rows,):
@@ -97,16 +127,22 @@ def copy_files(conn: psycopg.Connection[Any], cut: TableCut, source: str, load_i
                          f"log says {cut.rows}")
 
 
-def check_order(last: dict[str, Any], run: GoldRun, cuts: dict[str, TableCut]) -> None:
-    """The new cut must continue the last one, in the same tables."""
-    before = tuple(last[c] for c in CUT_COLUMNS)
-    if any(new < old for new, old in zip(run.cut, before, strict=True)):
+def continues(last: dict[str, Any], run: GoldRun, lake: Path) -> bool:
+    """False: the cut is the last load's cut. Refused: another lake, or an older cut.
+
+    The table ids come first. Version numbers start again in a rebuilt lake, so there they mean
+    nothing: equal ones would look like "up to date", lower ones like "older" (F2, D6.3b)."""
+    for name, path in SOURCES.items():
+        now, before = (table_id_at(lake / path, getattr(run, name), COLUMNS),
+                       last[f"{name}_table_id"])
+        if now != before:
+            raise Refused(f"{name} is another table than at the last load ({now}, before "
+                          f"{before}): the lake was rebuilt. {REBUILD}")
+    old_cut = tuple(last[c] for c in CUT_COLUMNS)
+    if any(new < old for new, old in zip(run.cut, old_cut, strict=True)):
         raise Refused(f"gold run {run.run_id}'s cut {run.cut} is older than the last load's "
-                      f"{before} (columns: {', '.join(CUT_COLUMNS)})")
-    for name, cut in cuts.items():
-        if cut.table_id != last[f"{name}_table_id"]:
-            raise Refused(f"{name} is another table than at the last load ({cut.table_id}, before "
-                          f"{last[f'{name}_table_id']}): the lake was rebuilt. {REBUILD}")
+                      f"{old_cut} (columns: {', '.join(CUT_COLUMNS)})")
+    return run.cut != old_cut
 
 
 def load(conn: psycopg.Connection[Any], lake: Path,
@@ -121,13 +157,11 @@ def load(conn: psycopg.Connection[Any], lake: Path,
         take_lock(conn)
         last = last_load(conn)
         run = newest_run(lake / GOLD_RUNS)
-        if last and tuple(last[c] for c in CUT_COLUMNS) == run.cut:
+        if last and not continues(last, run, lake):
             return {"status": "up_to_date", "load_id": last["load_id"], **describe(run)}
         cuts = {name: list_files(lake / path, last[f"{name}_version"] if last else None,
                                  getattr(run, name), COLUMNS)
                 for name, path in SOURCES.items()}
-        if last:
-            check_order(last, run, cuts)
         load_id = (last["load_id"] if last else 0) + 1
         for name in SOURCES:
             copy_files(conn, cuts[name], name, load_id)
