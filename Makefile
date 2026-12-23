@@ -36,7 +36,7 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
 	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes smoke-mixed smoke-validcopy e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop smoke-recreate chaos chaos-broker chaos-gate faults-config-check replay replay-unlock smoke-replay \
 	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
-	delta-compat jars-lock
+	delta-compat jars-lock warehouse-up warehouse-stop test-warehouse
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -260,6 +260,18 @@ jars-lock: ## Regenerate docker/spark/jars.sha256 (cross-checked with Maven Cent
 		> $(JARS_LOCK).new || { rm -f $(JARS_LOCK).new; exit 1; }
 	mv $(JARS_LOCK).new $(JARS_LOCK)
 	@git diff --stat -- $(JARS_LOCK) || true
+
+# --- Warehouse: Postgres and dbt (Phase 6, D6.x) -------------------------------
+
+warehouse-up: env ## Start Postgres (profile warehouse); writes a random password into .env first if there is none
+	@$(PY) -m warehouse.password
+	$(COMPOSE) --profile warehouse up -d --wait postgres
+
+warehouse-stop: ## Stop Postgres (keeps its data volume)
+	$(COMPOSE) --profile warehouse stop postgres
+
+test-warehouse: warehouse-up ## Warehouse tests on the fixture lake, in scratch databases (needs Postgres)
+	$(PY) -m pytest tests/warehouse -q
 
 # --- End-to-end (laptop orchestrator, see e2e/orchestrator.py) -----------------
 # Exit codes of the orchestrator: 0 pass, 1 verify failed, 2 setup problem,

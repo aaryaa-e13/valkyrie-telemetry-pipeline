@@ -16,6 +16,7 @@ on:
       - "simulator/**"
       - "streaming/**"
       - "tests/**"
+      - "!tests/warehouse/**"
   workflow_dispatch:
 
 permissions:
