@@ -1,0 +1,69 @@
+{{ config(
+    materialized='incremental',
+    incremental_strategy='delete+insert',
+    unique_key='match_id',
+    on_schema_change='fail'
+) }}
+-- One row per accepted champion_pick: one player in one match. The key is the pick's event id, not
+-- match and player id: bad data can give two picks of a match the id "0" (D6.0, decision 4).
+-- For such a pick the counts are NULL, not guessed.
+
+with events as (
+    select *
+    from {{ ref('stg_events') }}
+    where true
+    {{ only_touched_matches() }}
+),
+
+picks as (
+    select *
+    from {{ ref('stg_picks') }}
+    where true
+    {{ only_touched_matches() }}
+),
+
+actions as (
+    select
+        match_id,
+        player_id,
+        count(*) filter (where event_type = 'kill') as kills,
+        count(*) filter (where event_type = 'item_purchase') as items,
+        coalesce(sum(gold) filter (where event_type = 'item_purchase'), 0) as gold_spent
+    from events
+    where event_type in ('kill', 'item_purchase')
+    group by match_id, player_id
+),
+
+deaths as (
+    select match_id, victim_id as player_id, count(*) as deaths
+    from events
+    where event_type = 'kill'
+    group by match_id, victim_id
+),
+
+loads as (
+    select match_id, max(load_id) as built_load_id
+    from events
+    group by match_id
+)
+
+select
+    p.pick_event_id,
+    p.match_id,
+    p.picked_at,
+    p.patch_version,
+    p.player_id,
+    p.player_known,
+    p.champion_id,
+    p.team,
+    p.team = m.winning_team as won,
+    case when p.player_known then coalesce(a.kills, 0) end as kills,
+    case when p.player_known then coalesce(d.deaths, 0) end as deaths,
+    case when p.player_known then coalesce(a.items, 0) end as items,
+    case when p.player_known then coalesce(a.gold_spent, 0) end::bigint as gold_spent,
+    l.built_load_id
+from picks as p
+inner join loads as l on p.match_id = l.match_id
+inner join {{ ref('fct_match') }} as m on p.match_id = m.match_id
+left join actions as a on p.match_id = a.match_id and p.player_id = a.player_id
+left join deaths as d on p.match_id = d.match_id and p.player_id = d.player_id

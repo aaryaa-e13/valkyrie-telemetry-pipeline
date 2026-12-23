@@ -17,3 +17,7 @@ docs/plans/
 
 # Real-data exploration: raw API responses stay on this laptop only (never commit)
 /realdata/
+
+# dbt's own output (compiled SQL, logs)
+/warehouse/dbt/target/
+/warehouse/dbt/logs/

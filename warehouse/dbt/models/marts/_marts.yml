@@ -1,0 +1,194 @@
+version: 2
+
+models:
+  - name: fct_match
+    description: >
+      One match with at least one accepted event, complete or not.
+    constraints:
+      - type: primary_key
+        columns: [match_id]
+    columns:
+      - name: match_id
+        data_type: text
+        constraints:
+          - type: not_null
+      - name: patch_version
+        data_type: text
+        description: The match's only patch, NULL if its events name several
+      - name: n_patches
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: region
+        data_type: text
+        description: NULL if its events name several
+      - name: start_time
+        data_type: timestamptz
+      - name: end_time
+        data_type: timestamptz
+      - name: duration_s
+        data_type: integer
+        description: NULL without exactly one match_end
+      - name: winning_team
+        data_type: text
+        description: NULL without exactly one match_end
+      - name: blue_picks
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: red_picks
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: n_events
+        data_type: bigint
+        description: Accepted events, late and replayed ones included
+        constraints:
+          - type: not_null
+      - name: n_late
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: n_replayed
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: n_flagged
+        data_type: bigint
+        description: Events with a soft flag
+        constraints:
+          - type: not_null
+      - name: flags
+        data_type: text[]
+        description: Every soft flag of its events, once each, in byte order
+        constraints:
+          - type: not_null
+      - name: x_checks
+        data_type: text[]
+        description: X1 no start or no end; X2 a gap or a double in match_seq; X3 the teams' picks differ or there are none; X4 several ends
+        constraints:
+          - type: not_null
+      - name: complete
+        data_type: boolean
+        description: None of X1, X3 and X4
+        constraints:
+          - type: not_null
+      - name: n_kills
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: n_purchases
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: gold_spent
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: kills_without_player
+        data_type: bigint
+        description: Kills whose killer has no known pick in this match
+        constraints:
+          - type: not_null
+      - name: deaths_without_player
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: purchases_without_player
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: gold_without_player
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: built_load_id
+        data_type: bigint
+        description: The newest load among its events
+        constraints:
+          - type: not_null
+
+  - name: fct_player_match
+    description: >
+      One player in one match, that is one accepted champion_pick.
+    constraints:
+      - type: primary_key
+        columns: [pick_event_id]
+    columns:
+      - name: pick_event_id
+        data_type: text
+        constraints:
+          - type: not_null
+      - name: match_id
+        data_type: text
+        constraints:
+          - type: not_null
+      - name: picked_at
+        data_type: timestamptz
+      - name: patch_version
+        data_type: text
+        description: The patch on the pick itself
+      - name: player_id
+        data_type: text
+      - name: player_known
+        data_type: boolean
+        description: False for a placeholder id like 0, or if two picks of the match share the id
+        constraints:
+          - type: not_null
+      - name: champion_id
+        data_type: text
+      - name: team
+        data_type: text
+      - name: won
+        data_type: boolean
+        description: NULL if the match has no single winner
+      - name: kills
+        data_type: bigint
+        description: NULL if the player is not known
+      - name: deaths
+        data_type: bigint
+        description: NULL if the player is not known
+      - name: items
+        data_type: bigint
+        description: NULL if the player is not known
+      - name: gold_spent
+        data_type: bigint
+        description: NULL if the player is not known
+      - name: built_load_id
+        data_type: bigint
+        description: The newest load among the match's events
+        constraints:
+          - type: not_null
+
+  - name: champion_patch_stats
+    description: >
+      One champion on one patch. The winner is a coin flip in the simulator, so do not read a meaning into the win rates.
+    constraints:
+      - type: primary_key
+        columns: [champion_id, patch_version]
+    columns:
+      - name: champion_id
+        data_type: text
+        constraints:
+          - type: not_null
+      - name: patch_version
+        data_type: text
+        constraints:
+          - type: not_null
+      - name: games
+        data_type: bigint
+        description: Sides of complete matches with a pick of the champion
+        constraints:
+          - type: not_null
+      - name: wins
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: win_rate
+        data_type: double precision
+        constraints:
+          - type: not_null
+      - name: games_with_flags
+        data_type: bigint
+        constraints:
+          - type: not_null

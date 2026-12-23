@@ -1,0 +1,20 @@
+# The warehouse's tables, built from raw.events (Phase 6, D6.2). Run through warehouse/dbt_run.py,
+# which sets the connection; no packages, so nothing is downloaded.
+name: valkyrie
+version: "1.0"
+config-version: 2
+profile: valkyrie
+require-dbt-version: ">=1.12.0,<1.13.0"
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  valkyrie:
+    staging:
+      +schema: staging
+      +materialized: view
+    marts:
+      +schema: marts
+      +contract:
+        enforced: true          # names, types and keys are fixed in _marts.yml; Postgres holds them
