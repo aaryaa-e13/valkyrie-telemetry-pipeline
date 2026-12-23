@@ -3669,3 +3669,101 @@ Outputs: `docs/evidence/phase4/gate/`.
      says nothing.
   2. `make smoke-stop` must not stop a job that it refused to work with, nor say "it was stopped when we began".
   3. CI runs the unit tests in two time zones. The repo has no CI yet.
+
+  All three are done in Phase 10a (D10.1, D10.3).
+
+## Phase 10a: CI
+
+### D10.1 Lint and unit tests on every push (2026-12-23)
+`.github/workflows/ci.yml` runs `make venv`, `make lint` and `make test-unit` on GitHub's machines, for
+every push to any branch and for pull requests.
+- **Why:** until now every gate ran on the owner's laptop. Phase 4 showed the limit of that: a fresh clone
+  on the same laptop is not a fresh machine (WHAT_BROKE, "Two unit tests passed only on a machine set to
+  UTC").
+- **Two time zones, UTC and Asia/Kolkata,** because of that same entry. GitHub's machines are set to UTC, like
+  the laptop, so one run in UTC would not have found those two tests. Both zones always run to the end
+  (`fail-fast: false`), so the result shows whether a failure depends on the zone.
+- **A fixed Ubuntu version, `ubuntu-26.04`.** `ubuntu-latest` moved from 24.04 to 26.04 this autumn. With
+  "latest", a push can turn red although nothing in the repo has changed.
+- **Actions are pinned by commit,** with the version as a comment. A tag can be moved to other code; a
+  commit cannot. The version of `uv` is pinned too, and its cache is off, so every run installs from
+  the pinned lists.
+- **A read-only token and no secrets.** The workflow may only read the repo (`contents: read`), and the
+  checkout does not leave the token on the machine's disk (`persist-credentials: false`).
+- **The workflow calls the Makefile,** so CI and the laptop run the same commands.
+- **What it does not do:** no Docker, no Kafka, no live run. Those stay on the laptop.
+- **Alternatives not taken:** more time zones (two are enough to show that a test depends on the zone); a
+  fresh clone on the laptop only (it shares the laptop's settings).
+- **Landed (on GitHub, 2026-12-23): green on good code, and red on the old fault.** Read from GitHub's public API.
+
+  | Branch | Commit | Run | UTC | Asia/Kolkata |
+  |---|---|---|---|---|
+  | `phase-10a` | `25711ca` | [51342428200](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/runs/51342428200) | green, 16 s | green, 24 s |
+  | `ci-red-proof` | `311df82` | [51349884122](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/runs/51349884122) | green, 22 s | **red**, 21 s |
+
+  - `ci-red-proof` is the first CI commit with the old tests of WHAT_BROKE's entry put back. In its red job, `make venv`
+    and `make lint` passed and `make test-unit` failed. So CI finds the fault that the laptop did not, and
+    only the second time zone finds it. The branch is never merged.
+  - **A push without a run is not a pass.** The first push of `ci-red-proof`, together with `phase-10a`, started no
+    run, and we don't know why. Pushed again alone, it ran. **Rule:** look for the run of that very commit; do
+    not take the absence of a red mark for a green one.
+
+### D10.2 The Spark suite on GitHub (2026-12-23)
+`.github/workflows/spark.yml` runs all Spark tests on GitHub's machines when a push changes a file that
+they use (the list is in the workflow), or when someone starts it by hand.
+- **What it is for:** a phase gate may count this run instead of the laptop's, once it has been green on
+  GitHub once. On the laptop the suite took 12,465 s in the last gate (D4.10), and nothing else that
+  needs the memory can run beside it.
+- **What is the same as on the laptop:**
+  - the image recipe: `make spark-image` builds it from the same Dockerfile, pinned lists and jar hashes;
+  - the limit: 4 GiB for each test container (`make test-spark`);
+  - one JVM per test file.
+
+  An OOM kill ends the test process, so that file fails and the machine's job turns red.
+- **What is not recorded there: memory peaks.** The laptop's gates sample them (highest 3.622 GiB of 4, D4.10).
+  GitHub shows only that a file stayed within the limit.
+- **The files are divided by number, not by a list.** 11 machines sort `tests/spark/test_*.py`, count the files,
+  and each takes every 11th. A new test file joins by itself, and none can be forgotten. By the
+  laptop's times of D4.10 the shares take 1 to 36 minutes; each machine may take 90.
+- **When counting a run for a gate, compare the number of files with the repo** (27 today, 298 tests).
+  `make test-spark` with an empty list of files exits 0, so a machine without files would be green too. With
+  27 files and 11 machines that does not happen.
+- **It does not replace live runs.** The tests use no Kafka broker.
+- **Alternatives not taken:** one machine for the whole suite (3.5 hours at the laptop's speed); a list of files
+  per machine (evenly loaded, but a new file could be left out without an error).
+- **Landed (on GitHub, 2026-12-23): 11 of 11 machines green** on `25711ca`, run
+  [51342428185](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/runs/51342428185).
+  - The slowest machine took 18 min 28 s. All together took 94 minutes, against 208 on the laptop (12,465 s).
+  - The machines shared all 27 files. This follows from the workflow's rule and the files in that commit; the
+    public API shows each machine's result, not its list of tests.
+  - **A phase gate may count this run from now on,** with the check of the number of files above, and only the run
+    of the very commit that the gate tests (D10.1's rule). A push that changes none of the workflow's listed
+    files, such as a docs commit, starts no Spark run. That is intended.
+
+### D10.3 Two leftovers of Phase 4: docker_time() and smoke-stop's clean-up (2026-12-23)
+Both were on D4.10's list. The code is in `e2e/smoke_stop.py`; the job itself is unchanged.
+- **`docker_time()` never guesses.** It raises `ValueError` for a text that it cannot read, and for a time without
+  a zone. Before, Python took such a time as local time, which is wrong on every machine not set to UTC.
+  - "Z" and "+00:00" are read right, with 0 to 9 digits after the dot. Other zones, like "+05:30", too.
+  - `None` (Docker gave no value) and Docker's zero time (year 1: the container has not finished) still give
+    `None`. An empty text is now an error.
+  - **Why a pattern of our own, and not only Python's `fromisoformat()`:** in Python 3.11 that function skips
+    whatever follows the sixth digit. It reads `18:00:01.1234567x9Z` without an error.
+  - An error ends the run as a failure: `make smoke-stop` with exit 2, a chaos round as halted, which is never a
+    PASS.
+  - **Compared once, by hand:** the old and the new function give the same result for all 48 Docker times in
+    `docs/evidence/phase4/` (20 different ones), with the process set to UTC and to Asia/Kolkata. So no
+    recorded result changes.
+- **`make smoke-stop` stops only its own job.** The clean-up at the end runs only if the first checks
+  (`preflight`) had passed: they show that the job was stopped when the run began, so a job that runs later was
+  started by this run. After a refusal nothing is touched, and the output says "nothing was started or
+  stopped: the job is as it was".
+- **Tests:** 67 new unit tests, 1557 in all. 27 of the new ones fail on the old code.
+- **Landed (live, 2026-12-23): PASS,** no messages sent, on the code of this commit:
+  - `make spark-up`, then 1 minute until the lake was idle. `make smoke-stop` refused with exit 2, and the same job
+    still ran: the same start time (12:48:05.142050393Z) and the same process.
+  - `make spark-stop`, then `make smoke-stop E2E_ARGS="--at 5,20,30"`: PASS in 90.8 s. The stops hit the JVM start,
+    bronze's and silver's start-up step; exit 0 each.
+  - Before and after: 17,718 messages in Kafka, 17,718 rows in bronze, and the same version of all 10 tables. The
+    job's container peaked at 1.372 GiB in the first start and at 1.027 GiB in the three stops (the kernel's
+    counter, file cache included); no OOM kill.

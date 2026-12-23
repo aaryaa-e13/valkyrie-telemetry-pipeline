@@ -1,5 +1,8 @@
 # Project VALKYRIE
 
+[![ci](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/ci.yml)
+[![spark-tests](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/spark.yml/badge.svg?branch=main)](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/spark.yml)
+
 A fault-tolerant telemetry pipeline for a fictional game, built in phases as a data engineering
 portfolio project. Planned flow: simulator -> Kafka -> Spark Structured Streaming -> Delta Lake
 (bronze/silver/gold) -> dbt -> PostgreSQL -> dashboard.
@@ -7,6 +10,11 @@ portfolio project. Planned flow: simulator -> Kafka -> Spark Structured Streamin
 **Status:** Phase 1 (ingestion), Phase 2 (Delta, dedupe, watermark, idempotent MERGE), Phase 3
 (quality gates, dead-letter queue, replay, gold) and Phase 4 (correctness under failure, shown
 by chaos tests) are complete. Later phases are not built yet.
+
+**CI:** on every push, GitHub Actions runs `make lint` and `make test-unit` on a clean Ubuntu machine, once
+in UTC and once in Asia/Kolkata time (D10.1). The whole Spark suite runs there too, on 11 machines, when
+its code, its tests or its image change (D10.2). Runs against a live Kafka and Spark job (the smokes and
+the chaos rounds) stay on the laptop.
 
 Design decisions and their tradeoffs are in [docs/DECISIONS.md](docs/DECISIONS.md). Problems hit
 along the way, with cause and fix, are in [docs/WHAT_BROKE.md](docs/WHAT_BROKE.md). The run
@@ -494,9 +502,6 @@ cases it lists, not for every failure. It is effectively-once via idempotent sin
   is not known (D4.6, D4.8).
 - **R4/R5 on a run in many batches assume one clock** for the simulator, Kafka and Spark. That holds
   on one laptop (D4.2).
-- **`make smoke-stop` prints a misleading line.** If the job is running, the command refuses, as it
-  should. But then it stops the job and says "it was stopped when we began", which is not true.
-  Nothing is lost: the stop is graceful. Run `make spark-stop` first (D4.10).
 - **Small scale.** A smoke or a chaos round sends up to about 310 messages, `make demo` about 1,250
   events (1,228 in D4.2's run), and the lake holds about 15k silver rows. No benchmark yet (Phase 10).
 

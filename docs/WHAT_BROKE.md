@@ -1031,14 +1031,20 @@ None of this touches the pipeline.
   decision (D4.10).
 - **Lesson:** a script around a test may start it and write down what happened. It must not judge it or end it.
 
-### smoke-stop says "it was stopped when we began" when it was not (Phase 4 slice 4, seen in the final gate) — KNOWN LIMIT
+### smoke-stop says "it was stopped when we began" when it was not (Phase 4 slice 4, seen in the final gate) — FIXED in Phase 10a
 - **Symptom:** with the job running, `make smoke-stop` refuses (exit 2), as it should. Then it stops the job and
   prints "the job is running; stopping it (it was stopped when we began)".
 - **Cause:** the clean-up at the end of `e2e/smoke_stop.py` stops any running job. It assumes that the run had
   passed its first check, which says that the job is stopped.
 - **Outcome:** the stop is graceful, so nothing is lost. But a job that someone wanted to keep running is stopped.
-- **Not fixed:** found during the final gate, where code must not change. Run `make spark-stop` first. It is on
-  the list for the next phase's first commit (D4.10).
+- **Not fixed in Phase 4:** it was found during the final gate, where code must not change (D4.10).
+- **Fix (Phase 10a, D10.3):** the clean-up stops a running job only if the first checks had passed, because only
+  they show that the job was stopped when the run began. After a refusal the job stays as it was, and the
+  output says so.
+- **Test:** `tests/unit/test_smoke_stop.py` runs the whole command against a fake Docker: a refusal with the job
+  running (nothing is stopped), and a failure after the first checks (the job is stopped). On the old code the
+  first one fails. Shown live too (D10.3).
+- **Lesson:** a clean-up may undo only what its own run has done.
 
 ### Two unit tests passed only on a machine set to UTC (Phase 4 close-out; Claude Code's fakes)
 - **Symptom (2026-12-23):** Claude (mentor) ran `f404148` on a second computer, and 2 of the 1489 unit tests
@@ -1058,7 +1064,8 @@ None of this touches the pipeline.
 - **Test:** `test_the_fakes_print_a_time_as_docker_does` compares the helper's text with a time from the real
   Kafka container, and reads it with the process set to `Asia/Kolkata`. With the old format it fails on
   a UTC machine too.
-- **Still open:** `docker_time()` must refuse a time it cannot read, instead of guessing. That is on the
-  list for the next phase's first commit (D4.10).
+- **The rest, closed in Phase 10a (D10.3):** `docker_time()` now raises an error for a text that it cannot read or
+  that has no zone, instead of guessing. It reads "+00:00" right too, so the old fakes would not have been
+  misread. And CI runs the unit tests in both zones on every push (D10.1).
 - **Lesson:** a fresh clone on the same laptop is not a fresh machine. And a fake must copy the real
   format, not a similar one that the code happens to accept.

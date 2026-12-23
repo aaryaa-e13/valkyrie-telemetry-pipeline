@@ -20,7 +20,8 @@ checkpoints exactly as before. The scratch folder is kept: deleting it needs the
 
 REPORTED for each stop: when it was sent, the step in progress when the job saw it, each
 start-up step's time (the job's "start-up step done" lines), how long the stop took.
-Kafka is only read (offsets). The job is left stopped, as it was found.
+Kafka is only read (offsets). The job is left stopped, as it was found. If the first checks
+refuse to begin (exit 2), nothing was started, and the job is left as it is, also if it runs.
 
 Exit codes: 0 pass, 2 setup (Kafka down, the job running, COMPOSE_FILE set, the lake not
 idle, the scratch folder exists, a start failed), 5 a stop failed a check.
@@ -36,6 +37,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from collections.abc import Mapping, Sequence
@@ -186,16 +188,26 @@ def stop_problems(rec: Mapping[str, Any]) -> list[str]:
     return out
 
 
+DOCKER_TIME = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d:\d\d)",
+                         re.ASCII)
+
+
 def docker_time(value: str | None) -> float | None:
-    """Epoch seconds of a docker State time (9 fraction digits, 'Z'); None for the zero
-    time docker gives a container that has not finished."""
-    if not value or value.startswith("0001-"):
+    """Epoch seconds of a docker State time (up to 9 fraction digits, then 'Z'); None for no
+    value and for the zero time docker gives a container that has not finished.
+
+    Raises:
+        ValueError: The text does not read as a time, or has no zone. Never a guess: Python
+            takes a time without a zone as local time (D10.3).
+    """
+    if value is None:
         return None
-    head, _, rest = value.partition(".")
-    if rest:
-        digits = "".join(ch for ch in rest if ch.isdigit())
-        value = f"{head}.{digits[:6]}{rest[len(digits):]}"
-    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    # The pattern first: fromisoformat() alone skips anything after the sixth digit.
+    m = DOCKER_TIME.fullmatch(value)
+    if m is None:
+        raise ValueError(f"not a docker time with a zone: {value!r}")
+    when = datetime.fromisoformat(f"{m[1]}.{(m[2] or '0')[:6]:0<6}{m[3]}")
+    return None if when.year == 1 else when.timestamp()
 
 
 def log_time(ts: str | None) -> float | None:
@@ -436,12 +448,17 @@ def main(argv: list[str] | None = None) -> int:
         code = 130
         summary["error"] = "interrupted"
     finally:
-        try:
-            if container_state(SPARK_CONTAINER).running:
-                say("      the job is running; stopping it (it was stopped when we began)")
-                stop(args.fresh)
-        except CommandError as exc:
-            say(f"      could not check the job ({exc}); check it with: docker ps")
+        # Only after preflight passed was the job stopped when we began, so only then is a
+        # running job ours to stop (D10.3).
+        if "pre" in ev:
+            try:
+                if container_state(SPARK_CONTAINER).running:
+                    say("      the job is running; stopping it (it was stopped when we began)")
+                    stop(args.fresh)
+            except CommandError as exc:
+                say(f"      could not check the job ({exc}); check it with: docker ps")
+        else:
+            say("      nothing was started or stopped: the job is as it was")
         args.evidence_dir.mkdir(parents=True, exist_ok=True)
         path = args.evidence_dir / f"smoke_stop_{stamp}{'_fresh' if args.fresh else ''}.json"
         ev.update(exit_code=code, error=summary.get("error"))
