@@ -1,0 +1,220 @@
+{
+ "mode": "smoke",
+ "seed": 1797782257773,
+ "baseline_batch_id": 349,
+ "run_id": "20261220T155741Z_seed1797782257773",
+ "manifest": "manifests/run_20261220T155741Z_seed1797782257773.json",
+ "events": 15,
+ "partitions": {
+  "0": [
+   2226,
+   2233
+  ],
+  "2": [
+   2287,
+   2293
+  ]
+ },
+ "catch_up": {
+  "wait_s": 38.8,
+  "batch_id": 350,
+  "notes": []
+ },
+ "silver_catch_up": {
+  "wait_s": 25.6,
+  "bronze_version": 352,
+  "batch_id": 316,
+  "notes": []
+ },
+ "verify": {
+  "result": "PASS",
+  "expected_unique_ids": 15,
+  "found_unique_ids": 15,
+  "missing_ids": 0,
+  "duplicate_rows": 0,
+  "silver": {
+   "result": "PASS",
+   "found_unique_ids": 15,
+   "silver_found_ids": 15,
+   "late_found_ids": 0,
+   "in_both_ids": 0,
+   "duplicate_rows": 0,
+   "duplicate_event_ids": 0,
+   "late_duplicate_event_ids": 0,
+   "ids_in_both_tables": 0,
+   "total_rows": 12340,
+   "late_total_rows": 238,
+   "oracle": {
+    "verdicts": {
+     "R4": "PASS",
+     "R5": "PASS",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS"
+    },
+    "w_check": 60,
+    "labels": "(a)",
+    "labels_numbers": {
+     "silver_batches": 1,
+     "own_margin_ms": 27252,
+     "max_keep_wait_ms": 81588,
+     "clock_problems": 0
+    },
+    "isolation_margin_ms": 16614140,
+    "isolation": "isolated"
+   },
+   "consistency": {
+    "checkable": true,
+    "silver_rows_upto_batch": 12340,
+    "late_rows_upto_batch": 238,
+    "dlq_open_keyed_rows_upto_batch": 211,
+    "bronze_keyed_distinct_ids": 12789,
+    "control_excluded_total": 171,
+    "bronze_keyless_rows": 171
+   },
+   "dlq": {
+    "verdicts": {
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "PASS",
+     "R14": "PASS",
+     "R12": "PASS"
+    },
+    "dlq_rows_for_run": 0,
+    "dlq_total_rows": 708,
+    "phase3_batches": 152,
+    "cut": {
+     "silver": 301,
+     "late": 78,
+     "dlq": 16,
+     "resolutions": 10
+    },
+    "r11": {
+     "checkable": true,
+     "reason": null,
+     "bronze_rows": 15,
+     "recomputed_rejections": 0
+    },
+    "r14": {
+     "checkable": true,
+     "reason": null,
+     "stranded_ids": 0,
+     "counter_dup_of_dlq": 0
+    },
+    "r12": {
+     "checkable": true,
+     "replays": 9,
+     "scope": {
+      "mode": "default",
+      "in_scope": [],
+      "skipped": [
+       "rp-20261128T172537Z_seed1795886733352",
+       "rp-20261128T174134Z_seed1795887690866",
+       "rp-20261128T180038Z_seed1795888834172",
+       "rp-20261204T215921Z_seed1796421557726",
+       "rp-20261204T221435Z_seed1796422471837",
+       "rf-replay_after_start-1796979035932",
+       "rf-replay_after_data-1796981013692",
+       "rf-replay_after_resolutions-1796981849703",
+       "rp-20261216T081236Z_seed1797408753799"
+      ],
+      "note": "replays newer than rp-20261216T081236Z_seed1797408753799 (verified 2026-12-16T08:23:47Z)"
+     },
+     "heavy_checked": [],
+     "seconds": {
+      "total": 12.2,
+      "heavy_b_g_h": 0.0
+     }
+    }
+   }
+  },
+  "rules": {
+   "result": "PASS",
+   "R0": "PASS",
+   "silver": "PASS",
+   "R4": "PASS",
+   "R5": "PASS",
+   "R6a": "PASS",
+   "R6b": "PASS",
+   "R6c": "PASS",
+   "R6d": "PASS",
+   "R8": "PASS",
+   "R9": "PASS",
+   "R10a": "PASS",
+   "R10b": "PASS",
+   "R10c": "PASS",
+   "R10d": "PASS",
+   "R11": "PASS",
+   "R14": "PASS",
+   "R12": "PASS",
+   "R12_parts": {
+    "R12a": 0,
+    "R12b": 0,
+    "R12c": 0,
+    "R12d": 0,
+    "R12e": 0,
+    "R12f": 0,
+    "R12g": 0,
+    "R12h": 0,
+    "R12i": 0
+   },
+   "R12_unreadable_cuts": [],
+   "R13_parts": null
+  }
+ },
+ "silver_evidence": {
+  "merge_timing": {
+   "batches": 1,
+   "batches_with_merge": 1,
+   "merge_ms": [
+    {
+     "batch_id": 316,
+     "rows_in": 15,
+     "inserted": 15,
+     "merge_ms": 2524
+    }
+   ],
+   "max_merge_ms": 2524,
+   "median_merge_ms": 2524,
+   "trigger_ms": 10000,
+   "over_trigger": 0
+  },
+  "late": {
+   "batches": 1,
+   "snapshot_batches": 0,
+   "batches_with_late_rows": 0,
+   "late_rows": 0,
+   "late_dup_of_silver": 0,
+   "late_inserted": 0,
+   "dup_of_late": 0,
+   "clamped_rows": 0,
+   "watermarks": [
+    "2026-12-20T11:20:14.698000+00:00"
+   ],
+   "median_wm_read_ms": 913,
+   "median_late_ms": null
+  },
+  "merge_scan": {
+   "measured": true,
+   "batch_id": 316,
+   "window": [
+    "2026-12-13",
+    "2026-12-27"
+   ],
+   "execution_id": 52,
+   "files_read": 27,
+   "partitions_read": 3,
+   "files_in_window": 27,
+   "live_files": 44,
+   "matches_log": true
+  }
+ },
+ "total_s": 278.1,
+ "result": "PASS",
+ "exit_code": 0
+}

@@ -1,0 +1,24 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-13dfd92fd648 Creating 
+ Container valkyrie-spark-run-13dfd92fd648 Created 
+......                                                                   [100%]
+==================================== PASSES ====================================
+_________________ test_a_refused_topic_leaves_no_table_behind __________________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/22 16:31:11 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+_________ test_the_jobs_own_check_gives_up_in_time_and_writes_nothing __________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.topic_guard:topic_guard.py:92 Kafka did not give the topic's ID; trying again
+WARNING  streaming.topic_guard:topic_guard.py:92 Kafka did not give the topic's ID; trying again
+=========================== short test summary info ============================
+PASSED tests/spark/test_topic_guard.py::test_a_refused_topic_leaves_no_table_behind
+PASSED tests/spark/test_topic_guard.py::test_a_stream_starts_and_resumes_beside_the_file
+PASSED tests/spark/test_topic_guard.py::test_one_try_against_a_dead_kafka_ends_in_time[dead port]
+PASSED tests/spark/test_topic_guard.py::test_one_try_against_a_dead_kafka_ends_in_time[name that does not resolve]
+PASSED tests/spark/test_topic_guard.py::test_the_jobs_own_check_gives_up_in_time_and_writes_nothing
+PASSED tests/spark/test_topic_guard.py::test_the_listener_writes_the_id_into_the_status_file
+6 passed in 66.55s (0:01:06)

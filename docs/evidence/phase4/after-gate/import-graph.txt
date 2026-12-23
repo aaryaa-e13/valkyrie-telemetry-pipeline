@@ -1,0 +1,12 @@
+changed since 3a5023d (docs/evidence/ left out):
+  README.md
+  docs/DECISIONS.md
+  docs/WHAT_BROKE.md
+  tests/chaos/test_chaos_broker.py
+  tests/chaos_fakes.py
+changed outside docs/, tests/ and README.md: none
+live runs: 83 files to start from, 83 reached; changed files among them: none
+  reached in tests/: none
+Spark tests: 32 files to start from, 79 reached; changed files among them: none
+  reached in tests/: tests/gates_corpus.py tests/gold_corpus.py
+control, from tests/chaos/ (these must be found): tests/chaos/test_chaos_broker.py tests/chaos_fakes.py

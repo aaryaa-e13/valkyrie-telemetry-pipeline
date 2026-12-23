@@ -1,0 +1,244 @@
+{
+ "label": "p4-S8b.2",
+ "target": "smoke",
+ "exit_code": 0,
+ "seconds": 321.5,
+ "window": [
+  "2026-12-22T20:54:23.150173+00:00",
+  "2026-12-22T20:59:46.036990+00:00"
+ ],
+ "spark_started_by_this_run": true,
+ "silver_batches": 1,
+ "first_after_start_ms": 20184,
+ "silver_add_batch_ms": [],
+ "silver_median_ms": null,
+ "silver_max_ms": null,
+ "silver_over_10s": 0,
+ "bronze_add_batch_ms": [
+  2890
+ ],
+ "steps": {
+  "batches": 0,
+  "wm_read_ms": {
+   "ms": [],
+   "median": null
+  },
+  "d_open_read_ms": {
+   "ms": [],
+   "median": null
+  },
+  "merge_ms": {
+   "ms": [],
+   "median": null
+  },
+  "cut_ms": {
+   "ms": [],
+   "median": null
+  },
+  "dlq_ms": {
+   "ms": [],
+   "median": null
+  }
+ },
+ "files_read": 137,
+ "memory": {
+  "label": "p4-S8b.2",
+  "container_peak_limit_gib": 2.8,
+  "samples": 107,
+  "container_peak_gib": 1.248,
+  "container_end_gib": 1.195,
+  "jvm": {
+   "measured": true,
+   "heap_peak_bytes": 404820384,
+   "offheap_peak_bytes": 341314544,
+   "max_storage_memory_bytes": 777623961,
+   "gc_ms": 1088,
+   "uptime_ms": 306392
+  },
+  "container_state": {
+   "status": "running",
+   "oom_killed": false,
+   "exit_code": 0
+  },
+  "heap_peak_gib": 0.377,
+  "gc_share": 0.0036,
+  "over_thresholds": []
+ },
+ "containers": {
+  "containers": {
+   "valkyrie-kafka": {
+    "anon_gib": 0.566,
+    "anon_max": 608137216,
+    "at_current_max": {
+     "anon": 608137216,
+     "current": 645308416,
+     "file": 27250688
+    },
+    "at_current_max_gib": {
+     "anon": 0.566,
+     "current": 0.601,
+     "file": 0.025
+    },
+    "current_max": 645308416,
+    "file_gib": 0.025,
+    "file_max": 27271168,
+    "limit_bytes": 1073741824,
+    "name": "valkyrie-kafka",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.69,
+    "peak_max": 741273600,
+    "samples": 193,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-kafka-init-run-015809f21c9e": {
+    "anon_gib": 0.082,
+    "anon_max": 87781376,
+    "at_current_max": {
+     "anon": 87781376,
+     "current": 91656192,
+     "file": 32768
+    },
+    "at_current_max_gib": {
+     "anon": 0.082,
+     "current": 0.085,
+     "file": 0.0
+    },
+    "current_max": 91656192,
+    "file_gib": 0.0,
+    "file_max": 32768,
+    "limit_bytes": 536870912,
+    "name": "valkyrie-kafka-init-run-015809f21c9e",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.099,
+    "peak_max": 105787392,
+    "samples": 3,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-spark": {
+    "anon_gib": 1.223,
+    "anon_max": 1313517568,
+    "at_current_max": {
+     "anon": 1313480704,
+     "current": 1349697536,
+     "file": 17108992
+    },
+    "at_current_max_gib": {
+     "anon": 1.223,
+     "current": 1.257,
+     "file": 0.016
+    },
+    "current_max": 1349697536,
+    "file_gib": 0.017,
+    "file_max": 18255872,
+    "limit_bytes": 3221225472,
+    "name": "valkyrie-spark",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 1.258,
+    "peak_max": 1350291456,
+    "samples": 183,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-spark-tools-run-767dcb562497": {
+    "anon_gib": 1.846,
+    "anon_max": 1982087168,
+    "at_current_max": {
+     "anon": 1982087168,
+     "current": 2020311040,
+     "file": 15441920
+    },
+    "at_current_max_gib": {
+     "anon": 1.846,
+     "current": 1.882,
+     "file": 0.014
+    },
+    "current_max": 2020311040,
+    "file_gib": 0.015,
+    "file_max": 15712256,
+    "limit_bytes": 2684354560,
+    "name": "valkyrie-spark-tools-run-767dcb562497",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 1.883,
+    "peak_max": 2021883904,
+    "samples": 139,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   }
+  },
+  "errors": 1,
+  "laptop_sum_at": "20:58:48",
+  "laptop_sum_max_gib": 3.654,
+  "sum_of_peaks_gib": 3.929,
+  "ticks": 193
+ },
+ "nmt": {
+  "measured": true,
+  "containers": {
+   "valkyrie-spark": {
+    "at_max_anon": null,
+    "errors": [],
+    "failed": 0,
+    "last": null,
+    "max_committed_kb": {},
+    "own_kb_max": null,
+    "own_within_limit": null,
+    "rest_kb_max": null,
+    "samples": 11,
+    "samples_with_nmt": 0,
+    "series": "<left out: 11 entries>",
+    "thread_groups_at_max": {
+     "QueryStageCreat": 16,
+     "ResultQueryStag": 29,
+     "Thread": 14,
+     "block-manager-a": 100,
+     "block-manager-s": 100,
+     "broadcast-excha": 12,
+     "map-output-disp": 8,
+     "shuffle-exchang": 28
+    },
+    "threads_max": {
+     "java": 396,
+     "python": 7
+    }
+   },
+   "valkyrie-spark-tools-run-767dcb562497": {
+    "at_max_anon": null,
+    "errors": [],
+    "failed": 0,
+    "last": null,
+    "max_committed_kb": {},
+    "own_kb_max": null,
+    "own_within_limit": null,
+    "rest_kb_max": null,
+    "samples": 8,
+    "samples_with_nmt": 0,
+    "series": "<left out: 8 entries>",
+    "thread_groups_at_max": {
+     "QueryStageCreat": 16,
+     "ResultQueryStag": 20,
+     "Thread": 19,
+     "block-manager-a": 99,
+     "block-manager-s": 99,
+     "broadcast-excha": 48,
+     "map-output-disp": 8,
+     "shuffle-exchang": 36
+    },
+    "threads_max": {
+     "java": 411,
+     "python": 3
+    }
+   }
+  },
+  "interval_s": 30.0
+ }
+}

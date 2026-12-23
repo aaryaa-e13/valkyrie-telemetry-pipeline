@@ -1,0 +1,113 @@
+{
+ "label": "p4-S4.3",
+ "target": "smoke-stop",
+ "exit_code": 0,
+ "seconds": 145.1,
+ "window": [
+  "2026-12-20T19:46:26.887850+00:00",
+  "2026-12-20T19:48:52.389789+00:00"
+ ],
+ "spark_started_by_this_run": true,
+ "silver_batches": 0,
+ "first_after_start_ms": null,
+ "silver_add_batch_ms": [],
+ "silver_median_ms": null,
+ "silver_max_ms": null,
+ "silver_over_10s": 0,
+ "bronze_add_batch_ms": [],
+ "steps": {
+  "batches": 0,
+  "wm_read_ms": {
+   "ms": [],
+   "median": null
+  },
+  "d_open_read_ms": {
+   "ms": [],
+   "median": null
+  },
+  "merge_ms": {
+   "ms": [],
+   "median": null
+  },
+  "cut_ms": {
+   "ms": [],
+   "median": null
+  },
+  "dlq_ms": {
+   "ms": [],
+   "median": null
+  }
+ },
+ "files_read": null,
+ "memory": {
+  "label": "p4-S4.3",
+  "container_peak_limit_gib": 2.8,
+  "samples": 51,
+  "container_peak_gib": 1.155,
+  "container_end_gib": 1.155,
+  "jvm": {
+   "measured": false,
+   "reason": "http://localhost:4040/api/v1/applications: <urlopen error [Errno 111] Connection refused>"
+  },
+  "container_state": {
+   "status": "exited",
+   "oom_killed": false,
+   "exit_code": 0
+  },
+  "over_thresholds": []
+ },
+ "containers": {
+  "containers": {
+   "valkyrie-kafka": {
+    "anon_gib": 0.577,
+    "anon_max": 619626496,
+    "current_max": 921436160,
+    "limit_bytes": 1073741824,
+    "name": "valkyrie-kafka",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.933,
+    "peak_max": 1001910272,
+    "samples": 94,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-kafka-init-run-4ab6bad91f2c": {
+    "anon_gib": 0.094,
+    "anon_max": 101449728,
+    "current_max": 110006272,
+    "limit_bytes": 536870912,
+    "name": "valkyrie-kafka-init-run-4ab6bad91f2c",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.106,
+    "peak_max": 113659904,
+    "samples": 4,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-spark": {
+    "anon_gib": 1.136,
+    "anon_max": 1219555328,
+    "current_max": 1234780160,
+    "limit_bytes": 3221225472,
+    "name": "valkyrie-spark",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 1.162,
+    "peak_max": 1247199232,
+    "samples": 75,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   }
+  },
+  "errors": 3,
+  "laptop_sum_at": "19:48:49",
+  "laptop_sum_max_gib": 1.891,
+  "sum_of_peaks_gib": 2.201,
+  "ticks": 94
+ }
+}

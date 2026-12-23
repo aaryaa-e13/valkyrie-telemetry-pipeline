@@ -1,0 +1,25 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-980a384f4d18 Creating 
+ Container valkyrie-spark-run-980a384f4d18 Created 
+........                                                                 [100%]
+==================================== PASSES ====================================
+________ test_any_crash_point_then_rerun_equals_a_crash_free_run[plan] _________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/22 17:26:38 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+___________ test_a_missing_dlq_table_after_phase3_batches_is_refused ___________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.silver:silver.py:666 REBUILD: silver starting although checkpoint and tables disagree
+=========================== short test summary info ============================
+PASSED tests/spark/test_dlq_recovery.py::test_any_crash_point_then_rerun_equals_a_crash_free_run[plan]
+PASSED tests/spark/test_dlq_recovery.py::test_any_crash_point_then_rerun_equals_a_crash_free_run[dlq write]
+PASSED tests/spark/test_dlq_recovery.py::test_any_crash_point_then_rerun_equals_a_crash_free_run[late write]
+PASSED tests/spark/test_dlq_recovery.py::test_any_crash_point_then_rerun_equals_a_crash_free_run[silver write]
+PASSED tests/spark/test_dlq_recovery.py::test_any_crash_point_then_rerun_equals_a_crash_free_run[resolutions write]
+PASSED tests/spark/test_dlq_recovery.py::test_any_crash_point_then_rerun_equals_a_crash_free_run[control row]
+PASSED tests/spark/test_dlq_recovery.py::test_rules_version_may_change_only_after_a_clean_stop
+PASSED tests/spark/test_dlq_recovery.py::test_a_missing_dlq_table_after_phase3_batches_is_refused
+8 passed in 826.61s (0:13:46)

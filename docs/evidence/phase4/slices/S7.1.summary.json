@@ -1,0 +1,654 @@
+{
+ "mode": "chaos",
+ "round": 1,
+ "seed": 20261221,
+ "stops": [
+  {
+   "i": 1,
+   "sig": "KILL",
+   "exit": 137,
+   "landed": [
+    "start-up"
+   ],
+   "last_write": null,
+   "peak_gib": 0.529,
+   "heap_gib": 0.0,
+   "gc": 0.0
+  },
+  {
+   "i": 2,
+   "sig": "KILL",
+   "exit": 137,
+   "landed": [
+    "start-up"
+   ],
+   "last_write": null,
+   "peak_gib": 0.69,
+   "heap_gib": 0.0,
+   "gc": 0.0
+  },
+  {
+   "i": 3,
+   "sig": "KILL",
+   "exit": 137,
+   "landed": [
+    "silver batch"
+   ],
+   "last_write": "none",
+   "peak_gib": 1.489,
+   "heap_gib": 0.63,
+   "gc": 0.0181
+  },
+  {
+   "i": 4,
+   "sig": "KILL",
+   "exit": 137,
+   "landed": [
+    "silver batch",
+    "bronze batch"
+   ],
+   "last_write": "none",
+   "peak_gib": 1.23,
+   "heap_gib": 0.486,
+   "gc": 0.0179
+  },
+  {
+   "i": 5,
+   "sig": "KILL",
+   "exit": 137,
+   "landed": [
+    "silver batch"
+   ],
+   "last_write": "none",
+   "peak_gib": 1.456,
+   "heap_gib": 0.375,
+   "gc": 0.0201
+  },
+  {
+   "i": 6,
+   "sig": "KILL",
+   "exit": 137,
+   "landed": [
+    "silver batch"
+   ],
+   "last_write": "late",
+   "peak_gib": 1.372,
+   "heap_gib": 0.445,
+   "gc": 0.0168
+  },
+  {
+   "i": 7,
+   "sig": "KILL",
+   "exit": 137,
+   "landed": [
+    "silver batch"
+   ],
+   "last_write": "late",
+   "peak_gib": 1.2,
+   "heap_gib": 0.365,
+   "gc": 0.016
+  },
+  {
+   "i": 8,
+   "sig": "KILL",
+   "exit": 137,
+   "landed": [
+    "silver batch"
+   ],
+   "last_write": "late",
+   "peak_gib": 1.463,
+   "heap_gib": 0.403,
+   "gc": 0.0145
+  },
+  {
+   "i": 9,
+   "sig": "KILL",
+   "exit": 137,
+   "landed": [
+    "idle"
+   ],
+   "last_write": null,
+   "peak_gib": 1.56,
+   "heap_gib": 0.687,
+   "gc": 0.0172
+  },
+  {
+   "i": 10,
+   "sig": "KILL",
+   "exit": 137,
+   "landed": [
+    "idle"
+   ],
+   "last_write": null,
+   "peak_gib": 1.266,
+   "heap_gib": 0.484,
+   "gc": 0.0132
+  }
+ ],
+ "memory": {
+  "container_peak_gib": 1.606,
+  "heap_peak_gib": 0.687,
+  "gc_share": 0.0201,
+  "over_thresholds": []
+ },
+ "runs": [
+  {
+   "name": "long run",
+   "ids": [
+    236,
+    236
+   ],
+   "rows": [
+    247,
+    247
+   ],
+   "verify": "PASS",
+   "not_checkable": [
+    "R11",
+    "R15",
+    "R4",
+    "R5"
+   ]
+  },
+  {
+   "name": "smoke-config run 1",
+   "ids": [
+    13,
+    13
+   ],
+   "rows": [
+    13,
+    13
+   ],
+   "verify": "PASS",
+   "not_checkable": [
+    "R15"
+   ]
+  }
+ ],
+ "pair": null,
+ "coverage": {
+  "stops": 10,
+  "counts": {
+   "silver batch": 6,
+   "bronze batch": 1,
+   "start-up": 2,
+   "idle": 2
+  },
+  "needs": {
+   "silver batch": 5,
+   "bronze batch": 3,
+   "start-up": 4
+  },
+  "missing": {
+   "bronze batch": "1 of 3",
+   "start-up": "2 of 4"
+  },
+  "met": false
+ },
+ "gold": {
+  "run": {
+   "exit_code": 0,
+   "status": "completed",
+   "run_id": 16,
+   "cut_source": "control 667ca428-1dfa-4d72-8d6e-211c69b2ec94/394",
+   "cut": {
+    "silver": 370,
+    "late": 101,
+    "dlq": 21,
+    "resolutions": 15
+   },
+   "counts": {
+    "input_silver_rows": 13511,
+    "input_late_rows": 1554,
+    "rows_without_match": 0,
+    "picks_without_patch": 0,
+    "picks_without_champion": 0,
+    "matches_total": 652,
+    "matches_complete": 607,
+    "match_results_rows": 652,
+    "champion_patch_stats_rows": 20,
+    "x_counts": {
+     "X1": 22,
+     "X2": 76,
+     "X3": 34,
+     "X4": 0
+    }
+   },
+   "duration_ms": 50511,
+   "heap_peak_bytes": 274236928,
+   "refused": null
+  },
+  "r13": "PASS"
+ },
+ "last_start_memory": {
+  "samples": 38,
+  "container_peak_gib": 1.606,
+  "container_end_gib": 1.597,
+  "jvm": {
+   "measured": true,
+   "heap_peak_bytes": 584876032,
+   "offheap_peak_bytes": 339930768,
+   "max_storage_memory_bytes": 777623961,
+   "gc_ms": 1121,
+   "uptime_ms": 74289
+  },
+  "container_state": {
+   "oom_killed": false
+  },
+  "heap_peak_gib": 0.545,
+  "gc_share": 0.0151,
+  "over_thresholds": []
+ },
+ "problems": [],
+ "result": "PASS",
+ "exit_code": 0,
+ "evidence": "data/e2e/chaos_20261221T203315Z_R1.json",
+ "total_s": 1494.2,
+ "halted": null,
+ "nmt": {
+  "measured": true,
+  "containers": {
+   "valkyrie-spark": {
+    "at_max_anon": {
+     "anon_kb": 1503484,
+     "at": "20:45:00",
+     "current_kb": 1523304,
+     "errors": [],
+     "jvms": {
+      "8": {
+       "categories": {
+        "Arena Chunk": {
+         "committed_kb": 21662,
+         "malloc_kb": 21662,
+         "malloc_peak_kb": 80493,
+         "reserved_kb": 21662
+        },
+        "Class": {
+         "committed_kb": 34443,
+         "malloc_kb": 5131,
+         "malloc_peak_kb": 5134,
+         "reserved_kb": 1053707
+        },
+        "Code": {
+         "committed_kb": 86482,
+         "malloc_kb": 5918,
+         "malloc_peak_kb": 5918,
+         "reserved_kb": 253606
+        },
+        "Compiler": {
+         "arena_kb": 884,
+         "arena_peak_kb": 79299,
+         "committed_kb": 1766,
+         "malloc_kb": 882,
+         "malloc_peak_kb": 896,
+         "reserved_kb": 1766
+        },
+        "GC": {
+         "committed_kb": 78963,
+         "malloc_kb": 22071,
+         "malloc_peak_kb": 22205,
+         "reserved_kb": 113607
+        },
+        "Internal": {
+         "committed_kb": 1774,
+         "malloc_kb": 1738,
+         "malloc_peak_kb": 1738,
+         "reserved_kb": 1774
+        },
+        "Java Heap": {
+         "committed_kb": 638976,
+         "reserved_kb": 1572864
+        },
+        "Metaspace": {
+         "committed_kb": 194072,
+         "malloc_kb": 1688,
+         "malloc_peak_kb": 1688,
+         "reserved_kb": 198296
+        },
+        "Module": {
+         "committed_kb": 1174,
+         "malloc_kb": 1174,
+         "malloc_peak_kb": 1174,
+         "reserved_kb": 1174
+        },
+        "Native Memory Tracking": {
+         "committed_kb": 18323,
+         "malloc_kb": 354,
+         "malloc_peak_kb": 354,
+         "reserved_kb": 18323
+        },
+        "Object Monitors": {
+         "committed_kb": 47,
+         "malloc_kb": 47,
+         "malloc_peak_kb": 373,
+         "reserved_kb": 47
+        },
+        "Other": {
+         "committed_kb": 3577,
+         "malloc_kb": 3577,
+         "malloc_peak_kb": 3724,
+         "reserved_kb": 3577
+        },
+        "Safepoint": {
+         "committed_kb": 8,
+         "reserved_kb": 8
+        },
+        "Serviceability": {
+         "committed_kb": 1,
+         "malloc_kb": 1,
+         "malloc_peak_kb": 1,
+         "reserved_kb": 1
+        },
+        "Shared class space": {
+         "committed_kb": 12076,
+         "reserved_kb": 16384
+        },
+        "String Deduplication": {
+         "committed_kb": 1,
+         "malloc_kb": 1,
+         "malloc_peak_kb": 1,
+         "reserved_kb": 1
+        },
+        "Symbol": {
+         "arena_kb": 967,
+         "arena_peak_kb": 967,
+         "committed_kb": 46230,
+         "malloc_kb": 45262,
+         "malloc_peak_kb": 45262,
+         "reserved_kb": 46230
+        },
+        "Synchronization": {
+         "committed_kb": 375,
+         "malloc_kb": 375,
+         "malloc_peak_kb": 380,
+         "reserved_kb": 375
+        },
+        "Thread": {
+         "arena_kb": 466,
+         "arena_peak_kb": 7178,
+         "committed_kb": 45073,
+         "malloc_kb": 703,
+         "malloc_peak_kb": 714,
+         "reserved_kb": 410905
+        },
+        "Tracing": {
+         "arena_kb": 32,
+         "arena_peak_kb": 32,
+         "committed_kb": 32,
+         "reserved_kb": 32
+        }
+       },
+       "committed_kb": 1185056,
+       "reserved_kb": 3714340,
+       "stacks_kb": 43904,
+       "threads": 401
+      }
+     },
+     "nmt_kb": 1185056,
+     "procs": [
+      {
+       "anon_kb": 36164,
+       "comm": "python3",
+       "groups": {},
+       "nmt": false,
+       "pid": 1280,
+       "ready": false,
+       "threads": 1
+      },
+      {
+       "anon_kb": 49780,
+       "comm": "python3",
+       "groups": {},
+       "nmt": false,
+       "pid": 1299,
+       "ready": false,
+       "threads": 1
+      },
+      {
+       "anon_kb": 28592,
+       "comm": "python",
+       "groups": {},
+       "nmt": false,
+       "pid": 7,
+       "ready": false,
+       "threads": 7
+      },
+      {
+       "anon_kb": 1397612,
+       "comm": "java",
+       "groups": {
+        "QueryStageCreat": 16,
+        "ResultQueryStag": 31,
+        "Thread": 11,
+        "block-manager-a": 100,
+        "block-manager-s": 100,
+        "broadcast-excha": 18,
+        "map-output-disp": 8,
+        "shuffle-exchang": 29
+       },
+       "nmt": true,
+       "pid": 8,
+       "ready": true,
+       "threads": 400
+      }
+     ],
+     "python_kb": 114536,
+     "rest_kb": 203892
+    },
+    "errors": [],
+    "failed": 0,
+    "last": {
+     "anon_kb": 1500592,
+     "at": "20:47:04",
+     "current_kb": 1515544,
+     "errors": [],
+     "jvms": {
+      "8": {
+       "categories": {
+        "Arena Chunk": {
+         "committed_kb": 13307,
+         "malloc_kb": 13307,
+         "malloc_peak_kb": 75958,
+         "reserved_kb": 13307
+        },
+        "Class": {
+         "committed_kb": 33214,
+         "malloc_kb": 4670,
+         "malloc_peak_kb": 4676,
+         "reserved_kb": 1053246
+        },
+        "Code": {
+         "committed_kb": 69476,
+         "malloc_kb": 4780,
+         "malloc_peak_kb": 4780,
+         "reserved_kb": 252468
+        },
+        "Compiler": {
+         "arena_kb": 30536,
+         "arena_peak_kb": 72347,
+         "committed_kb": 31201,
+         "malloc_kb": 665,
+         "malloc_peak_kb": 685,
+         "reserved_kb": 31201
+        },
+        "GC": {
+         "committed_kb": 83429,
+         "malloc_kb": 20653,
+         "malloc_peak_kb": 20745,
+         "reserved_kb": 112189
+        },
+        "Internal": {
+         "committed_kb": 1550,
+         "malloc_kb": 1514,
+         "malloc_peak_kb": 1514,
+         "reserved_kb": 1550
+        },
+        "Java Heap": {
+         "committed_kb": 797696,
+         "reserved_kb": 1572864
+        },
+        "Metaspace": {
+         "committed_kb": 189301,
+         "malloc_kb": 1525,
+         "malloc_peak_kb": 1525,
+         "reserved_kb": 198133
+        },
+        "Module": {
+         "committed_kb": 1098,
+         "malloc_kb": 1098,
+         "malloc_peak_kb": 1098,
+         "reserved_kb": 1098
+        },
+        "Native Memory Tracking": {
+         "committed_kb": 17847,
+         "malloc_kb": 338,
+         "malloc_peak_kb": 338,
+         "reserved_kb": 17847
+        },
+        "Object Monitors": {
+         "committed_kb": 447,
+         "malloc_kb": 447,
+         "malloc_peak_kb": 447,
+         "reserved_kb": 447
+        },
+        "Other": {
+         "committed_kb": 3285,
+         "malloc_kb": 3285,
+         "malloc_peak_kb": 3369,
+         "reserved_kb": 3285
+        },
+        "Safepoint": {
+         "committed_kb": 8,
+         "reserved_kb": 8
+        },
+        "Serviceability": {
+         "committed_kb": 1,
+         "malloc_kb": 1,
+         "malloc_peak_kb": 1,
+         "reserved_kb": 1
+        },
+        "Shared class space": {
+         "committed_kb": 12076,
+         "reserved_kb": 16384
+        },
+        "String Deduplication": {
+         "committed_kb": 1,
+         "malloc_kb": 1,
+         "malloc_peak_kb": 1,
+         "reserved_kb": 1
+        },
+        "Symbol": {
+         "arena_kb": 967,
+         "arena_peak_kb": 967,
+         "committed_kb": 46162,
+         "malloc_kb": 45195,
+         "malloc_peak_kb": 45195,
+         "reserved_kb": 46162
+        },
+        "Synchronization": {
+         "committed_kb": 376,
+         "malloc_kb": 376,
+         "malloc_peak_kb": 376,
+         "reserved_kb": 376
+        },
+        "Thread": {
+         "arena_kb": 398,
+         "arena_peak_kb": 7177,
+         "committed_kb": 37653,
+         "malloc_kb": 599,
+         "malloc_peak_kb": 612,
+         "reserved_kb": 351341
+        },
+        "Tracing": {
+         "arena_kb": 32,
+         "arena_peak_kb": 32,
+         "committed_kb": 32,
+         "reserved_kb": 32
+        }
+       },
+       "committed_kb": 1338160,
+       "reserved_kb": 3671940,
+       "stacks_kb": 36656,
+       "threads": 343
+      }
+     },
+     "nmt_kb": 1338160,
+     "procs": [
+      {
+       "anon_kb": 28408,
+       "comm": "python",
+       "groups": {},
+       "nmt": false,
+       "pid": 7,
+       "ready": false,
+       "threads": 7
+      },
+      {
+       "anon_kb": 1468028,
+       "comm": "java",
+       "groups": {
+        "QueryStageCreat": 16,
+        "ResultQueryStag": 18,
+        "SparkUI": 8,
+        "Thread": 11,
+        "block-manager-a": 84,
+        "block-manager-s": 100,
+        "map-output-disp": 8,
+        "shuffle-exchang": 19
+       },
+       "nmt": true,
+       "pid": 8,
+       "ready": true,
+       "threads": 344
+      }
+     ],
+     "python_kb": 28408,
+     "rest_kb": 134024
+    },
+    "max_committed_kb": {
+     "Arena Chunk": 30578,
+     "Class": 36550,
+     "Code": 87054,
+     "Compiler": 37695,
+     "GC": 83429,
+     "Internal": 1774,
+     "Java Heap": 797696,
+     "Metaspace": 200436,
+     "Module": 1301,
+     "Native Memory Tracking": 18651,
+     "Object Monitors": 447,
+     "Other": 6524,
+     "Safepoint": 8,
+     "Serviceability": 1,
+     "Shared class space": 12076,
+     "String Deduplication": 1,
+     "Symbol": 47104,
+     "Synchronization": 491,
+     "Thread": 45073,
+     "Tracing": 32
+    },
+    "own_kb_max": 18651,
+    "own_within_limit": true,
+    "rest_kb_max": 286194,
+    "samples": 27,
+    "samples_with_nmt": 27,
+    "thread_groups_at_max": {
+     "QueryStageCreat": 16,
+     "ResultQueryStag": 31,
+     "Thread": 12,
+     "block-manager-a": 100,
+     "block-manager-s": 100,
+     "broadcast-excha": 18,
+     "map-output-disp": 8,
+     "shuffle-exchang": 29
+    },
+    "threads_max": {
+     "java": 402,
+     "python": 7
+    }
+   }
+  },
+  "interval_s": 30.0
+ }
+}

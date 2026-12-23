@@ -1,0 +1,162 @@
+{
+ "mode": "smoke-faults",
+ "points": {
+  "after_silver": {
+   "lake_before": {
+    "bronze": {
+     "version": 393,
+     "rows": 14783,
+     "live_files": 964,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "silver": {
+     "version": 333,
+     "rows": 12671,
+     "live_files": 77,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "late": {
+     "version": 87,
+     "rows": 1466,
+     "live_files": 180,
+     "orphan_files_empty": 23,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    },
+    "control": {
+     "version": 358,
+     "rows": 352,
+     "live_files": 71,
+     "orphan_files_empty": 13,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    },
+    "dlq": {
+     "version": 17,
+     "rows": 718,
+     "live_files": 142,
+     "orphan_files_empty": 5,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "resolutions": {
+     "version": 11,
+     "rows": 337,
+     "live_files": 19,
+     "orphan_files_empty": 3,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "replays": {
+     "version": 21,
+     "rows": 18,
+     "live_files": 18,
+     "orphan_files_empty": 8,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    }
+   },
+   "pair_phase1": {
+    "seed": 1797854825963,
+    "messages": 12,
+    "ids": 12,
+    "missing_in_dlq": []
+   }
+  }
+ },
+ "order": [
+  "after_silver"
+ ],
+ "lake_start": {
+  "bronze": {
+   "version": 393,
+   "rows": 14783,
+   "live_files": 964,
+   "orphan_files_empty": 0,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "silver": {
+   "version": 333,
+   "rows": 12671,
+   "live_files": 77,
+   "orphan_files_empty": 0,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "late": {
+   "version": 87,
+   "rows": 1466,
+   "live_files": 180,
+   "orphan_files_empty": 23,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ]
+  },
+  "control": {
+   "version": 358,
+   "rows": 352,
+   "live_files": 71,
+   "orphan_files_empty": 13,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ]
+  },
+  "dlq": {
+   "version": 17,
+   "rows": 718,
+   "live_files": 142,
+   "orphan_files_empty": 5,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "resolutions": {
+   "version": 11,
+   "rows": 337,
+   "live_files": 19,
+   "orphan_files_empty": 3,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "replays": {
+   "version": 21,
+   "rows": 18,
+   "live_files": 18,
+   "orphan_files_empty": 8,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ]
+  }
+ },
+ "error": "P: offsets not contiguous: ['partition 2: run wrote 10 messages but its offsets span 2808..2837 (30 slots) -> 20 offsets in that range came from another producer (another writer was active during the run)', 'partition 3: run wrote 14 messages but its offsets span 2714..2732 (19 slots) -> 5 offsets in that range came from another producer (another writer was active during the run)']",
+ "spark_left_running": true,
+ "result": "FAIL",
+ "exit_code": 4
+}

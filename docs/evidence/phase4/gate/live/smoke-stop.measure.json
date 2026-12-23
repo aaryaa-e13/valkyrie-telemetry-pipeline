@@ -1,0 +1,182 @@
+{
+ "label": "p4-G4.07b-stop",
+ "target": "smoke-stop",
+ "exit_code": 0,
+ "seconds": 95.1,
+ "window": [
+  "2026-12-23T04:41:28.926207+00:00",
+  "2026-12-23T04:43:05.793884+00:00"
+ ],
+ "spark_started_by_this_run": true,
+ "silver_batches": 0,
+ "first_after_start_ms": null,
+ "silver_add_batch_ms": [],
+ "silver_median_ms": null,
+ "silver_max_ms": null,
+ "silver_over_10s": 0,
+ "bronze_add_batch_ms": [],
+ "steps": {
+  "batches": 0,
+  "wm_read_ms": {
+   "ms": [],
+   "median": null
+  },
+  "d_open_read_ms": {
+   "ms": [],
+   "median": null
+  },
+  "merge_ms": {
+   "ms": [],
+   "median": null
+  },
+  "cut_ms": {
+   "ms": [],
+   "median": null
+  },
+  "dlq_ms": {
+   "ms": [],
+   "median": null
+  }
+ },
+ "files_read": null,
+ "memory": {
+  "label": "p4-G4.07b-stop",
+  "container_peak_limit_gib": 2.8,
+  "samples": 34,
+  "container_peak_gib": 1.07,
+  "container_end_gib": 0.0,
+  "jvm": {
+   "measured": false,
+   "reason": "http://localhost:4040/api/v1/applications: <urlopen error [Errno 111] Connection refused>"
+  },
+  "container_state": {
+   "status": "exited",
+   "oom_killed": false,
+   "exit_code": 0
+  },
+  "over_thresholds": []
+ },
+ "containers": {
+  "containers": {
+   "valkyrie-kafka": {
+    "anon_gib": 0.562,
+    "anon_max": 602939392,
+    "at_current_max": {
+     "anon": 600666112,
+     "current": 640942080,
+     "file": 27103232
+    },
+    "at_current_max_gib": {
+     "anon": 0.559,
+     "current": 0.597,
+     "file": 0.025
+    },
+    "current_max": 640942080,
+    "file_gib": 0.025,
+    "file_max": 27111424,
+    "limit_bytes": 1073741824,
+    "name": "valkyrie-kafka",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.667,
+    "peak_max": 716361728,
+    "samples": 62,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-kafka-init-run-4cfb9c46b5aa": {
+    "anon_gib": 0.097,
+    "anon_max": 104382464,
+    "at_current_max": {
+     "anon": 104382464,
+     "current": 108716032,
+     "file": 409600
+    },
+    "at_current_max_gib": {
+     "anon": 0.097,
+     "current": 0.101,
+     "file": 0.0
+    },
+    "current_max": 108716032,
+    "file_gib": 0.0,
+    "file_max": 409600,
+    "limit_bytes": 536870912,
+    "name": "valkyrie-kafka-init-run-4cfb9c46b5aa",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 0.104,
+    "peak_max": 111624192,
+    "samples": 4,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   },
+   "valkyrie-spark": {
+    "anon_gib": 1.063,
+    "anon_max": 1141518336,
+    "at_current_max": {
+     "anon": 1135968256,
+     "current": 1151635456,
+     "file": 1982464
+    },
+    "at_current_max_gib": {
+     "anon": 1.058,
+     "current": 1.073,
+     "file": 0.002
+    },
+    "current_max": 1151635456,
+    "file_gib": 0.003,
+    "file_max": 2850816,
+    "limit_bytes": 3221225472,
+    "name": "valkyrie-spark",
+    "oom_kill_first": 0,
+    "oom_kill_last": 0,
+    "oom_kills": 0,
+    "peak_gib": 1.094,
+    "peak_max": 1174609920,
+    "samples": 48,
+    "swap_current_max": 0,
+    "swap_peak_max": 0
+   }
+  },
+  "errors": 2,
+  "laptop_sum_at": "04:43:01",
+  "laptop_sum_max_gib": 1.666,
+  "sum_of_peaks_gib": 1.865,
+  "ticks": 62
+ },
+ "nmt": {
+  "measured": true,
+  "containers": {
+   "valkyrie-spark": {
+    "at_max_anon": null,
+    "errors": [],
+    "failed": 0,
+    "last": null,
+    "max_committed_kb": {},
+    "own_kb_max": null,
+    "own_within_limit": null,
+    "rest_kb_max": null,
+    "samples": 3,
+    "samples_with_nmt": 0,
+    "series": "<left out: 3 entries>",
+    "thread_groups_at_max": {
+     "GC Thread": 8,
+     "QueryStageCreat": 16,
+     "ResultQueryStag": 12,
+     "Thread": 10,
+     "block-manager-a": 50,
+     "block-manager-s": 75,
+     "map-output-disp": 8,
+     "shuffle-exchang": 12
+    },
+    "threads_max": {
+     "java": 260,
+     "python": 4
+    }
+   }
+  },
+  "interval_s": 30.0
+ }
+}

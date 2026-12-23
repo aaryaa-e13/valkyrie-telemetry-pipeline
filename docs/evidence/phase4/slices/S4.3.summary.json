@@ -1,0 +1,38 @@
+{
+ "scenario": "smoke-stop",
+ "fresh": true,
+ "result": "PASS",
+ "exit_code": 0,
+ "evidence": "data/e2e/smoke_stop_20261220T194638Z_fresh.json",
+ "stops": [
+  {
+   "at": 5.0,
+   "exit": 0,
+   "landed": "JVM start",
+   "seen_s": 5.3,
+   "stop_s": 5.82
+  },
+  {
+   "at": 20.0,
+   "exit": 0,
+   "landed": "bronze prepare",
+   "seen_s": 20.33,
+   "stop_s": 5.51
+  },
+  {
+   "at": 40.0,
+   "exit": 0,
+   "landed": "running",
+   "seen_s": 40.39,
+   "stop_s": 5.35
+  },
+  {
+   "at": null,
+   "exit": 0,
+   "landed": "running",
+   "seen_s": 38.79,
+   "stop_s": 2.54
+  }
+ ],
+ "total_s": 133.2
+}

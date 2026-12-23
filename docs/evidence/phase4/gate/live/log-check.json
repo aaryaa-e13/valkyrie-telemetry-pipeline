@@ -1,0 +1,145 @@
+{
+ "complete": 10,
+ "lake": "data/lake",
+ "of": 10,
+ "protected": 10,
+ "tables": {
+  "bronze": {
+   "complete": true,
+   "json_commits": 590,
+   "newest": 589,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    350
+   ],
+   "protected": true,
+   "temp_files": []
+  },
+  "champion_patch_stats": {
+   "complete": true,
+   "json_commits": 22,
+   "newest": 21,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    13
+   ],
+   "protected": true,
+   "temp_files": []
+  },
+  "control": {
+   "complete": true,
+   "json_commits": 494,
+   "newest": 493,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    320
+   ],
+   "protected": true,
+   "temp_files": []
+  },
+  "dlq": {
+   "complete": true,
+   "json_commits": 27,
+   "newest": 26,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    16
+   ],
+   "protected": true,
+   "temp_files": []
+  },
+  "gold_runs": {
+   "complete": true,
+   "json_commits": 46,
+   "newest": 45,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    29
+   ],
+   "protected": true,
+   "temp_files": []
+  },
+  "late": {
+   "complete": true,
+   "json_commits": 130,
+   "newest": 129,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    78
+   ],
+   "protected": true,
+   "temp_files": [
+    "..00000000000000000100.json.380c0db5-2f95-499b-989a-4d5ba55b1762.tmp.crc",
+    ".00000000000000000100.json.380c0db5-2f95-499b-989a-4d5ba55b1762.tmp"
+   ]
+  },
+  "match_results": {
+   "complete": true,
+   "json_commits": 22,
+   "newest": 21,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    13
+   ],
+   "protected": true,
+   "temp_files": []
+  },
+  "replays": {
+   "complete": true,
+   "json_commits": 26,
+   "newest": 25,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    21
+   ],
+   "protected": true,
+   "temp_files": []
+  },
+  "resolutions": {
+   "complete": true,
+   "json_commits": 20,
+   "newest": 19,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    10
+   ],
+   "protected": true,
+   "temp_files": []
+  },
+  "silver": {
+   "complete": true,
+   "json_commits": 449,
+   "newest": 448,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    299
+   ],
+   "protected": true,
+   "temp_files": [
+    "..00000000000000000371.json.e8eeb1ac-32d6-4a9b-9c04-fa99e585bd27.tmp.crc",
+    ".00000000000000000371.json.e8eeb1ac-32d6-4a9b-9c04-fa99e585bd27.tmp"
+   ]
+  }
+ },
+ "temp_files": 4,
+ "temp_files_by_table": {
+  "late": [
+   "..00000000000000000100.json.380c0db5-2f95-499b-989a-4d5ba55b1762.tmp.crc",
+   ".00000000000000000100.json.380c0db5-2f95-499b-989a-4d5ba55b1762.tmp"
+  ],
+  "silver": [
+   "..00000000000000000371.json.e8eeb1ac-32d6-4a9b-9c04-fa99e585bd27.tmp.crc",
+   ".00000000000000000371.json.e8eeb1ac-32d6-4a9b-9c04-fa99e585bd27.tmp"
+  ]
+ }
+}

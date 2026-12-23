@@ -1,0 +1,1295 @@
+{
+ "mode": "chaos",
+ "round": 5,
+ "seed": 20261225,
+ "started": "20261222T092618Z",
+ "data": "broker stops",
+ "nmt_on": true,
+ "stops": [
+  {
+   "i": 1,
+   "when": "while the simulator sends",
+   "how": "SIGKILL, then docker start",
+   "delay_s": 50.54,
+   "hold_s": 6.14,
+   "still_sending": true,
+   "started_before": "2026-12-22T09:24:53.391466702Z",
+   "end_before": {
+    "0": 2530,
+    "1": 2305,
+    "2": 3121,
+    "3": 3007,
+    "4": 2408,
+    "5": 2862
+   },
+   "sent_at": 1797931684.8746421,
+   "down_at": 1797931685.4681237,
+   "answered_at": 1797931712.5913777,
+   "answered_after_s": 27.72,
+   "exit_codes": [
+    137
+   ],
+   "oom": false,
+   "started_after": "2026-12-22T09:28:11.816626523Z",
+   "end_after": {
+    "0": 2530,
+    "1": 2305,
+    "2": 3121,
+    "3": 3007,
+    "4": 2408,
+    "5": 2862
+   },
+   "over_outage_limit": false,
+   "exit_after_s": 0.59,
+   "producer": {
+    "exercised": true,
+    "messages_that_waited": 14,
+    "longest_wait_s": 27.14
+   }
+  },
+  {
+   "i": 2,
+   "when": "while the simulator sends",
+   "how": "docker restart",
+   "delay_s": 45.54,
+   "hold_s": 0.0,
+   "still_sending": true,
+   "started_before": "2026-12-22T09:28:11.816626523Z",
+   "end_before": {
+    "0": 2540,
+    "1": 2305,
+    "2": 3135,
+    "3": 3019,
+    "4": 2422,
+    "5": 2862
+   },
+   "sent_at": 1797931759.214254,
+   "down_at": 1797931761.524483,
+   "answered_at": 1797931771.4445298,
+   "answered_after_s": 12.23,
+   "exit_codes": [
+    143
+   ],
+   "oom": false,
+   "started_after": "2026-12-22T09:29:21.579727935Z",
+   "end_after": {
+    "0": 2540,
+    "1": 2305,
+    "2": 3135,
+    "3": 3019,
+    "4": 2422,
+    "5": 2862
+   },
+   "over_outage_limit": false,
+   "exit_after_s": 2.31,
+   "producer": {
+    "exercised": true,
+    "messages_that_waited": 9,
+    "longest_wait_s": 9.85
+   }
+  },
+  {
+   "i": 3,
+   "when": "while the simulator sends",
+   "how": "SIGKILL, then docker start",
+   "delay_s": 30.19,
+   "hold_s": 0.02,
+   "still_sending": true,
+   "started_before": "2026-12-22T09:29:21.579727935Z",
+   "end_before": {
+    "0": 2549,
+    "1": 2305,
+    "2": 3138,
+    "3": 3023,
+    "4": 2430,
+    "5": 2862
+   },
+   "sent_at": 1797931802.7010555,
+   "down_at": 1797931803.2510161,
+   "answered_at": 1797931821.9268014,
+   "answered_after_s": 19.23,
+   "exit_codes": [
+    137
+   ],
+   "oom": false,
+   "started_after": "2026-12-22T09:30:03.463694326Z",
+   "end_after": {
+    "0": 2549,
+    "1": 2305,
+    "2": 3138,
+    "3": 3023,
+    "4": 2430,
+    "5": 2862
+   },
+   "over_outage_limit": false,
+   "exit_after_s": 0.55,
+   "producer": {
+    "exercised": true,
+    "messages_that_waited": 14,
+    "longest_wait_s": 17.14
+   }
+  },
+  {
+   "i": 4,
+   "when": "while the job reads a backlog",
+   "how": "SIGKILL, then docker start",
+   "delay_s": 2.25,
+   "hold_s": 8.16,
+   "unread": 13,
+   "started_before": "2026-12-22T09:30:03.463694326Z",
+   "end_before": {
+    "0": 2582,
+    "1": 2305,
+    "2": 3176,
+    "3": 3056,
+    "4": 2463,
+    "5": 2868
+   },
+   "sent_at": 1797932161.3082714,
+   "down_at": 1797932161.78023,
+   "answered_at": 1797932187.9608405,
+   "answered_after_s": 26.65,
+   "exit_codes": [
+    137
+   ],
+   "oom": false,
+   "started_after": "2026-12-22T09:36:10.115290028Z",
+   "end_after": {
+    "0": 2582,
+    "1": 2305,
+    "2": 3176,
+    "3": 3056,
+    "4": 2463,
+    "5": 2868
+   },
+   "over_outage_limit": false,
+   "exit_after_s": 0.47
+  },
+  {
+   "i": 5,
+   "when": "while the job reads a backlog",
+   "how": "docker restart",
+   "delay_s": 0.45,
+   "hold_s": 0.0,
+   "unread": 12,
+   "started_before": "2026-12-22T09:36:10.115290028Z",
+   "end_before": {
+    "0": 2582,
+    "1": 2305,
+    "2": 3176,
+    "3": 3056,
+    "4": 2469,
+    "5": 2874
+   },
+   "sent_at": 1797932260.9685438,
+   "down_at": 1797932263.0258536,
+   "answered_at": 1797932271.4966426,
+   "answered_after_s": 10.53,
+   "exit_codes": [
+    143
+   ],
+   "oom": false,
+   "started_after": "2026-12-22T09:37:43.074716607Z",
+   "end_after": {
+    "0": 2582,
+    "1": 2305,
+    "2": 3176,
+    "3": 3056,
+    "4": 2469,
+    "5": 2874
+   },
+   "over_outage_limit": false,
+   "exit_after_s": 2.06
+  },
+  {
+   "i": 6,
+   "when": "while the job reads a backlog",
+   "how": "docker restart",
+   "delay_s": 3.82,
+   "hold_s": 0.0,
+   "unread": 10,
+   "started_before": "2026-12-22T09:37:43.074716607Z",
+   "end_before": {
+    "0": 2582,
+    "1": 2305,
+    "2": 3176,
+    "3": 3066,
+    "4": 2469,
+    "5": 2874
+   },
+   "sent_at": 1797932354.0780234,
+   "down_at": 1797932356.1978202,
+   "answered_at": 1797932366.388162,
+   "answered_after_s": 12.31,
+   "exit_codes": [
+    143
+   ],
+   "oom": false,
+   "started_after": "2026-12-22T09:39:16.235999938Z",
+   "end_after": {
+    "0": 2582,
+    "1": 2305,
+    "2": 3176,
+    "3": 3066,
+    "4": 2469,
+    "5": 2874
+   },
+   "over_outage_limit": false,
+   "exit_after_s": 2.12
+  }
+ ],
+ "planned_stops": 6,
+ "job_starts": [
+  {
+   "started_at": 1797931584.330299,
+   "refused": [],
+   "not_started": null,
+   "ended": null,
+   "memory": {
+    "samples": 253,
+    "container_peak_gib": 2.705,
+    "container_end_gib": 2.559,
+    "jvm": {
+     "measured": true,
+     "heap_peak_bytes": 1445960992,
+     "offheap_peak_bytes": 453705368,
+     "max_storage_memory_bytes": 777623961,
+     "gc_ms": 11034,
+     "uptime_ms": 522178
+    },
+    "container_state": {
+     "oom_killed": false
+    },
+    "heap_peak_gib": 1.347,
+    "gc_share": 0.0211,
+    "over_thresholds": []
+   }
+  },
+  {
+   "started_at": 1797932118.479601,
+   "refused": [],
+   "not_started": null,
+   "ended": null,
+   "memory": {
+    "samples": 45,
+    "container_peak_gib": 1.384,
+    "container_end_gib": 1.378,
+    "jvm": {
+     "measured": true,
+     "heap_peak_bytes": 511089264,
+     "offheap_peak_bytes": 342412984,
+     "max_storage_memory_bytes": 777623961,
+     "gc_ms": 895,
+     "uptime_ms": 90051
+    },
+    "container_state": {
+     "oom_killed": false
+    },
+    "heap_peak_gib": 0.476,
+    "gc_share": 0.0099,
+    "over_thresholds": []
+   }
+  },
+  {
+   "started_at": 1797932219.704819,
+   "refused": [],
+   "not_started": null,
+   "ended": null,
+   "memory": {
+    "samples": 39,
+    "container_peak_gib": 1.488,
+    "container_end_gib": 1.487,
+    "jvm": {
+     "measured": true,
+     "heap_peak_bytes": 528654336,
+     "offheap_peak_bytes": 337246424,
+     "max_storage_memory_bytes": 777623961,
+     "gc_ms": 978,
+     "uptime_ms": 73615
+    },
+    "container_state": {
+     "oom_killed": false
+    },
+    "heap_peak_gib": 0.492,
+    "gc_share": 0.0133,
+    "over_thresholds": []
+   }
+  },
+  {
+   "started_at": 1797932308.763645,
+   "refused": [],
+   "not_started": null,
+   "ended": null,
+   "memory": {
+    "samples": 37,
+    "container_peak_gib": 1.322,
+    "container_end_gib": 1.224,
+    "jvm": {
+     "measured": true,
+     "heap_peak_bytes": 488241072,
+     "offheap_peak_bytes": 335597816,
+     "max_storage_memory_bytes": 777623961,
+     "gc_ms": 1091,
+     "uptime_ms": 73782
+    },
+    "container_state": {
+     "oom_killed": false
+    },
+    "heap_peak_gib": 0.455,
+    "gc_share": 0.0148,
+    "over_thresholds": []
+   }
+  }
+ ],
+ "pre": {
+  "kafka_end": {
+   "0": 2512,
+   "1": 2305,
+   "2": 3107,
+   "3": 2988,
+   "4": 2389,
+   "5": 2862
+  },
+  "silver_consumed_bronze_version": 476
+ },
+ "before": {
+  "silver": {
+   "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+   "P": 405,
+   "C": 405,
+   "T": 405,
+   "txn_known": true
+  },
+  "bronze": {
+   "query_id": "f0ffa9c0-09c2-4cf0-8205-7c60a0a12103",
+   "planned": 474,
+   "committed": 474
+  },
+  "versions": {
+   "bronze": 476,
+   "silver": 380,
+   "late": 104,
+   "dlq": 22,
+   "control": 412,
+   "resolutions": 16,
+   "replays": 23,
+   "gold_runs": 39,
+   "match_results": 18,
+   "champion_patch_stats": 18
+  }
+ },
+ "tables_before": {
+  "bronze": {
+   "version": 476,
+   "rows": 16163,
+   "live_files": 1168,
+   "orphan_files_empty": 0,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [],
+   "orphan_files_unreadable": 0,
+   "unreadable_orphans": []
+  },
+  "silver": {
+   "version": 380,
+   "rows": 13803,
+   "live_files": 125,
+   "orphan_files_empty": 0,
+   "orphan_files_with_rows": 1,
+   "orphan_rows": 20,
+   "log_other_files": [
+    ".00000000000000000371.json.e8eeb1ac-32d6-4a9b-9c04-fa99e585bd27.tmp"
+   ],
+   "orphan_files_unreadable": 0,
+   "unreadable_orphans": []
+  },
+  "late": {
+   "version": 104,
+   "rows": 1564,
+   "live_files": 225,
+   "orphan_files_empty": 41,
+   "orphan_files_with_rows": 1,
+   "orphan_rows": 1,
+   "log_other_files": [
+    "_last_vacuum_info",
+    ".00000000000000000100.json.380c0db5-2f95-499b-989a-4d5ba55b1762.tmp"
+   ],
+   "orphan_files_unreadable": 0,
+   "unreadable_orphans": []
+  },
+  "control": {
+   "version": 412,
+   "rows": 406,
+   "live_files": 125,
+   "orphan_files_empty": 13,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ],
+   "orphan_files_unreadable": 2,
+   "unreadable_orphans": [
+    "part-00000-a91f78ac-b741-4383-b8d1-2af3b9ac25cd-c000.snappy.parquet",
+    "part-00000-c7e1a9b5-2d7d-452a-ba31-09a7af133497-c000.snappy.parquet"
+   ]
+  },
+  "dlq": {
+   "version": 22,
+   "rows": 832,
+   "live_files": 182,
+   "orphan_files_empty": 9,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [],
+   "orphan_files_unreadable": 0,
+   "unreadable_orphans": []
+  },
+  "resolutions": {
+   "version": 16,
+   "rows": 419,
+   "live_files": 27,
+   "orphan_files_empty": 6,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [],
+   "orphan_files_unreadable": 0,
+   "unreadable_orphans": []
+  },
+  "replays": {
+   "version": 23,
+   "rows": 20,
+   "live_files": 20,
+   "orphan_files_empty": 10,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ],
+   "orphan_files_unreadable": 0,
+   "unreadable_orphans": []
+  }
+ },
+ "delivery_records": 274,
+ "at_rest_after_s": 19.6,
+ "final_stop": {
+  "exit_code": 0,
+  "oom_killed": false
+ },
+ "not_idle": [],
+ "lake_problems": [],
+ "runs": [
+  {
+   "name": "long run",
+   "manifest": "manifests/run_20261222T092713Z_seed2026122501.json",
+   "counts": {
+    "run": "long run",
+    "expected": 257,
+    "found": 257,
+    "missing": 0,
+    "missing_examples": [],
+    "twice": 0,
+    "twice_examples": [],
+    "open_in_dlq": 0,
+    "messages": 274,
+    "bronze_rows": 274
+   },
+   "verify_exit": 0,
+   "rules": {
+    "result": "PASS",
+    "R0": "PASS",
+    "silver": "PASS",
+    "R4": "not checkable: labels may not hold ((a) 31 silver batches; (b) own span: own_max >= min_t + W (margin -319047 ms); (c) max keep wait 68271 ms >= W)",
+    "R5": "not checkable: labels may not hold ((a) 31 silver batches; (b) own span: own_max >= min_t + W (margin -319047 ms); (c) max keep wait 68271 ms >= W)",
+    "R6a": "PASS",
+    "R6b": "PASS",
+    "R6c": "PASS",
+    "R6d": "PASS",
+    "R8": "PASS",
+    "R9": "PASS",
+    "R10a": "PASS",
+    "R10b": "PASS",
+    "R10c": "PASS",
+    "R10d": "PASS",
+    "R11": "not checkable: 17 ids have more than one bronze copy (copies may sit in different batches): ['0cffa77c-5495-5520-ae10-64e2bf957769', '2d94dbf0-44dc-5989-8565-a7e835988fa2', '3126ef31-a20c-5b6b-8450-03ea0bcd333a', '32de5a07-1fbd-5bf3-9bc5-51a33a382fe6', '41d065d7-704a-5067-b46f-904683c7745b']",
+    "R14": "PASS",
+    "R12": "PASS",
+    "R15": "not checkable: the run has no bad copies (lake-wide: 61 valid_copy resolutions consistent)",
+    "R12_parts": {
+     "R12a": 0,
+     "R12b": 0,
+     "R12c": 0,
+     "R12d": 0,
+     "R12e": 0,
+     "R12f": 0,
+     "R12g": 0,
+     "R12h": 0,
+     "R12i": 0
+    },
+    "R12_unreadable_cuts": [],
+    "R13_parts": null
+   },
+   "not_checkable": {
+    "R4": "not checkable: labels may not hold ((a) 31 silver batches; (b) own span: own_max >= min_t + W (margin -319047 ms); (c) max keep wait 68271 ms >= W)",
+    "R5": "not checkable: labels may not hold ((a) 31 silver batches; (b) own span: own_max >= min_t + W (margin -319047 ms); (c) max keep wait 68271 ms >= W)",
+    "R11": "not checkable: 17 ids have more than one bronze copy (copies may sit in different batches): ['0cffa77c-5495-5520-ae10-64e2bf957769', '2d94dbf0-44dc-5989-8565-a7e835988fa2', '3126ef31-a20c-5b6b-8450-03ea0bcd333a', '32de5a07-1fbd-5bf3-9bc5-51a33a382fe6', '41d065d7-704a-5067-b46f-904683c7745b']",
+    "R15": "not checkable: the run has no bad copies (lake-wide: 61 valid_copy resolutions consistent)"
+   },
+   "in_silver": 245,
+   "in_late": 12,
+   "failed_deliveries": 0,
+   "kafka": {
+    "run": "long run",
+    "acknowledged_messages": 274,
+    "in_kafka": 274,
+    "ids_missing_in_kafka": 0,
+    "missing_in_kafka_examples": [],
+    "of_these_in_the_lake": 0,
+    "ids_in_kafka_not_in_the_lake": 0,
+    "not_in_the_lake_examples": []
+   }
+  },
+  {
+   "name": "smoke-config run 1",
+   "manifest": "manifests/run_20261222T093517Z_seed2026122502.json",
+   "counts": {
+    "run": "smoke-config run 1",
+    "expected": 13,
+    "found": 13,
+    "missing": 0,
+    "missing_examples": [],
+    "twice": 0,
+    "twice_examples": [],
+    "open_in_dlq": 0,
+    "messages": 13,
+    "bronze_rows": 13
+   },
+   "verify_exit": 0,
+   "rules": {
+    "result": "PASS",
+    "R0": "PASS",
+    "silver": "PASS",
+    "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -170197 ms)",
+    "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -170197 ms)",
+    "R6a": "PASS",
+    "R6b": "PASS",
+    "R6c": "PASS",
+    "R6d": "PASS",
+    "R8": "PASS",
+    "R9": "PASS",
+    "R10a": "PASS",
+    "R10b": "PASS",
+    "R10c": "PASS",
+    "R10d": "PASS",
+    "R11": "PASS",
+    "R14": "PASS",
+    "R12": "PASS",
+    "R15": "not checkable: the run has no bad copies (lake-wide: 61 valid_copy resolutions consistent)",
+    "R12_parts": {
+     "R12a": 0,
+     "R12b": 0,
+     "R12c": 0,
+     "R12d": 0,
+     "R12e": 0,
+     "R12f": 0,
+     "R12g": 0,
+     "R12h": 0,
+     "R12i": 0
+    },
+    "R12_unreadable_cuts": [],
+    "R13_parts": null
+   },
+   "not_checkable": {
+    "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -170197 ms)",
+    "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -170197 ms)",
+    "R15": "not checkable: the run has no bad copies (lake-wide: 61 valid_copy resolutions consistent)"
+   },
+   "in_silver": 13,
+   "in_late": 0,
+   "failed_deliveries": 0,
+   "kafka": {
+    "run": "smoke-config run 1",
+    "acknowledged_messages": 13,
+    "in_kafka": 13,
+    "ids_missing_in_kafka": 0,
+    "missing_in_kafka_examples": [],
+    "of_these_in_the_lake": 0,
+    "ids_in_kafka_not_in_the_lake": 0,
+    "not_in_the_lake_examples": []
+   }
+  },
+  {
+   "name": "smoke-config run 2",
+   "manifest": "manifests/run_20261222T093658Z_seed2026122503.json",
+   "counts": {
+    "run": "smoke-config run 2",
+    "expected": 12,
+    "found": 12,
+    "missing": 0,
+    "missing_examples": [],
+    "twice": 0,
+    "twice_examples": [],
+    "open_in_dlq": 0,
+    "messages": 12,
+    "bronze_rows": 12
+   },
+   "verify_exit": 0,
+   "rules": {
+    "result": "PASS",
+    "R0": "PASS",
+    "silver": "PASS",
+    "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -68103 ms)",
+    "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -68103 ms)",
+    "R6a": "PASS",
+    "R6b": "PASS",
+    "R6c": "PASS",
+    "R6d": "PASS",
+    "R8": "PASS",
+    "R9": "PASS",
+    "R10a": "PASS",
+    "R10b": "PASS",
+    "R10c": "PASS",
+    "R10d": "PASS",
+    "R11": "PASS",
+    "R14": "PASS",
+    "R12": "PASS",
+    "R15": "not checkable: the run has no bad copies (lake-wide: 61 valid_copy resolutions consistent)",
+    "R12_parts": {
+     "R12a": 0,
+     "R12b": 0,
+     "R12c": 0,
+     "R12d": 0,
+     "R12e": 0,
+     "R12f": 0,
+     "R12g": 0,
+     "R12h": 0,
+     "R12i": 0
+    },
+    "R12_unreadable_cuts": [],
+    "R13_parts": null
+   },
+   "not_checkable": {
+    "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -68103 ms)",
+    "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -68103 ms)",
+    "R15": "not checkable: the run has no bad copies (lake-wide: 61 valid_copy resolutions consistent)"
+   },
+   "in_silver": 12,
+   "in_late": 0,
+   "failed_deliveries": 0,
+   "kafka": {
+    "run": "smoke-config run 2",
+    "acknowledged_messages": 12,
+    "in_kafka": 12,
+    "ids_missing_in_kafka": 0,
+    "missing_in_kafka_examples": [],
+    "of_these_in_the_lake": 0,
+    "ids_in_kafka_not_in_the_lake": 0,
+    "not_in_the_lake_examples": []
+   }
+  },
+  {
+   "name": "smoke-config run 3",
+   "manifest": "manifests/run_20261222T093827Z_seed2026122504.json",
+   "counts": {
+    "run": "smoke-config run 3",
+    "expected": 10,
+    "found": 10,
+    "missing": 0,
+    "missing_examples": [],
+    "twice": 0,
+    "twice_examples": [],
+    "open_in_dlq": 0,
+    "messages": 10,
+    "bronze_rows": 10
+   },
+   "verify_exit": 0,
+   "rules": {
+    "result": "PASS",
+    "R0": "PASS",
+    "silver": "PASS",
+    "R4": "PASS",
+    "R5": "PASS",
+    "R6a": "PASS",
+    "R6b": "PASS",
+    "R6c": "PASS",
+    "R6d": "PASS",
+    "R8": "PASS",
+    "R9": "PASS",
+    "R10a": "PASS",
+    "R10b": "PASS",
+    "R10c": "PASS",
+    "R10d": "PASS",
+    "R11": "PASS",
+    "R14": "PASS",
+    "R12": "PASS",
+    "R15": "not checkable: the run has no bad copies (lake-wide: 61 valid_copy resolutions consistent)",
+    "R12_parts": {
+     "R12a": 0,
+     "R12b": 0,
+     "R12c": 0,
+     "R12d": 0,
+     "R12e": 0,
+     "R12f": 0,
+     "R12g": 0,
+     "R12h": 0,
+     "R12i": 0
+    },
+    "R12_unreadable_cuts": [],
+    "R13_parts": null
+   },
+   "not_checkable": {
+    "R15": "not checkable: the run has no bad copies (lake-wide: 61 valid_copy resolutions consistent)"
+   },
+   "in_silver": 10,
+   "in_late": 0,
+   "failed_deliveries": 0,
+   "kafka": {
+    "run": "smoke-config run 3",
+    "acknowledged_messages": 10,
+    "in_kafka": 10,
+    "ids_missing_in_kafka": 0,
+    "missing_in_kafka_examples": [],
+    "of_these_in_the_lake": 0,
+    "ids_in_kafka_not_in_the_lake": 0,
+    "not_in_the_lake_examples": []
+   }
+  }
+ ],
+ "gold_problems": [],
+ "gold": {
+  "run": {
+   "exit_code": 0,
+   "status": "completed",
+   "run_id": 19,
+   "cut_source": "control 667ca428-1dfa-4d72-8d6e-211c69b2ec94/439",
+   "cut": {
+    "silver": 409,
+    "late": 115,
+    "dlq": 22,
+    "resolutions": 16
+   },
+   "counts": {
+    "input_silver_rows": 14083,
+    "input_late_rows": 1576,
+    "rows_without_match": 0,
+    "picks_without_patch": 0,
+    "picks_without_champion": 0,
+    "matches_total": 677,
+    "matches_complete": 632,
+    "match_results_rows": 677,
+    "champion_patch_stats_rows": 20,
+    "x_counts": {
+     "X1": 22,
+     "X2": 76,
+     "X3": 34,
+     "X4": 0
+    }
+   },
+   "duration_ms": 49284,
+   "heap_peak_bytes": 460764856,
+   "refused": null
+  },
+  "r13": "PASS"
+ },
+ "tables_after": {
+  "bronze": {
+   "version": 522,
+   "rows": 16472,
+   "live_files": 1294,
+   "orphan_files_empty": 0,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [],
+   "orphan_files_unreadable": 0,
+   "unreadable_orphans": []
+  },
+  "silver": {
+   "version": 409,
+   "rows": 14083,
+   "live_files": 154,
+   "orphan_files_empty": 0,
+   "orphan_files_with_rows": 1,
+   "orphan_rows": 20,
+   "log_other_files": [
+    ".00000000000000000371.json.e8eeb1ac-32d6-4a9b-9c04-fa99e585bd27.tmp"
+   ],
+   "orphan_files_unreadable": 0,
+   "unreadable_orphans": []
+  },
+  "late": {
+   "version": 115,
+   "rows": 1576,
+   "live_files": 237,
+   "orphan_files_empty": 51,
+   "orphan_files_with_rows": 1,
+   "orphan_rows": 1,
+   "log_other_files": [
+    "_last_vacuum_info",
+    ".00000000000000000100.json.380c0db5-2f95-499b-989a-4d5ba55b1762.tmp"
+   ],
+   "orphan_files_unreadable": 0,
+   "unreadable_orphans": []
+  },
+  "control": {
+   "version": 446,
+   "rows": 440,
+   "live_files": 159,
+   "orphan_files_empty": 13,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ],
+   "orphan_files_unreadable": 2,
+   "unreadable_orphans": [
+    "part-00000-a91f78ac-b741-4383-b8d1-2af3b9ac25cd-c000.snappy.parquet",
+    "part-00000-c7e1a9b5-2d7d-452a-ba31-09a7af133497-c000.snappy.parquet"
+   ]
+  },
+  "dlq": {
+   "version": 22,
+   "rows": 832,
+   "live_files": 182,
+   "orphan_files_empty": 9,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [],
+   "orphan_files_unreadable": 0,
+   "unreadable_orphans": []
+  },
+  "resolutions": {
+   "version": 16,
+   "rows": 419,
+   "live_files": 27,
+   "orphan_files_empty": 6,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [],
+   "orphan_files_unreadable": 0,
+   "unreadable_orphans": []
+  },
+  "replays": {
+   "version": 23,
+   "rows": 20,
+   "live_files": 20,
+   "orphan_files_empty": 10,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ],
+   "orphan_files_unreadable": 0,
+   "unreadable_orphans": []
+  }
+ },
+ "problems": [],
+ "nmt": {
+  "measured": true,
+  "containers": {
+   "valkyrie-spark": {
+    "at_max_anon": {
+     "anon_kb": 2800412,
+     "at": "09:33:28",
+     "current_kb": 2841828,
+     "errors": [],
+     "jvms": {
+      "8": {
+       "categories": {
+        "Arena Chunk": {
+         "committed_kb": 1523,
+         "malloc_kb": 1523,
+         "malloc_peak_kb": 84000,
+         "reserved_kb": 1523
+        },
+        "Class": {
+         "committed_kb": 39781,
+         "malloc_kb": 6501,
+         "malloc_peak_kb": 10330,
+         "reserved_kb": 1055077
+        },
+        "Code": {
+         "committed_kb": 155630,
+         "malloc_kb": 9794,
+         "malloc_peak_kb": 11514,
+         "reserved_kb": 257482
+        },
+        "Compiler": {
+         "arena_kb": 165,
+         "arena_peak_kb": 81814,
+         "committed_kb": 1033,
+         "malloc_kb": 868,
+         "malloc_peak_kb": 1049,
+         "reserved_kb": 1033
+        },
+        "GC": {
+         "committed_kb": 117659,
+         "malloc_kb": 26351,
+         "malloc_peak_kb": 27158,
+         "reserved_kb": 117887
+        },
+        "Internal": {
+         "committed_kb": 2582,
+         "malloc_kb": 2546,
+         "malloc_peak_kb": 2610,
+         "reserved_kb": 2582
+        },
+        "Java Heap": {
+         "committed_kb": 1566720,
+         "reserved_kb": 1572864
+        },
+        "Metaspace": {
+         "committed_kb": 226896,
+         "malloc_kb": 2384,
+         "malloc_peak_kb": 2756,
+         "reserved_kb": 264528
+        },
+        "Module": {
+         "committed_kb": 1642,
+         "malloc_kb": 1642,
+         "malloc_peak_kb": 3704,
+         "reserved_kb": 1642
+        },
+        "Native Memory Tracking": {
+         "committed_kb": 20787,
+         "malloc_kb": 532,
+         "malloc_peak_kb": 552,
+         "reserved_kb": 20787
+        },
+        "Object Monitors": {
+         "committed_kb": 21,
+         "malloc_kb": 21,
+         "malloc_peak_kb": 466,
+         "reserved_kb": 21
+        },
+        "Other": {
+         "committed_kb": 11995,
+         "malloc_kb": 11995,
+         "malloc_peak_kb": 12007,
+         "reserved_kb": 11995
+        },
+        "Safepoint": {
+         "committed_kb": 8,
+         "reserved_kb": 8
+        },
+        "Serviceability": {
+         "committed_kb": 1,
+         "malloc_kb": 1,
+         "malloc_peak_kb": 1,
+         "reserved_kb": 1
+        },
+        "Shared class space": {
+         "committed_kb": 12076,
+         "reserved_kb": 16384
+        },
+        "String Deduplication": {
+         "committed_kb": 1,
+         "malloc_kb": 1,
+         "malloc_peak_kb": 1,
+         "reserved_kb": 1
+        },
+        "Symbol": {
+         "arena_kb": 967,
+         "arena_peak_kb": 967,
+         "committed_kb": 47518,
+         "malloc_kb": 46551,
+         "malloc_peak_kb": 46751,
+         "reserved_kb": 47518
+        },
+        "Synchronization": {
+         "committed_kb": 447,
+         "malloc_kb": 447,
+         "malloc_peak_kb": 646,
+         "reserved_kb": 447
+        },
+        "Thread": {
+         "arena_kb": 658,
+         "arena_peak_kb": 7177,
+         "committed_kb": 64027,
+         "malloc_kb": 990,
+         "malloc_peak_kb": 1039,
+         "reserved_kb": 574607
+        },
+        "Tracing": {
+         "arena_kb": 32,
+         "arena_peak_kb": 32,
+         "committed_kb": 32,
+         "reserved_kb": 32
+        }
+       },
+       "committed_kb": 2270379,
+       "reserved_kb": 3946419,
+       "stacks_kb": 62380,
+       "threads": 563
+      }
+     },
+     "nmt_kb": 2270379,
+     "procs": [
+      {
+       "anon_kb": 36172,
+       "comm": "python3",
+       "groups": {},
+       "nmt": false,
+       "pid": 1671,
+       "ready": false,
+       "threads": 1
+      },
+      {
+       "anon_kb": 49836,
+       "comm": "python3",
+       "groups": {},
+       "nmt": false,
+       "pid": 1690,
+       "ready": false,
+       "threads": 1
+      },
+      {
+       "anon_kb": 29156,
+       "comm": "python",
+       "groups": {},
+       "nmt": false,
+       "pid": 7,
+       "ready": false,
+       "threads": 7
+      },
+      {
+       "anon_kb": 2693936,
+       "comm": "java",
+       "groups": {
+        "QueryStageCreat": 16,
+        "ResultQueryStag": 87,
+        "Thread": 12,
+        "block-manager-a": 100,
+        "block-manager-s": 100,
+        "broadcast-excha": 60,
+        "map-output-disp": 8,
+        "shuffle-exchang": 87
+       },
+       "nmt": true,
+       "pid": 8,
+       "ready": true,
+       "threads": 563
+      }
+     ],
+     "python_kb": 115164,
+     "rest_kb": 414869
+    },
+    "errors": [],
+    "failed": 0,
+    "last": {
+     "anon_kb": 1289584,
+     "at": "09:39:36",
+     "current_kb": 1308244,
+     "errors": [],
+     "jvms": {
+      "8": {
+       "categories": {
+        "Arena Chunk": {
+         "committed_kb": 8866,
+         "malloc_kb": 8866,
+         "malloc_peak_kb": 77469,
+         "reserved_kb": 8866
+        },
+        "Class": {
+         "committed_kb": 34904,
+         "malloc_kb": 5272,
+         "malloc_peak_kb": 5278,
+         "reserved_kb": 1053848
+        },
+        "Code": {
+         "committed_kb": 82050,
+         "malloc_kb": 5614,
+         "malloc_peak_kb": 5614,
+         "reserved_kb": 253302
+        },
+        "Compiler": {
+         "arena_kb": 14261,
+         "arena_peak_kb": 71158,
+         "committed_kb": 15214,
+         "malloc_kb": 953,
+         "malloc_peak_kb": 968,
+         "reserved_kb": 15214
+        },
+        "GC": {
+         "committed_kb": 73150,
+         "malloc_kb": 20026,
+         "malloc_peak_kb": 20068,
+         "reserved_kb": 111562
+        },
+        "Internal": {
+         "committed_kb": 1683,
+         "malloc_kb": 1647,
+         "malloc_peak_kb": 1647,
+         "reserved_kb": 1683
+        },
+        "Java Heap": {
+         "committed_kb": 537600,
+         "reserved_kb": 1572864
+        },
+        "Metaspace": {
+         "committed_kb": 196866,
+         "malloc_kb": 1666,
+         "malloc_peak_kb": 1666,
+         "reserved_kb": 198274
+        },
+        "Module": {
+         "committed_kb": 1216,
+         "malloc_kb": 1216,
+         "malloc_peak_kb": 1216,
+         "reserved_kb": 1216
+        },
+        "Native Memory Tracking": {
+         "committed_kb": 18409,
+         "malloc_kb": 342,
+         "malloc_peak_kb": 342,
+         "reserved_kb": 18409
+        },
+        "Object Monitors": {
+         "committed_kb": 42,
+         "malloc_kb": 42,
+         "malloc_peak_kb": 276,
+         "reserved_kb": 42
+        },
+        "Other": {
+         "committed_kb": 3419,
+         "malloc_kb": 3419,
+         "malloc_peak_kb": 3570,
+         "reserved_kb": 3419
+        },
+        "Safepoint": {
+         "committed_kb": 8,
+         "reserved_kb": 8
+        },
+        "Serviceability": {
+         "committed_kb": 1,
+         "malloc_kb": 1,
+         "malloc_peak_kb": 1,
+         "reserved_kb": 1
+        },
+        "Shared class space": {
+         "committed_kb": 12076,
+         "reserved_kb": 16384
+        },
+        "String Deduplication": {
+         "committed_kb": 1,
+         "malloc_kb": 1,
+         "malloc_peak_kb": 1,
+         "reserved_kb": 1
+        },
+        "Symbol": {
+         "arena_kb": 967,
+         "arena_peak_kb": 967,
+         "committed_kb": 46973,
+         "malloc_kb": 46006,
+         "malloc_peak_kb": 46006,
+         "reserved_kb": 46973
+        },
+        "Synchronization": {
+         "committed_kb": 396,
+         "malloc_kb": 396,
+         "malloc_peak_kb": 396,
+         "reserved_kb": 396
+        },
+        "Thread": {
+         "arena_kb": 482,
+         "arena_peak_kb": 7179,
+         "committed_kb": 43063,
+         "malloc_kb": 677,
+         "malloc_peak_kb": 688,
+         "reserved_kb": 396559
+        },
+        "Tracing": {
+         "arena_kb": 32,
+         "arena_peak_kb": 32,
+         "committed_kb": 32,
+         "reserved_kb": 32
+        }
+       },
+       "committed_kb": 1075969,
+       "reserved_kb": 3699053,
+       "stacks_kb": 41904,
+       "threads": 387
+      }
+     },
+     "nmt_kb": 1075969,
+     "procs": [
+      {
+       "anon_kb": 28484,
+       "comm": "python",
+       "groups": {},
+       "nmt": false,
+       "pid": 7,
+       "ready": false,
+       "threads": 7
+      },
+      {
+       "anon_kb": 1260828,
+       "comm": "java",
+       "groups": {
+        "QueryStageCreat": 16,
+        "ResultQueryStag": 25,
+        "Thread": 11,
+        "block-manager-a": 100,
+        "block-manager-s": 100,
+        "broadcast-excha": 12,
+        "map-output-disp": 8,
+        "shuffle-exchang": 25
+       },
+       "nmt": true,
+       "pid": 8,
+       "ready": true,
+       "threads": 386
+      }
+     ],
+     "python_kb": 28484,
+     "rest_kb": 185131
+    },
+    "max_committed_kb": {
+     "Arena Chunk": 31397,
+     "Class": 44708,
+     "Code": 158540,
+     "Compiler": 33373,
+     "GC": 117659,
+     "Internal": 2633,
+     "Java Heap": 1566720,
+     "Metaspace": 245586,
+     "Module": 3565,
+     "Native Memory Tracking": 21787,
+     "Object Monitors": 438,
+     "Other": 12074,
+     "Safepoint": 8,
+     "Serviceability": 1,
+     "Shared class space": 12076,
+     "String Deduplication": 1,
+     "Symbol": 47706,
+     "Synchronization": 625,
+     "Thread": 65997,
+     "Tracing": 32
+    },
+    "own_kb_max": 21787,
+    "own_within_limit": true,
+    "rest_kb_max": 430056,
+    "samples": 26,
+    "samples_with_nmt": 26,
+    "series": "<left out: 26 entries>",
+    "thread_groups_at_max": {
+     "QueryStageCreat": 16,
+     "ResultQueryStag": 94,
+     "Thread": 12,
+     "block-manager-a": 100,
+     "block-manager-s": 100,
+     "broadcast-excha": 69,
+     "map-output-disp": 8,
+     "shuffle-exchang": 89
+    },
+    "threads_max": {
+     "java": 582,
+     "python": 7
+    }
+   }
+  },
+  "interval_s": 30.0
+ },
+ "total_s": 1913.2,
+ "clock_jump_s": -0.0,
+ "kafka": "running, up 1135s",
+ "exit_code": 0
+}

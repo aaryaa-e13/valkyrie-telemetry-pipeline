@@ -1,0 +1,22 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-3ff3b4949232 Creating 
+ Container valkyrie-spark-run-3ff3b4949232 Created 
+........                                                                 [100%]
+==================================== PASSES ====================================
+__________________________ test_valid_event_is_parsed __________________________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/22 19:34:15 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+=========================== short test summary info ============================
+PASSED tests/spark/test_raw_parse.py::test_schema_matches_simulator_event_fields
+PASSED tests/spark/test_raw_parse.py::test_valid_event_is_parsed
+PASSED tests/spark/test_raw_parse.py::test_bad_messages_are_kept_with_parse_ok_false[this is not json{]
+PASSED tests/spark/test_raw_parse.py::test_bad_messages_are_kept_with_parse_ok_false[{"event_id": "e-2"}]
+PASSED tests/spark/test_raw_parse.py::test_bad_messages_are_kept_with_parse_ok_false[value2]
+PASSED tests/spark/test_raw_parse.py::test_bad_messages_are_kept_with_parse_ok_false[value3]
+PASSED tests/spark/test_raw_parse.py::test_null_value_tombstone_is_kept
+PASSED tests/spark/test_raw_parse.py::test_one_bad_message_does_not_affect_good_ones
+8 passed in 29.91s

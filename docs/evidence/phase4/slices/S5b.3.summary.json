@@ -1,0 +1,727 @@
+{
+ "mode": "smoke-faults",
+ "points": {
+  "after_resolutions": {
+   "lake_before": {
+    "bronze": {
+     "version": 399,
+     "rows": 14938,
+     "live_files": 981,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "silver": {
+     "version": 337,
+     "rows": 12724,
+     "live_files": 81,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "late": {
+     "version": 89,
+     "rows": 1515,
+     "live_files": 196,
+     "orphan_files_empty": 24,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    },
+    "control": {
+     "version": 364,
+     "rows": 358,
+     "live_files": 77,
+     "orphan_files_empty": 13,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    },
+    "dlq": {
+     "version": 19,
+     "rows": 744,
+     "live_files": 157,
+     "orphan_files_empty": 7,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "resolutions": {
+     "version": 13,
+     "rows": 363,
+     "live_files": 21,
+     "orphan_files_empty": 5,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "replays": {
+     "version": 21,
+     "rows": 18,
+     "live_files": 18,
+     "orphan_files_empty": 8,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    }
+   },
+   "pair_phase1": {
+    "seed": 1797857779199,
+    "messages": 14,
+    "ids": 14,
+    "missing_in_dlq": []
+   },
+   "runs": {
+    "A": {
+     "manifest": "manifests/run_20261221T125622Z_seed1797857779195.json",
+     "events": 14
+    },
+    "B": {
+     "manifest": "manifests/run_20261221T125753Z_seed1797857779196.json",
+     "events": 11
+    },
+    "C": {
+     "manifest": "manifests/run_20261221T125839Z_seed1797857779197.json",
+     "events": 12
+    },
+    "A2": {
+     "manifest": "manifests/run_20261221T125841Z_seed1797857779195.json",
+     "events": 14
+    },
+    "P": {
+     "manifest": "manifests/run_20261221T125706Z_seed1797857779199.json",
+     "events": 14
+    }
+   },
+   "expected_dlq": {
+    "keyless": 0,
+    "keyed": 0,
+    "reject_counts": {}
+   },
+   "versions_down": {
+    "silver": 339,
+    "late": 90,
+    "dlq": 20,
+    "resolutions": 14
+   },
+   "batch": 360,
+   "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+   "marker": {
+    "point": "after_resolutions",
+    "batch_id": 360,
+    "late_rows": 25,
+    "ontime_rows": 26,
+    "resolutions": 14,
+    "pid": 7,
+    "at": "2026-12-21T13:00:16.039762+00:00"
+   },
+   "kill_at": 1797858016.049947,
+   "killed_container": {
+    "exit_code": 137,
+    "oom_killed": false
+   },
+   "lake_down": {
+    "bronze": {
+     "version": 402,
+     "rows": 15017,
+     "live_files": 989,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "silver": {
+     "version": 339,
+     "rows": 12750,
+     "live_files": 83,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "late": {
+     "version": 90,
+     "rows": 1540,
+     "live_files": 204,
+     "orphan_files_empty": 24,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    },
+    "control": {
+     "version": 366,
+     "rows": 360,
+     "live_files": 79,
+     "orphan_files_empty": 13,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    },
+    "dlq": {
+     "version": 20,
+     "rows": 758,
+     "live_files": 165,
+     "orphan_files_empty": 8,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "resolutions": {
+     "version": 14,
+     "rows": 377,
+     "live_files": 22,
+     "orphan_files_empty": 6,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "replays": {
+     "version": 21,
+     "rows": 18,
+     "live_files": 18,
+     "orphan_files_empty": 8,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    }
+   },
+   "delta_down": {
+    "bronze": {
+     "rows": 79,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "silver": {
+     "rows": 26,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "late": {
+     "rows": 25,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "control": {
+     "rows": 2,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "dlq": {
+     "rows": 14,
+     "orphan_files_empty": 1,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "resolutions": {
+     "rows": 14,
+     "orphan_files_empty": 1,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "replays": {
+     "rows": 0,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    }
+   },
+   "silver_batch_files": {
+    "offsets": true,
+    "commits": false
+   },
+   "fault_env_after_restart": [],
+   "memory": {
+    "label": "smoke-faults after_resolutions",
+    "container_peak_limit_gib": 2.8,
+    "samples": 47,
+    "container_peak_gib": 1.512,
+    "container_end_gib": 1.454,
+    "jvm": {
+     "measured": true,
+     "heap_peak_bytes": 455868824,
+     "offheap_peak_bytes": 323828272,
+     "max_storage_memory_bytes": 777623961,
+     "gc_ms": 1143,
+     "uptime_ms": 78965
+    },
+    "container_state": {
+     "status": "running",
+     "oom_killed": false,
+     "exit_code": 0
+    },
+    "heap_peak_gib": 0.425,
+    "gc_share": 0.0145,
+    "over_thresholds": []
+   },
+   "memory_stops": [],
+   "guards": {
+    "silver": {
+     "ts": "2026-12-21T13:01:02.791+00:00",
+     "level": "INFO",
+     "logger": "streaming.silver",
+     "msg": "start-up state",
+     "component": "pipeline",
+     "query": "silver",
+     "checkpoint_path": "/data/checkpoints/silver",
+     "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+     "checkpoint_planned": 360,
+     "checkpoint_committed": 359,
+     "watermark_delay_s": 60,
+     "rules_version": 1,
+     "next_batch_in_snapshot": false,
+     "control_txn": 359,
+     "mode": "resume",
+     "note": null
+    },
+    "bronze": {
+     "ts": "2026-12-21T13:00:36.141+00:00",
+     "level": "INFO",
+     "logger": "streaming.bronze",
+     "msg": "start-up state",
+     "component": "pipeline",
+     "table_path": "/data/lake/bronze/game_events",
+     "checkpoint_path": "/data/checkpoints/bronze",
+     "query_id": "f0ffa9c0-09c2-4cf0-8205-7c60a0a12103",
+     "checkpoint_planned": 400,
+     "checkpoint_committed": 400,
+     "table_txn": 400,
+     "mode": "resume",
+     "note": null
+    }
+   },
+   "control_row_n": {
+    "silver_query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+    "batch_id": 360,
+    "late_rows": 25,
+    "ontime_rows": 26,
+    "in_initial_snapshot": false,
+    "late_dup_of_silver": 0,
+    "dup_of_late": 0,
+    "late_inserted_this_attempt": 0,
+    "inserted_this_attempt": 0,
+    "watermark_used": "2026-12-21 12:55:22.488000",
+    "watermark_delay_s": 60,
+    "batch_max_clamped_event_time": "2026-12-21 12:58:41.848000",
+    "rules_version": 1,
+    "keyless_rows": 0,
+    "rejected_rows": 0,
+    "rejected_dup_of_accepted": 0,
+    "dlq_keyless_inserted_this_attempt": 0,
+    "dlq_keyless_already_present": 0,
+    "dlq_keyed_inserted_this_attempt": 0,
+    "dlq_keyed_already_present": 0,
+    "dup_of_dlq": 0,
+    "late_dup_of_dlq": 0,
+    "reject_counts": [],
+    "silver_version": 339,
+    "late_version": 90,
+    "dlq_version": 20,
+    "resolutions_version": 14
+   },
+   "resolutions_version": {
+    "down": 14,
+    "after": 14,
+    "want": 14
+   },
+   "verify_p": {
+    "R14": "PASS",
+    "R15": "PASS",
+    "resolved": {
+     "silver": 0,
+     "late": 14
+    }
+   },
+   "verdicts": {
+    "A": {
+     "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -195116 ms)",
+     "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -195116 ms)",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS"
+    },
+    "B": {
+     "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -1788159 ms)",
+     "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -1788159 ms)",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS"
+    },
+    "C": {
+     "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -62613 ms)",
+     "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -62613 ms)",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS"
+    },
+    "P": {
+     "R4": "not checkable: W check: bad-data run (manifest v5 bad_copies): R4/R5 are judged on good-data runs only",
+     "R5": "not checkable: W check: bad-data run (manifest v5 bad_copies): R4/R5 are judged on good-data runs only",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS"
+    }
+   },
+   "rules": {
+    "A": {
+     "result": "PASS",
+     "R0": "PASS",
+     "silver": "PASS",
+     "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -195116 ms)",
+     "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -195116 ms)",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS",
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "not checkable: 14 ids have more than one bronze copy (copies may sit in different batches): ['1b04890b-af04-5cfd-b18e-961cf0e5540d', '224a0ae5-e486-5c31-83f2-7b4257305058', '229c893e-e2ea-55e1-ba3a-a6a0689d1d90', '2a57367b-1123-588e-8d92-6787c4be484d', '35663c82-7aaf-5018-84dc-b7a82ae92cc4']",
+     "R14": "PASS",
+     "R12": "PASS",
+     "R15": "not checkable: the run has no bad copies (lake-wide: 50 valid_copy resolutions consistent)",
+     "R12_parts": {
+      "R12a": 0,
+      "R12b": 0,
+      "R12c": 0,
+      "R12d": 0,
+      "R12e": 0,
+      "R12f": 0,
+      "R12g": 0,
+      "R12h": 0,
+      "R12i": 0
+     },
+     "R12_unreadable_cuts": [],
+     "R13_parts": null
+    },
+    "B": {
+     "result": "PASS",
+     "R0": "PASS",
+     "silver": "PASS",
+     "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -1788159 ms)",
+     "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -1788159 ms)",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS",
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "PASS",
+     "R14": "PASS",
+     "R12": "PASS",
+     "R15": "not checkable: the run has no bad copies (lake-wide: 50 valid_copy resolutions consistent)",
+     "R12_parts": {
+      "R12a": 0,
+      "R12b": 0,
+      "R12c": 0,
+      "R12d": 0,
+      "R12e": 0,
+      "R12f": 0,
+      "R12g": 0,
+      "R12h": 0,
+      "R12i": 0
+     },
+     "R12_unreadable_cuts": [],
+     "R13_parts": null
+    },
+    "C": {
+     "result": "PASS",
+     "R0": "PASS",
+     "silver": "PASS",
+     "R4": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -62613 ms)",
+     "R5": "not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -62613 ms)",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS",
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "PASS",
+     "R14": "PASS",
+     "R12": "PASS",
+     "R15": "not checkable: the run has no bad copies (lake-wide: 50 valid_copy resolutions consistent)",
+     "R12_parts": {
+      "R12a": 0,
+      "R12b": 0,
+      "R12c": 0,
+      "R12d": 0,
+      "R12e": 0,
+      "R12f": 0,
+      "R12g": 0,
+      "R12h": 0,
+      "R12i": 0
+     },
+     "R12_unreadable_cuts": [],
+     "R13_parts": null
+    },
+    "P": {
+     "result": "PASS",
+     "R0": "PASS",
+     "silver": "PASS",
+     "R4": "not checkable: W check: bad-data run (manifest v5 bad_copies): R4/R5 are judged on good-data runs only",
+     "R5": "not checkable: W check: bad-data run (manifest v5 bad_copies): R4/R5 are judged on good-data runs only",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS",
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "not checkable: 14 ids have more than one bronze copy (copies may sit in different batches): ['093fce95-ef71-532a-9265-7500bcad4368', '2849c410-8046-5a96-8c5d-57238df2f6b7', '4bdd454b-c9c6-5f89-9947-07b7222df3ed', '4fb452d6-2bcf-5460-8ffc-3228c9f56332', '7f50c951-19c1-5472-a2fc-1a2327ac95a9']",
+     "R14": "PASS",
+     "R12": "PASS",
+     "R15": "PASS",
+     "R12_parts": {
+      "R12a": 0,
+      "R12b": 0,
+      "R12c": 0,
+      "R12d": 0,
+      "R12e": 0,
+      "R12f": 0,
+      "R12g": 0,
+      "R12h": 0,
+      "R12i": 0
+     },
+     "R12_unreadable_cuts": [],
+     "R13_parts": null
+    }
+   },
+   "lake_after": {
+    "bronze": {
+     "version": 402,
+     "rows": 15017,
+     "live_files": 989,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "silver": {
+     "version": 339,
+     "rows": 12750,
+     "live_files": 83,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "late": {
+     "version": 90,
+     "rows": 1540,
+     "live_files": 204,
+     "orphan_files_empty": 25,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    },
+    "control": {
+     "version": 367,
+     "rows": 361,
+     "live_files": 80,
+     "orphan_files_empty": 13,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    },
+    "dlq": {
+     "version": 20,
+     "rows": 758,
+     "live_files": 165,
+     "orphan_files_empty": 8,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "resolutions": {
+     "version": 14,
+     "rows": 377,
+     "live_files": 22,
+     "orphan_files_empty": 6,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": []
+    },
+    "replays": {
+     "version": 21,
+     "rows": 18,
+     "live_files": 18,
+     "orphan_files_empty": 8,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0,
+     "log_other_files": [
+      "_last_vacuum_info"
+     ]
+    }
+   },
+   "delta": {
+    "bronze": {
+     "rows": 79,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "silver": {
+     "rows": 26,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "late": {
+     "rows": 25,
+     "orphan_files_empty": 1,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "control": {
+     "rows": 3,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "dlq": {
+     "rows": 14,
+     "orphan_files_empty": 1,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "resolutions": {
+     "rows": 14,
+     "orphan_files_empty": 1,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    },
+    "replays": {
+     "rows": 0,
+     "orphan_files_empty": 0,
+     "orphan_files_with_rows": 0,
+     "orphan_rows": 0
+    }
+   },
+   "expected_rows_delta": {
+    "bronze": 79,
+    "silver": 26,
+    "late": 25,
+    "dlq": 14,
+    "resolutions": 14
+   },
+   "seconds": 1361.9,
+   "result": "PASS"
+  }
+ },
+ "order": [
+  "after_resolutions"
+ ],
+ "lake_start": {
+  "bronze": {
+   "version": 399,
+   "rows": 14938,
+   "live_files": 981,
+   "orphan_files_empty": 0,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "silver": {
+   "version": 337,
+   "rows": 12724,
+   "live_files": 81,
+   "orphan_files_empty": 0,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "late": {
+   "version": 89,
+   "rows": 1515,
+   "live_files": 196,
+   "orphan_files_empty": 24,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ]
+  },
+  "control": {
+   "version": 364,
+   "rows": 358,
+   "live_files": 77,
+   "orphan_files_empty": 13,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ]
+  },
+  "dlq": {
+   "version": 19,
+   "rows": 744,
+   "live_files": 157,
+   "orphan_files_empty": 7,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "resolutions": {
+   "version": 13,
+   "rows": 363,
+   "live_files": 21,
+   "orphan_files_empty": 5,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": []
+  },
+  "replays": {
+   "version": 21,
+   "rows": 18,
+   "live_files": 18,
+   "orphan_files_empty": 8,
+   "orphan_files_with_rows": 0,
+   "orphan_rows": 0,
+   "log_other_files": [
+    "_last_vacuum_info"
+   ]
+  }
+ },
+ "spark_left_running": true,
+ "result": "PASS",
+ "exit_code": 0
+}

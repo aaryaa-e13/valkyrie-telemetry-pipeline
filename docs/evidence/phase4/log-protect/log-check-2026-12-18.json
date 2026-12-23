@@ -1,0 +1,118 @@
+{
+ "complete": 10,
+ "lake": "data/lake",
+ "of": 10,
+ "protected": 10,
+ "tables": {
+  "bronze": {
+   "complete": true,
+   "json_commits": 351,
+   "newest": 350,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    350
+   ],
+   "protected": true
+  },
+  "champion_patch_stats": {
+   "complete": true,
+   "json_commits": 14,
+   "newest": 13,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    13
+   ],
+   "protected": true
+  },
+  "control": {
+   "complete": true,
+   "json_commits": 321,
+   "newest": 320,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    320
+   ],
+   "protected": true
+  },
+  "dlq": {
+   "complete": true,
+   "json_commits": 17,
+   "newest": 16,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    16
+   ],
+   "protected": true
+  },
+  "gold_runs": {
+   "complete": true,
+   "json_commits": 30,
+   "newest": 29,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    29
+   ],
+   "protected": true
+  },
+  "late": {
+   "complete": true,
+   "json_commits": 79,
+   "newest": 78,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    78
+   ],
+   "protected": true
+  },
+  "match_results": {
+   "complete": true,
+   "json_commits": 14,
+   "newest": 13,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    13
+   ],
+   "protected": true
+  },
+  "replays": {
+   "complete": true,
+   "json_commits": 22,
+   "newest": 21,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    21
+   ],
+   "protected": true
+  },
+  "resolutions": {
+   "complete": true,
+   "json_commits": 11,
+   "newest": 10,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    10
+   ],
+   "protected": true
+  },
+  "silver": {
+   "complete": true,
+   "json_commits": 300,
+   "newest": 299,
+   "problem": null,
+   "property": "false",
+   "protect_commits": [
+    299
+   ],
+   "protected": true
+  }
+ }
+}

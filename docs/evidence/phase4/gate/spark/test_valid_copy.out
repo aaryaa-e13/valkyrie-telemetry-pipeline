@@ -1,0 +1,28 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-fdf8e316a98f Creating 
+ Container valkyrie-spark-run-fdf8e316a98f Created 
+...........                                                              [100%]
+==================================== PASSES ====================================
+_______________ test_the_three_orders_of_a_bad_and_a_valid_copy ________________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/22 20:12:25 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+_______ test_open_ids_without_a_stream_row_of_this_batch_are_left_alone ________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.silver:silver.py:1092 accepted ids open in the DLQ without a row of this batch: left open (already accepted earlier; R9 reports it)
+=========================== short test summary info ============================
+PASSED tests/spark/test_valid_copy.py::test_the_three_orders_of_a_bad_and_a_valid_copy
+PASSED tests/spark/test_valid_copy.py::test_a_late_valid_copy_resolves_to_late_once_whatever_attempt_writes_it[None]
+PASSED tests/spark/test_valid_copy.py::test_a_late_valid_copy_resolves_to_late_once_whatever_attempt_writes_it[dlq write]
+PASSED tests/spark/test_valid_copy.py::test_a_late_valid_copy_resolves_to_late_once_whatever_attempt_writes_it[late write]
+PASSED tests/spark/test_valid_copy.py::test_a_late_valid_copy_resolves_to_late_once_whatever_attempt_writes_it[silver write]
+PASSED tests/spark/test_valid_copy.py::test_a_late_valid_copy_resolves_to_late_once_whatever_attempt_writes_it[resolutions write]
+PASSED tests/spark/test_valid_copy.py::test_open_ids_without_a_stream_row_of_this_batch_are_left_alone
+PASSED tests/spark/test_valid_copy.py::test_a_replay_does_not_select_an_entry_a_valid_copy_resolved
+PASSED tests/spark/test_valid_copy.py::test_verify_v5_bad_first_with_a_late_valid_copy
+PASSED tests/spark/test_valid_copy.py::test_verify_v5_valid_first
+PASSED tests/spark/test_valid_copy.py::test_the_config_has_no_switch_for_the_step
+11 passed in 640.64s (0:10:40)

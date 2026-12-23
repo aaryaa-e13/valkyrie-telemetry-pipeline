@@ -1,0 +1,74 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-74765c6d1bb0 Creating 
+ Container valkyrie-spark-run-74765c6d1bb0 Created 
+....................                                                     [100%]
+==================================== PASSES ====================================
+____________ test_create_is_idempotent_append_only_and_partitioned _____________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/22 16:32:24 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+_____________________ test_guard_allows_rebuild_when_asked _____________________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.bronze:bronze.py:192 REBUILD: starting although checkpoint and table disagree
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+_____________________ test_run_exits_2_when_guard_refuses ______________________
+------------------------------ Captured log call -------------------------------
+ERROR    streaming.bronze:bronze.py:318 start-up refused
+__________ test_sink_appends_once_per_message_with_stable_txn_app_id ___________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+__________ test_txn_one_ahead_after_crash_before_commit_file_is_legal __________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+________________ test_table_missing_with_checkpoint_is_refused _________________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+WARNING  streaming.bronze:bronze.py:192 REBUILD: starting although checkpoint and table disagree
+_______________ test_table_without_txn_for_this_query_is_refused _______________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+___________________ test_table_behind_checkpoint_is_refused ____________________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+__________________ test_table_ahead_of_checkpoint_is_refused ___________________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+______________ test_batch_with_zero_output_rows_still_commits_txn ______________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+___________ test_txn_is_found_in_delta_checkpoint_after_log_cleanup ____________
+------------------------------ Captured log call -------------------------------
+WARNING  streaming.bronze:bronze.py:249 the topic's ID was not checked: prepare_bronze got no check
+=========================== short test summary info ============================
+PASSED tests/spark/test_bronze_table.py::test_create_is_idempotent_append_only_and_partitioned
+PASSED tests/spark/test_bronze_table.py::test_existing_table_with_wrong_layout_is_refused
+PASSED tests/spark/test_bronze_table.py::test_delete_and_update_are_refused
+PASSED tests/spark/test_bronze_table.py::test_optimize_works_on_append_only_table
+PASSED tests/spark/test_bronze_table.py::test_adding_a_nullable_column_still_works
+PASSED tests/spark/test_bronze_table.py::test_guard_fresh_when_nothing_exists
+PASSED tests/spark/test_bronze_table.py::test_guard_fresh_for_empty_table
+PASSED tests/spark/test_bronze_table.py::test_guard_refuses_data_without_checkpoint_batches[missing]
+PASSED tests/spark/test_bronze_table.py::test_guard_refuses_data_without_checkpoint_batches[metadata only]
+PASSED tests/spark/test_bronze_table.py::test_guard_refuses_data_without_checkpoint_batches[empty offsets]
+PASSED tests/spark/test_bronze_table.py::test_guard_allows_rebuild_when_asked
+PASSED tests/spark/test_bronze_table.py::test_run_exits_2_when_guard_refuses
+PASSED tests/spark/test_bronze_table.py::test_sink_appends_once_per_message_with_stable_txn_app_id
+PASSED tests/spark/test_bronze_table.py::test_txn_one_ahead_after_crash_before_commit_file_is_legal
+PASSED tests/spark/test_bronze_table.py::test_table_missing_with_checkpoint_is_refused
+PASSED tests/spark/test_bronze_table.py::test_table_without_txn_for_this_query_is_refused
+PASSED tests/spark/test_bronze_table.py::test_table_behind_checkpoint_is_refused
+PASSED tests/spark/test_bronze_table.py::test_table_ahead_of_checkpoint_is_refused
+PASSED tests/spark/test_bronze_table.py::test_batch_with_zero_output_rows_still_commits_txn
+PASSED tests/spark/test_bronze_table.py::test_txn_is_found_in_delta_checkpoint_after_log_cleanup
+20 passed in 151.62s (0:02:31)

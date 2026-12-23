@@ -1,0 +1,22 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-2a83325ba442 Creating 
+ Container valkyrie-spark-run-2a83325ba442 Created 
+........                                                                 [100%]
+==================================== PASSES ====================================
+_____________ test_the_clean_lake_passes_r13_and_every_other_rule ______________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/22 17:59:23 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+=========================== short test summary info ============================
+PASSED tests/spark/test_gold_oracle.py::test_the_clean_lake_passes_r13_and_every_other_rule
+PASSED tests/spark/test_gold_oracle.py::test_a_gold_tamper_fails_exactly_its_r13_parts[T1-parts0]
+PASSED tests/spark/test_gold_oracle.py::test_a_gold_tamper_fails_exactly_its_r13_parts[T2-parts1]
+PASSED tests/spark/test_gold_oracle.py::test_a_gold_tamper_fails_exactly_its_r13_parts[T3-parts2]
+PASSED tests/spark/test_gold_oracle.py::test_a_gold_tamper_fails_exactly_its_r13_parts[T5-parts3]
+PASSED tests/spark/test_gold_oracle.py::test_a_gold_tamper_fails_exactly_its_r13_parts[T6-parts4]
+PASSED tests/spark/test_gold_oracle.py::test_a_gold_tamper_fails_exactly_its_r13_parts[T7-parts5]
+PASSED tests/spark/test_gold_oracle.py::test_t4_an_unrecorded_cut_fails_b_only
+8 passed in 363.44s (0:06:03)

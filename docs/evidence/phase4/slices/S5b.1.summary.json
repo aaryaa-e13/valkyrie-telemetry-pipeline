@@ -1,0 +1,187 @@
+{
+ "mode": "smoke-validcopy",
+ "seed": 1797854051297,
+ "V1": {
+  "order": "bad_first",
+  "seed": 1797854051297,
+  "phase1_messages": 10,
+  "phase1_ids": 10,
+  "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+  "b1": 348,
+  "simulator_tail": [
+   "{\"ts\": \"2026-12-21T11:54:15.454+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"kafka ready\", \"component\": \"simulator\", \"bootstrap_servers\": \"kafka:29092\", \"topic\": \"game-events\", \"partitions\": 6}",
+   "{\"ts\": \"2026-12-21T11:54:15.458+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"generated events\", \"component\": \"simulator\", \"events\": 20, \"messages\": 30, \"matches\": 3, \"seed\": 1797854051297, \"pace\": \"backfill\", \"time_scale\": 1.0, \"start_time\": \"2026-12-21T11:53:29.954000+00:00\", \"wall_clock\": \"2026-12-21T11:54:15.454+00:00\", \"first_event_time\": \"2026-12-21T11:53:34.188+00:00\", \"last_event_time\": \"2026-12-21T11:54:15.454+00:00\", \"first_event_age_s\": 41.266, \"last_event_age_s\": 0.0, \"late_slight\": 0, \"late_very\": 0, \"last_send_in_s\": 0.0}",
+   "{\"ts\": \"2026-12-21T11:54:15.459+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"copies\", \"component\": \"simulator\", \"messages\": 30, \"dup_copies\": 0, \"bad_copies\": 10, \"bad_copy_order\": \"bad_first\", \"shuffle_window_s\": 0.0}",
+   "{\"ts\": \"2026-12-21T11:54:16.053+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"two-phase send: first phase sent\", \"component\": \"simulator\", \"messages\": 10, \"unacked\": 0, \"rest\": 20}",
+   "PHASE1 {\"event_ids\": [\"44f741e8-79d2-5597-a585-52bff01f3f98\", \"63c4f8ac-30e6-565a-8299-79dce0727963\", \"884a3077-15ed-5587-accc-1733c4b8a3a7\", \"93bbcdf9-7243-5270-8df0-5a18ae8a1769\", \"afb0f11c-a741-5511-94cb-b574bb82771d\", \"c7bef261-4f80-58ed-bc73-34bc0b94b142\", \"c9c1e15c-d551-51a8-b290-97ffe9ac3eed\", \"d4e2a013-2f95-5c8b-89e6-4daa9ef9c4fe\", \"f4838f97-5df2-565c-aa0f-d7b97d1a8f55\", \"f5bd32c3-120b-503c-9993-ee258ebf31ef\"], \"messages\": 10, \"unacked\": 0}",
+   "{\"ts\": \"2026-12-21T11:55:36.830+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"run complete\", \"component\": \"simulator\", \"run_id\": \"20261221T115415Z_seed1797854051297\", \"generated\": 20, \"delivered\": 20, \"failed\": 0, \"messages_delivered\": 30, \"copies_delivered\": {\"bad_copy\": 10}, \"copies_failed\": {}, \"undelivered_after_flush\": 0, \"manifest\": \"manifests/run_20261221T115415Z_seed1797854051297.json\", \"partition_by_match\": {\"1fd77117-f2b6-4691-90d2-d4f5896839e2\": [1], \"4dba4061-0aec-476e-b9c7-d7a36827a4a3\": [2], \"9de02af9-7a20-4db4-9193-356a9b63bb20\": [2]}, \"pace\": \"backfill\", \"sent\": 30, \"future_events\": 0, \"max_ahead_ms\": -8032, \"max_behind_ms\": null, \"bad_events\": 0}"
+  ],
+  "manifest": "manifests/run_20261221T115415Z_seed1797854051297.json",
+  "events": 20,
+  "messages": 30,
+  "copies": {
+   "dup": 0,
+   "bad_copy": 10
+  },
+  "shuffle": null,
+  "catch_up": {
+   "wait_s": 6.5,
+   "batch_id": 389,
+   "notes": []
+  },
+  "silver_catch_up": {
+   "wait_s": 26.8,
+   "bronze_version": 391,
+   "batch_id": 349,
+   "notes": []
+  },
+  "checks": {
+   "b1": 348,
+   "batches_after_b1": [
+    349
+   ],
+   "rejected_dup_of_accepted_after_b1": 0,
+   "resolved": {
+    "silver": 10,
+    "late": 0
+   }
+  },
+  "rules": {
+   "result": "PASS",
+   "R0": "PASS",
+   "silver": "PASS",
+   "R4": "not checkable: W check: bad-data run (manifest v5 bad_copies): R4/R5 are judged on good-data runs only",
+   "R5": "not checkable: W check: bad-data run (manifest v5 bad_copies): R4/R5 are judged on good-data runs only",
+   "R6a": "PASS",
+   "R6b": "PASS",
+   "R6c": "PASS",
+   "R6d": "PASS",
+   "R8": "PASS",
+   "R9": "PASS",
+   "R10a": "PASS",
+   "R10b": "PASS",
+   "R10c": "PASS",
+   "R10d": "PASS",
+   "R11": "not checkable: 10 ids have more than one bronze copy (copies may sit in different batches): ['44f741e8-79d2-5597-a585-52bff01f3f98', '63c4f8ac-30e6-565a-8299-79dce0727963', '884a3077-15ed-5587-accc-1733c4b8a3a7', '93bbcdf9-7243-5270-8df0-5a18ae8a1769', 'afb0f11c-a741-5511-94cb-b574bb82771d']",
+   "R14": "PASS",
+   "R12": "PASS",
+   "R15": "PASS",
+   "R12_parts": {
+    "R12a": 0,
+    "R12b": 0,
+    "R12c": 0,
+    "R12d": 0,
+    "R12e": 0,
+    "R12f": 0,
+    "R12g": 0,
+    "R12h": 0,
+    "R12i": 0
+   },
+   "R12_unreadable_cuts": [],
+   "R13_parts": null
+  },
+  "r15": {
+   "bad_first": 10,
+   "valid_first": 0,
+   "resolved": {
+    "silver": 10,
+    "late": 0
+   },
+   "violations": 0,
+   "lake_valid_copy_resolutions": 10
+  }
+ },
+ "V2": {
+  "order": "valid_first",
+  "seed": 1797854051298,
+  "phase1_messages": 8,
+  "phase1_ids": 8,
+  "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+  "b1": 350,
+  "simulator_tail": [
+   "{\"ts\": \"2026-12-21T12:00:45.267+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"kafka ready\", \"component\": \"simulator\", \"bootstrap_servers\": \"kafka:29092\", \"topic\": \"game-events\", \"partitions\": 6}",
+   "{\"ts\": \"2026-12-21T12:00:45.269+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"generated events\", \"component\": \"simulator\", \"events\": 17, \"messages\": 25, \"matches\": 3, \"seed\": 1797854051298, \"pace\": \"backfill\", \"time_scale\": 1.0, \"start_time\": \"2026-12-21T12:00:06.647000+00:00\", \"wall_clock\": \"2026-12-21T12:00:45.267+00:00\", \"first_event_time\": \"2026-12-21T12:00:07.456+00:00\", \"last_event_time\": \"2026-12-21T12:00:45.267+00:00\", \"first_event_age_s\": 37.811, \"last_event_age_s\": 0.0, \"late_slight\": 0, \"late_very\": 0, \"last_send_in_s\": 0.0}",
+   "{\"ts\": \"2026-12-21T12:00:45.270+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"copies\", \"component\": \"simulator\", \"messages\": 25, \"dup_copies\": 0, \"bad_copies\": 8, \"bad_copy_order\": \"valid_first\", \"shuffle_window_s\": 0.0}",
+   "PHASE1 {\"event_ids\": [\"03b70394-7a56-5ec7-92fe-4929b4a9fdf9\", \"68f454ab-90d3-51f9-a313-170c6c444bc9\", \"69967c99-0772-5db7-8faf-222062439110\", \"7d808b03-0fa2-5e42-aa9d-5993bb60bfd4\", \"8fefdbae-c345-5a51-b337-1f5d5bade9b6\", \"aaf44224-612c-5329-9e11-4b1dfe234bff\", \"c4d48011-697c-50f4-87a6-d68f8e101ada\", \"c72205f2-8f9c-5509-97df-9db8562bbdfc\"], \"messages\": 8, \"unacked\": 0}",
+   "{\"ts\": \"2026-12-21T12:00:45.831+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"two-phase send: first phase sent\", \"component\": \"simulator\", \"messages\": 8, \"unacked\": 0, \"rest\": 17}",
+   "{\"ts\": \"2026-12-21T12:01:19.122+00:00\", \"level\": \"INFO\", \"logger\": \"simulator\", \"msg\": \"run complete\", \"component\": \"simulator\", \"run_id\": \"20261221T120045Z_seed1797854051298\", \"generated\": 17, \"delivered\": 17, \"failed\": 0, \"messages_delivered\": 25, \"copies_delivered\": {\"bad_copy\": 8}, \"copies_failed\": {}, \"undelivered_after_flush\": 0, \"manifest\": \"manifests/run_20261221T120045Z_seed1797854051298.json\", \"partition_by_match\": {\"cd700cda-949e-4e85-ba61-29c563532dcd\": [3], \"a3fb214c-9cf6-4c59-9fe4-2bd38d07bf3c\": [5], \"8da2f95e-7b65-46f5-bdcc-0ae2e58369f0\": [5]}, \"pace\": \"backfill\", \"sent\": 25, \"future_events\": 0, \"max_ahead_ms\": -9257, \"max_behind_ms\": null, \"bad_events\": 0}"
+  ],
+  "manifest": "manifests/run_20261221T120045Z_seed1797854051298.json",
+  "events": 17,
+  "messages": 25,
+  "copies": {
+   "dup": 0,
+   "bad_copy": 8
+  },
+  "shuffle": null,
+  "catch_up": {
+   "wait_s": 4.3,
+   "batch_id": 391,
+   "notes": []
+  },
+  "silver_catch_up": {
+   "wait_s": 27.2,
+   "bronze_version": 393,
+   "batch_id": 351,
+   "notes": []
+  },
+  "checks": {
+   "b1": 350,
+   "batches_after_b1": [
+    351
+   ],
+   "rejected_dup_of_accepted_after_b1": 8,
+   "resolved": {
+    "silver": 0,
+    "late": 0
+   }
+  },
+  "rules": {
+   "result": "PASS",
+   "R0": "PASS",
+   "silver": "PASS",
+   "R4": "not checkable: W check: bad-data run (manifest v5 bad_copies): R4/R5 are judged on good-data runs only",
+   "R5": "not checkable: W check: bad-data run (manifest v5 bad_copies): R4/R5 are judged on good-data runs only",
+   "R6a": "PASS",
+   "R6b": "PASS",
+   "R6c": "PASS",
+   "R6d": "PASS",
+   "R8": "PASS",
+   "R9": "PASS",
+   "R10a": "PASS",
+   "R10b": "PASS",
+   "R10c": "PASS",
+   "R10d": "PASS",
+   "R11": "not checkable: 8 ids have more than one bronze copy (copies may sit in different batches): ['03b70394-7a56-5ec7-92fe-4929b4a9fdf9', '68f454ab-90d3-51f9-a313-170c6c444bc9', '69967c99-0772-5db7-8faf-222062439110', '7d808b03-0fa2-5e42-aa9d-5993bb60bfd4', '8fefdbae-c345-5a51-b337-1f5d5bade9b6']",
+   "R14": "PASS",
+   "R12": "PASS",
+   "R15": "PASS",
+   "R12_parts": {
+    "R12a": 0,
+    "R12b": 0,
+    "R12c": 0,
+    "R12d": 0,
+    "R12e": 0,
+    "R12f": 0,
+    "R12g": 0,
+    "R12h": 0,
+    "R12i": 0
+   },
+   "R12_unreadable_cuts": [],
+   "R13_parts": null
+  },
+  "r15": {
+   "bad_first": 0,
+   "valid_first": 8,
+   "resolved": {
+    "silver": 0,
+    "late": 0
+   },
+   "violations": 0,
+   "lake_valid_copy_resolutions": 10
+  }
+ },
+ "total_s": 749.5,
+ "result": "PASS",
+ "exit_code": 0
+}

@@ -1,0 +1,488 @@
+{
+ "mode": "smoke-bad",
+ "base_seed": 1798006527018,
+ "seed_search": {
+  "seed": 1798006527039,
+  "tried": 22,
+  "missing": []
+ },
+ "seed": 1798006527039,
+ "baseline_batch_id": 585,
+ "run_id": "20261223T061529Z_seed1798006527039",
+ "manifest": "manifests/run_20261223T061529Z_seed1798006527039.json",
+ "events": 226,
+ "messages": 226,
+ "copies": {
+  "dup": 0,
+  "bad_copy": 0
+ },
+ "shuffle": null,
+ "partitions": {
+  "0": [
+   2600,
+   2656
+  ],
+  "2": [
+   3295,
+   3380
+  ],
+  "5": [
+   2983,
+   3065
+  ]
+ },
+ "catch_up": {
+  "wait_s": 12.8,
+  "batch_id": 586,
+  "notes": [],
+  "topic_id": {
+   "check": "equal",
+   "manifest": "F_rleh6QQ-G9C3_3-lxn9w"
+  }
+ },
+ "silver_catch_up": {
+  "wait_s": 36.8,
+  "bronze_version": 588,
+  "batch_id": 485,
+  "notes": []
+ },
+ "bad": {
+  "events": 71,
+  "dlq": 63,
+  "flags": 8,
+  "by_key_kind": {
+   "id": 50,
+   "offset": 13
+  },
+  "new_region_match": "342ea105-1410-4c20-8a21-eecc2a5a1de9"
+ },
+ "verify": {
+  "result": "PASS",
+  "expected_unique_ids": 226,
+  "found_unique_ids": 226,
+  "missing_ids": 0,
+  "duplicate_rows": 0,
+  "run_rows": 226,
+  "messages_delivered": 226,
+  "expected_copy_rows": 0,
+  "silver": {
+   "result": "PASS",
+   "found_unique_ids": 163,
+   "silver_found_ids": 163,
+   "late_found_ids": 0,
+   "in_both_ids": 0,
+   "duplicate_rows": 0,
+   "duplicate_event_ids": 0,
+   "late_duplicate_event_ids": 0,
+   "ids_in_both_tables": 0,
+   "total_rows": 14884,
+   "late_total_rows": 1628,
+   "oracle": {
+    "verdicts": {
+     "R4": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+     "R5": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS"
+    },
+    "w_check": "bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+    "labels": "no W to check against (W check not checkable)",
+    "labels_numbers": {
+     "silver_batches": 1,
+     "own_margin_ms": null,
+     "max_keep_wait_ms": null,
+     "clock_problems": 0
+    },
+    "isolation_margin_ms": null,
+    "isolation": "no W to check against (W check not checkable)"
+   },
+   "consistency": {
+    "checkable": true,
+    "silver_rows_upto_batch": 14884,
+    "late_rows_upto_batch": 1628,
+    "dlq_open_keyed_rows_upto_batch": 281,
+    "bronze_keyed_distinct_ids": 16793,
+    "control_excluded_total": 196,
+    "bronze_keyless_rows": 196
+   },
+   "dlq": {
+    "verdicts": {
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "PASS",
+     "R14": "PASS",
+     "R12": "PASS",
+     "R15": "not checkable: the run has no bad copies (lake-wide: 86 valid_copy resolutions consistent)"
+    },
+    "dlq_rows_for_run": 0,
+    "dlq_total_rows": 920,
+    "phase3_batches": 321,
+    "cut": {
+     "silver": 446,
+     "late": 129,
+     "dlq": 25,
+     "resolutions": 18
+    },
+    "r11": {
+     "checkable": true,
+     "reason": null,
+     "bronze_rows": 226,
+     "recomputed_rejections": 63
+    },
+    "r14": {
+     "checkable": true,
+     "reason": null,
+     "stranded_ids": 0,
+     "counter_dup_of_dlq": 0
+    },
+    "r15": {
+     "checkable": true,
+     "reason": null,
+     "bad_first": 0,
+     "valid_first": 0,
+     "resolved": {
+      "silver": 0,
+      "late": 0
+     },
+     "violations": 0,
+     "lake_valid_copy_resolutions": 86
+    },
+    "r12": {
+     "checkable": true,
+     "replays": 10,
+     "scope": {
+      "mode": "default",
+      "in_scope": [],
+      "skipped": [
+       "rp-20261128T172537Z_seed1795886733352",
+       "rp-20261128T174134Z_seed1795887690866",
+       "rp-20261128T180038Z_seed1795888834172",
+       "rp-20261204T215921Z_seed1796421557726",
+       "rp-20261204T221435Z_seed1796422471837",
+       "rf-replay_after_start-1796979035932",
+       "rf-replay_after_data-1796981013692",
+       "rf-replay_after_resolutions-1796981849703",
+       "rp-20261216T081236Z_seed1797408753799",
+       "rp-20261221T131924Z_seed1797859161657"
+      ],
+      "note": "replays newer than rp-20261221T131924Z_seed1797859161657 (verified 2026-12-21T13:31:10Z)"
+     },
+     "heavy_checked": [],
+     "seconds": {
+      "total": 14.8,
+      "heavy_b_g_h": 0.0
+     }
+    }
+   }
+  },
+  "rules": {
+   "result": "PASS",
+   "R0": "PASS",
+   "silver": "PASS",
+   "R4": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+   "R5": "not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only",
+   "R6a": "PASS",
+   "R6b": "PASS",
+   "R6c": "PASS",
+   "R6d": "PASS",
+   "R8": "PASS",
+   "R9": "PASS",
+   "R10a": "PASS",
+   "R10b": "PASS",
+   "R10c": "PASS",
+   "R10d": "PASS",
+   "R11": "PASS",
+   "R14": "PASS",
+   "R12": "PASS",
+   "R15": "not checkable: the run has no bad copies (lake-wide: 86 valid_copy resolutions consistent)",
+   "R12_parts": {
+    "R12a": 0,
+    "R12b": 0,
+    "R12c": 0,
+    "R12d": 0,
+    "R12e": 0,
+    "R12f": 0,
+    "R12g": 0,
+    "R12h": 0,
+    "R12i": 0
+   },
+   "R12_unreadable_cuts": [],
+   "R13_parts": null
+  }
+ },
+ "dlq_checks": {
+  "r10c": {
+   "checkable": true,
+   "expected": 63,
+   "missing": 0,
+   "wrong_reason": 0,
+   "wrong_key_kind": 0,
+   "unexpected": 0,
+   "found_by_reason": {
+    "bad_enum": 27,
+    "missing_required_field": 12,
+    "not_json": 2,
+    "missing_event_id": 6,
+    "unsupported_schema_version": 3,
+    "bad_event_time": 3,
+    "unknown_event_type": 2,
+    "bad_patch_format": 3,
+    "out_of_range": 4,
+    "event_time_implausible": 1
+   },
+   "extra_by_reason": {},
+   "bad_copies": {
+    "listed": 0,
+    "expect_row": 0,
+    "expect_none": 0,
+    "found": 0,
+    "unexpected": 0
+   },
+   "examples": []
+  },
+  "r10d": {
+   "rows_checked": 163,
+   "mismatched": 0,
+   "null_flags": 0,
+   "examples": [],
+   "found_by_flag": {
+    "future_event_time": 1,
+    "self_kill": 1,
+    "player_id_sentinel": 3,
+    "unexpected_field": 3
+   },
+   "others_by_flag": {
+    "future_event_time": 0,
+    "self_kill": 0,
+    "player_id_sentinel": 0,
+    "unexpected_field": 0
+   }
+  },
+  "r11": {
+   "checkable": true,
+   "rules_version": 1,
+   "bronze_rows": 226,
+   "resolved_rows_rejudged": 0,
+   "recomputed_rejections": 63,
+   "recomputed_accepted": 163,
+   "by_reason": {
+    "not_json": 2,
+    "bad_enum": 27,
+    "unsupported_schema_version": 3,
+    "missing_required_field": 12,
+    "bad_event_time": 3,
+    "missing_event_id": 6,
+    "unknown_event_type": 2,
+    "bad_patch_format": 3,
+    "out_of_range": 4,
+    "event_time_implausible": 1
+   },
+   "by_flag": {
+    "unexpected_field": 3,
+    "self_kill": 1,
+    "player_id_sentinel": 3,
+    "future_event_time": 1
+   },
+   "compare": {
+    "dlq_missing": 0,
+    "dlq_extra": 0,
+    "dlq_differ": 0,
+    "accepted_missing": 0,
+    "accepted_extra": 0,
+    "flags_differ": 0,
+    "examples": []
+   }
+  },
+  "r14": {
+   "checkable": true,
+   "bronze_version": 588,
+   "d_open_ids": 281,
+   "copies_checked": 281,
+   "stranded_ids": 0,
+   "stranded_copies": 0,
+   "counter_dup_of_dlq": 0,
+   "examples": []
+  },
+  "bad_evidence": {
+   "run_batches": [
+    [
+     "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+     485
+    ]
+   ],
+   "control_rows_in": 226,
+   "run_rows_in_batches": 226,
+   "batches_shared": false,
+   "control_reject_counts": {
+    "out_of_range": 4,
+    "event_time_implausible": 1,
+    "bad_enum": 27,
+    "not_json": 2,
+    "bad_event_time": 3,
+    "missing_event_id": 6,
+    "missing_required_field": 12,
+    "bad_patch_format": 3,
+    "unknown_event_type": 2,
+    "unsupported_schema_version": 3
+   },
+   "control_flag_counts": {
+    "self_kill": 1,
+    "future_event_time": 1,
+    "unexpected_field": 3,
+    "player_id_sentinel": 3
+   },
+   "dlq_expected_in_accepted": {},
+   "flag_expected_in_dlq": {}
+  }
+ },
+ "evidence": [
+  {
+   "gate": "not_json",
+   "kind": "hard",
+   "manifest": 2,
+   "tables": 2,
+   "extra": 0,
+   "control": 2,
+   "recompute": 2,
+   "not_elsewhere": 2
+  },
+  {
+   "gate": "missing_event_id",
+   "kind": "hard",
+   "manifest": 6,
+   "tables": 6,
+   "extra": 0,
+   "control": 6,
+   "recompute": 6,
+   "not_elsewhere": 6
+  },
+  {
+   "gate": "bad_event_time",
+   "kind": "hard",
+   "manifest": 3,
+   "tables": 3,
+   "extra": 0,
+   "control": 3,
+   "recompute": 3,
+   "not_elsewhere": 3
+  },
+  {
+   "gate": "event_time_implausible",
+   "kind": "hard",
+   "manifest": 1,
+   "tables": 1,
+   "extra": 0,
+   "control": 1,
+   "recompute": 1,
+   "not_elsewhere": 1
+  },
+  {
+   "gate": "unknown_event_type",
+   "kind": "hard",
+   "manifest": 2,
+   "tables": 2,
+   "extra": 0,
+   "control": 2,
+   "recompute": 2,
+   "not_elsewhere": 2
+  },
+  {
+   "gate": "unsupported_schema_version",
+   "kind": "hard",
+   "manifest": 3,
+   "tables": 3,
+   "extra": 0,
+   "control": 3,
+   "recompute": 3,
+   "not_elsewhere": 3
+  },
+  {
+   "gate": "missing_required_field",
+   "kind": "hard",
+   "manifest": 12,
+   "tables": 12,
+   "extra": 0,
+   "control": 12,
+   "recompute": 12,
+   "not_elsewhere": 12
+  },
+  {
+   "gate": "bad_patch_format",
+   "kind": "hard",
+   "manifest": 3,
+   "tables": 3,
+   "extra": 0,
+   "control": 3,
+   "recompute": 3,
+   "not_elsewhere": 3
+  },
+  {
+   "gate": "bad_enum",
+   "kind": "hard",
+   "manifest": 27,
+   "tables": 27,
+   "extra": 0,
+   "control": 27,
+   "recompute": 27,
+   "not_elsewhere": 27
+  },
+  {
+   "gate": "out_of_range",
+   "kind": "hard",
+   "manifest": 4,
+   "tables": 4,
+   "extra": 0,
+   "control": 4,
+   "recompute": 4,
+   "not_elsewhere": 4
+  },
+  {
+   "gate": "future_event_time",
+   "kind": "soft",
+   "manifest": 1,
+   "tables": 1,
+   "extra": 0,
+   "control": 1,
+   "recompute": 1,
+   "not_elsewhere": 1
+  },
+  {
+   "gate": "self_kill",
+   "kind": "soft",
+   "manifest": 1,
+   "tables": 1,
+   "extra": 0,
+   "control": 1,
+   "recompute": 1,
+   "not_elsewhere": 1
+  },
+  {
+   "gate": "player_id_sentinel",
+   "kind": "soft",
+   "manifest": 3,
+   "tables": 3,
+   "extra": 0,
+   "control": 3,
+   "recompute": 3,
+   "not_elsewhere": 3
+  },
+  {
+   "gate": "unexpected_field",
+   "kind": "soft",
+   "manifest": 3,
+   "tables": 3,
+   "extra": 0,
+   "control": 3,
+   "recompute": 3,
+   "not_elsewhere": 3
+  }
+ ],
+ "total_s": 325.3,
+ "result": "PASS",
+ "exit_code": 0
+}

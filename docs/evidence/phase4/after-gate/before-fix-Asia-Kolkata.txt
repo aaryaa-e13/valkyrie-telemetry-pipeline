@@ -1,0 +1,57 @@
+.venv/bin/python -m pytest tests/unit tests/chaos -q
+........................................................................ [  4%]
+........................................................................ [  9%]
+........................................................................ [ 14%]
+........................................................................ [ 19%]
+........................................................................ [ 24%]
+........................................................................ [ 29%]
+........................................................................ [ 33%]
+........................................................................ [ 38%]
+........................................................................ [ 43%]
+........................................................................ [ 48%]
+........................................................................ [ 53%]
+........................................................................ [ 58%]
+........................................................................ [ 62%]
+........................................................................ [ 67%]
+........................................................................ [ 72%]
+........................................................................ [ 77%]
+........................................................................ [ 82%]
+........................................................................ [ 87%]
+.....................................................FF................. [ 91%]
+........................................................................ [ 96%]
+.................................................                        [100%]
+=================================== FAILURES ===================================
+________ test_the_job_is_started_again_after_exit_1_from_a_broker_stop _________
+
+    def test_the_job_is_started_again_after_exit_1_from_a_broker_stop() -> None:
+        code, ev, _ = play(job_dies={1: 1, 4: 1})
+>       assert code == EXIT_PASS and ev["problems"] == []
+E       assert (1 == 0)
+
+tests/chaos/test_chaos_broker.py:202: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[1] preconditions, then the job starts
+[2] the long run starts; three broker stops while it sends
+      broker stop 1 (SIGKILL, then docker start, while the simulator sends): exit [137] after 0.1 s, answered again 14.54 s after the stop was sent
+      waiting for the long run to end, so that its manifest is written
+_______ test_a_job_that_fails_before_the_brokers_own_exit_is_excused_too _______
+
+    def test_a_job_that_fails_before_the_brokers_own_exit_is_excused_too() -> None:
+        """A graceful stop closes the broker's listeners seconds before its container exits: what
+        counts is that the stop was sent while the job ran."""
+        code, ev, _ = play(job_dies={2: 1}, exit_takes={2: 4.0})
+>       assert code == EXIT_PASS and ev["problems"] == []
+E       assert (1 == 0)
+
+tests/chaos/test_chaos_broker.py:215: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[1] preconditions, then the job starts
+[2] the long run starts; three broker stops while it sends
+      broker stop 1 (SIGKILL, then docker start, while the simulator sends): exit [137] after 0.0 s, answered again 14.44 s after the stop was sent
+      broker stop 2 (docker restart, while the simulator sends): exit [143] after 4.1 s, answered again 12.4 s after the stop was sent
+      waiting for the long run to end, so that its manifest is written
+=========================== short test summary info ============================
+FAILED tests/chaos/test_chaos_broker.py::test_the_job_is_started_again_after_exit_1_from_a_broker_stop
+FAILED tests/chaos/test_chaos_broker.py::test_a_job_that_fails_before_the_brokers_own_exit_is_excused_too
+2 failed, 1487 passed in 20.03s
+make: *** [Makefile:107: test-unit] Error 1

@@ -1,0 +1,18 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-1ea0335e8720 Creating 
+ Container valkyrie-spark-run-1ea0335e8720 Created 
+....                                                                     [100%]
+==================================== PASSES ====================================
+___________________ test_verify_r8_r9_and_good_data_rejected ___________________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/22 17:40:33 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+=========================== short test summary info ============================
+PASSED tests/spark/test_dlq_verify.py::test_verify_r8_r9_and_good_data_rejected
+PASSED tests/spark/test_dlq_verify.py::test_verify_r9_sees_a_dlq_row_for_an_accepted_id_inside_a_cut
+PASSED tests/spark/test_dlq_verify.py::test_v5_valid_first_bad_copy_has_no_dlq_row_and_a_row_there_fails_r10c
+PASSED tests/spark/test_dlq_verify.py::test_v5_bad_first_copy_in_an_earlier_batch_is_resolved_by_the_valid_one
+4 passed in 577.97s (0:09:37)

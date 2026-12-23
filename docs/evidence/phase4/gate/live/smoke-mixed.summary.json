@@ -1,0 +1,252 @@
+{
+ "mode": "mixed",
+ "seed": 1797973993575,
+ "baseline_batch_id": 524,
+ "run_id": "20261222T211315Z_seed1797973993575",
+ "manifest": "manifests/run_20261222T211315Z_seed1797973993575.json",
+ "events": 12,
+ "messages": 15,
+ "copies": {
+  "dup": 3,
+  "bad_copy": 0
+ },
+ "shuffle": {
+  "window_s": 5.0,
+  "moved": 4,
+  "max_shift_ms": 4819
+ },
+ "partitions": {
+  "2": [
+   3183,
+   3190
+  ],
+  "3": [
+   3066,
+   3072
+  ]
+ },
+ "catch_up": {
+  "wait_s": 7.5,
+  "batch_id": 525,
+  "notes": [],
+  "topic_id": {
+   "check": "equal",
+   "manifest": "F_rleh6QQ-G9C3_3-lxn9w"
+  }
+ },
+ "silver_catch_up": {
+  "wait_s": 19.2,
+  "bronze_version": 527,
+  "batch_id": 444,
+  "notes": []
+ },
+ "verify": {
+  "result": "PASS",
+  "expected_unique_ids": 12,
+  "found_unique_ids": 12,
+  "missing_ids": 0,
+  "duplicate_rows": 3,
+  "run_rows": 15,
+  "messages_delivered": 15,
+  "expected_copy_rows": 3,
+  "silver": {
+   "result": "PASS",
+   "found_unique_ids": 12,
+   "silver_found_ids": 12,
+   "late_found_ids": 0,
+   "in_both_ids": 0,
+   "duplicate_rows": 0,
+   "duplicate_event_ids": 0,
+   "late_duplicate_event_ids": 0,
+   "ids_in_both_tables": 0,
+   "total_rows": 14134,
+   "late_total_rows": 1576,
+   "oracle": {
+    "verdicts": {
+     "R4": "PASS",
+     "R5": "PASS",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS"
+    },
+    "w_check": 60,
+    "labels": "(a)",
+    "labels_numbers": {
+     "silver_batches": 1,
+     "own_margin_ms": 29997,
+     "max_keep_wait_ms": 44280,
+     "clock_problems": 0
+    },
+    "isolation_margin_ms": 328900,
+    "isolation": "isolated"
+   },
+   "consistency": {
+    "checkable": true,
+    "silver_rows_upto_batch": 14134,
+    "late_rows_upto_batch": 1576,
+    "dlq_open_keyed_rows_upto_batch": 231,
+    "bronze_keyed_distinct_ids": 15941,
+    "control_excluded_total": 183,
+    "bronze_keyless_rows": 183
+   },
+   "dlq": {
+    "verdicts": {
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "not checkable: 3 ids have more than one bronze copy (copies may sit in different batches): ['a95f5d7c-357a-5069-bc9f-462ab0f2a882', 'd5b5faa7-ee78-50fc-b45b-38ac6bb498ab', 'feb023eb-b20f-5753-8ecc-3a24d11f4326']",
+     "R14": "PASS",
+     "R12": "PASS",
+     "R15": "not checkable: the run has no bad copies (lake-wide: 61 valid_copy resolutions consistent)"
+    },
+    "dlq_rows_for_run": 0,
+    "dlq_total_rows": 832,
+    "phase3_batches": 280,
+    "cut": {
+     "silver": 413,
+     "late": 115,
+     "dlq": 22,
+     "resolutions": 16
+    },
+    "r11": {
+     "checkable": false,
+     "reason": "3 ids have more than one bronze copy (copies may sit in different batches): ['a95f5d7c-357a-5069-bc9f-462ab0f2a882', 'd5b5faa7-ee78-50fc-b45b-38ac6bb498ab', 'feb023eb-b20f-5753-8ecc-3a24d11f4326']",
+     "bronze_rows": null,
+     "recomputed_rejections": null
+    },
+    "r14": {
+     "checkable": true,
+     "reason": null,
+     "stranded_ids": 0,
+     "counter_dup_of_dlq": 0
+    },
+    "r15": {
+     "checkable": true,
+     "reason": null,
+     "bad_first": 0,
+     "valid_first": 0,
+     "resolved": {
+      "silver": 0,
+      "late": 0
+     },
+     "violations": 0,
+     "lake_valid_copy_resolutions": 61
+    },
+    "r12": {
+     "checkable": true,
+     "replays": 10,
+     "scope": {
+      "mode": "default",
+      "in_scope": [],
+      "skipped": [
+       "rp-20261128T172537Z_seed1795886733352",
+       "rp-20261128T174134Z_seed1795887690866",
+       "rp-20261128T180038Z_seed1795888834172",
+       "rp-20261204T215921Z_seed1796421557726",
+       "rp-20261204T221435Z_seed1796422471837",
+       "rf-replay_after_start-1796979035932",
+       "rf-replay_after_data-1796981013692",
+       "rf-replay_after_resolutions-1796981849703",
+       "rp-20261216T081236Z_seed1797408753799",
+       "rp-20261221T131924Z_seed1797859161657"
+      ],
+      "note": "replays newer than rp-20261221T131924Z_seed1797859161657 (verified 2026-12-21T13:31:10Z)"
+     },
+     "heavy_checked": [],
+     "seconds": {
+      "total": 14.8,
+      "heavy_b_g_h": 0.0
+     }
+    }
+   }
+  },
+  "rules": {
+   "result": "PASS",
+   "R0": "PASS",
+   "silver": "PASS",
+   "R4": "PASS",
+   "R5": "PASS",
+   "R6a": "PASS",
+   "R6b": "PASS",
+   "R6c": "PASS",
+   "R6d": "PASS",
+   "R8": "PASS",
+   "R9": "PASS",
+   "R10a": "PASS",
+   "R10b": "PASS",
+   "R10c": "PASS",
+   "R10d": "PASS",
+   "R11": "not checkable: 3 ids have more than one bronze copy (copies may sit in different batches): ['a95f5d7c-357a-5069-bc9f-462ab0f2a882', 'd5b5faa7-ee78-50fc-b45b-38ac6bb498ab', 'feb023eb-b20f-5753-8ecc-3a24d11f4326']",
+   "R14": "PASS",
+   "R12": "PASS",
+   "R15": "not checkable: the run has no bad copies (lake-wide: 61 valid_copy resolutions consistent)",
+   "R12_parts": {
+    "R12a": 0,
+    "R12b": 0,
+    "R12c": 0,
+    "R12d": 0,
+    "R12e": 0,
+    "R12f": 0,
+    "R12g": 0,
+    "R12h": 0,
+    "R12i": 0
+   },
+   "R12_unreadable_cuts": [],
+   "R13_parts": null
+  }
+ },
+ "silver_evidence": {
+  "merge_timing": {
+   "batches": 1,
+   "batches_with_merge": 1,
+   "merge_ms": [
+    {
+     "batch_id": 444,
+     "rows_in": 15,
+     "inserted": 12,
+     "merge_ms": 1491
+    }
+   ],
+   "max_merge_ms": 1491,
+   "median_merge_ms": 1491,
+   "trigger_ms": 10000,
+   "over_trigger": 0
+  },
+  "late": {
+   "batches": 1,
+   "snapshot_batches": 0,
+   "batches_with_late_rows": 0,
+   "late_rows": 0,
+   "late_dup_of_silver": 0,
+   "late_inserted": 0,
+   "dup_of_late": 0,
+   "clamped_rows": 0,
+   "watermarks": [
+    "2026-12-22T21:07:17.110000+00:00"
+   ],
+   "median_wm_read_ms": 1653,
+   "median_late_ms": null
+  },
+  "merge_scan": {
+   "measured": true,
+   "batch_id": 444,
+   "window": [
+    "2026-12-15",
+    "2026-12-29"
+   ],
+   "execution_id": 133,
+   "files_read": 140,
+   "partitions_read": 5,
+   "files_in_window": 140,
+   "live_files": 157,
+   "matches_log": true
+  }
+ },
+ "total_s": 269.9,
+ "result": "PASS",
+ "exit_code": 0
+}

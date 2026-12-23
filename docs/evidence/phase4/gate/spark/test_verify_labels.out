@@ -1,0 +1,28 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-158b3cece465 Creating 
+ Container valkyrie-spark-run-158b3cece465 Created 
+..............                                                           [100%]
+==================================== PASSES ====================================
+________________ test_kept_up_lake_is_judged_under_c_and_passes ________________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/22 20:23:10 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+=========================== short test summary info ============================
+PASSED tests/spark/test_verify_labels.py::test_kept_up_lake_is_judged_under_c_and_passes
+PASSED tests/spark/test_verify_labels.py::test_r2_a_lost_keep_id_also_fails_r5_under_c
+PASSED tests/spark/test_verify_labels.py::test_r4_r5_catch_a_watermark_ahead_of_its_clamp_and_r6_does_not
+PASSED tests/spark/test_verify_labels.py::test_c6_case1_a_foreign_row_that_moves_wm_past_a_keep_row_is_never_judged
+PASSED tests/spark/test_verify_labels.py::test_c6_case3_isolation_cases_where_c_holds_never_fail_without_isolation[at-boundary]
+PASSED tests/spark/test_verify_labels.py::test_c6_case3_isolation_cases_where_c_holds_never_fail_without_isolation[1ms-below]
+PASSED tests/spark/test_verify_labels.py::test_c6_case3_isolation_cases_where_c_holds_never_fail_without_isolation[null-kafka-time]
+PASSED tests/spark/test_verify_labels.py::test_c6_case3_isolation_cases_where_c_holds_never_fail_without_isolation[clamped-below]
+PASSED tests/spark/test_verify_labels.py::test_c6_case3_isolation_cases_where_c_holds_never_fail_without_isolation[clamped-above]
+PASSED tests/spark/test_verify_labels.py::test_c6_case3_isolation_cases_where_c_holds_never_fail_without_isolation[keyless]
+PASSED tests/spark/test_verify_labels.py::test_c6_case3_isolation_cases_where_c_holds_never_fail_without_isolation[past-s1-tolerance]
+PASSED tests/spark/test_verify_labels.py::test_c6_case3_isolation_cases_where_c_holds_never_fail_without_isolation[c6-case2-inside-window]
+PASSED tests/spark/test_verify_labels.py::test_smoke4_shape_two_batches_span_decides[long]
+PASSED tests/spark/test_verify_labels.py::test_smoke4_shape_two_batches_span_decides[short]
+14 passed in 588.17s (0:09:48)

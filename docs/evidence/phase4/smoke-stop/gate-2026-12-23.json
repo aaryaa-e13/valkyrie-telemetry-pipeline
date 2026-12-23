@@ -1,0 +1,214 @@
+{
+ "scenario": "smoke-stop",
+ "fresh": false,
+ "stops": [
+  {
+   "moment_s": 5.0,
+   "started_at": "2026-12-23T04:41:43.928890+00:00",
+   "stop_command_s": 7.57,
+   "exit_code": 0,
+   "oom_killed": false,
+   "sent_after_s": 5.0,
+   "seen_after_s": 5.31,
+   "landed": "JVM start",
+   "stop_took_s": 7.25,
+   "timeline": {
+    "steps": [
+     {
+      "step": "lease check",
+      "step_s": 0.0,
+      "since_start_s": 0.0,
+      "ts": "2026-12-23T04:41:44.693+00:00"
+     },
+     {
+      "step": "JVM start",
+      "step_s": 10.891,
+      "since_start_s": 10.892,
+      "ts": "2026-12-23T04:41:55.585+00:00"
+     }
+    ],
+    "stop_requested": [
+     {
+      "signal": 15,
+      "during": "JVM start",
+      "ts": "2026-12-23T04:41:49.235+00:00"
+     }
+    ],
+    "stopped_during_startup": [
+     {
+      "after_step": "JVM start",
+      "arrived_during": "JVM start",
+      "wait_s": 6.35,
+      "queries_started": [],
+      "ts": "2026-12-23T04:41:55.585+00:00"
+     }
+    ],
+    "jvm_gone": [],
+    "queries_started": [],
+    "tables_ready": false,
+    "refused": []
+   },
+   "changes": [],
+   "log": "<left out: 10 entries>",
+   "problems": []
+  },
+  {
+   "moment_s": 20.0,
+   "started_at": "2026-12-23T04:41:57.078193+00:00",
+   "stop_command_s": 6.42,
+   "exit_code": 0,
+   "oom_killed": false,
+   "sent_after_s": 20.0,
+   "seen_after_s": 20.57,
+   "landed": "bronze prepare",
+   "stop_took_s": 6.09,
+   "timeline": {
+    "steps": [
+     {
+      "step": "lease check",
+      "step_s": 0.0,
+      "since_start_s": 0.0,
+      "ts": "2026-12-23T04:41:57.765+00:00"
+     },
+     {
+      "step": "JVM start",
+      "step_s": 8.525,
+      "since_start_s": 8.526,
+      "ts": "2026-12-23T04:42:06.291+00:00"
+     },
+     {
+      "step": "bronze prepare",
+      "step_s": 16.152,
+      "since_start_s": 24.678,
+      "ts": "2026-12-23T04:42:22.443+00:00"
+     }
+    ],
+    "stop_requested": [
+     {
+      "signal": 15,
+      "during": "bronze prepare",
+      "ts": "2026-12-23T04:42:17.647+00:00"
+     }
+    ],
+    "stopped_during_startup": [
+     {
+      "after_step": "bronze prepare",
+      "arrived_during": "bronze prepare",
+      "wait_s": 4.796,
+      "queries_started": [],
+      "ts": "2026-12-23T04:42:22.443+00:00"
+     }
+    ],
+    "jvm_gone": [],
+    "queries_started": [],
+    "tables_ready": false,
+    "refused": []
+   },
+   "changes": [],
+   "log": "<left out: 14 entries>",
+   "problems": []
+  },
+  {
+   "moment_s": 30.0,
+   "started_at": "2026-12-23T04:42:24.042051+00:00",
+   "stop_command_s": 9.67,
+   "exit_code": 0,
+   "oom_killed": false,
+   "sent_after_s": 30.0,
+   "seen_after_s": 30.44,
+   "landed": "silver prepare",
+   "stop_took_s": 9.33,
+   "timeline": {
+    "steps": [
+     {
+      "step": "lease check",
+      "step_s": 0.0,
+      "since_start_s": 0.0,
+      "ts": "2026-12-23T04:42:24.715+00:00"
+     },
+     {
+      "step": "JVM start",
+      "step_s": 8.3,
+      "since_start_s": 8.3,
+      "ts": "2026-12-23T04:42:33.015+00:00"
+     },
+     {
+      "step": "bronze prepare",
+      "step_s": 14.928,
+      "since_start_s": 23.229,
+      "ts": "2026-12-23T04:42:47.944+00:00"
+     },
+     {
+      "step": "silver prepare",
+      "step_s": 14.814,
+      "since_start_s": 38.043,
+      "ts": "2026-12-23T04:43:02.758+00:00"
+     }
+    ],
+    "stop_requested": [
+     {
+      "signal": 15,
+      "during": "silver prepare",
+      "ts": "2026-12-23T04:42:54.485+00:00"
+     }
+    ],
+    "stopped_during_startup": [
+     {
+      "after_step": "silver prepare",
+      "arrived_during": "silver prepare",
+      "wait_s": 8.273,
+      "queries_started": [],
+      "ts": "2026-12-23T04:43:02.759+00:00"
+     }
+    ],
+    "jvm_gone": [],
+    "queries_started": [],
+    "tables_ready": true,
+    "refused": []
+   },
+   "changes": [],
+   "log": "<left out: 17 entries>",
+   "problems": []
+  }
+ ],
+ "started": "20261223T044140Z",
+ "pre": {
+  "kafka_end": {
+   "0": 2588,
+   "1": 2508,
+   "2": 3213,
+   "3": 3160,
+   "4": 2498,
+   "5": 2894
+  },
+  "silver_consumed_bronze_version": 557
+ },
+ "live_before": {
+  "silver": {
+   "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+   "P": 469,
+   "C": 469,
+   "T": 469,
+   "txn_known": true
+  },
+  "bronze": {
+   "query_id": "f0ffa9c0-09c2-4cf0-8205-7c60a0a12103",
+   "planned": 555,
+   "committed": 555
+  },
+  "versions": {
+   "bronze": 557,
+   "silver": 432,
+   "late": 123,
+   "dlq": 23,
+   "control": 476,
+   "resolutions": 17,
+   "replays": 23,
+   "gold_runs": 41,
+   "match_results": 19,
+   "champion_patch_stats": 19
+  }
+ },
+ "exit_code": 0,
+ "error": null
+}

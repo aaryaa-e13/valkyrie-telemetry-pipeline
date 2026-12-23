@@ -1,0 +1,239 @@
+{
+ "scenario": "smoke-recreate",
+ "started": "20261222T204912Z",
+ "live_before": {
+  "topic_id": "F_rleh6QQ-G9C3_3-lxn9w",
+  "end_offsets": {
+   "0": 2582,
+   "1": 2305,
+   "2": 3176,
+   "3": 3066,
+   "4": 2469,
+   "5": 2874
+  },
+  "lake": {
+   "silver": {
+    "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+    "P": 439,
+    "C": 439,
+    "T": 439,
+    "txn_known": true
+   },
+   "bronze": {
+    "query_id": "f0ffa9c0-09c2-4cf0-8205-7c60a0a12103",
+    "planned": 520,
+    "committed": 520
+   },
+   "versions": {
+    "bronze": 522,
+    "silver": 409,
+    "late": 115,
+    "dlq": 22,
+    "control": 446,
+    "resolutions": 16,
+    "replays": 23,
+    "gold_runs": 41,
+    "match_results": 19,
+    "champion_patch_stats": 19
+   }
+  }
+ },
+ "old_id": "_qLNQ_oSSAKQJTtTtXVkSQ",
+ "first": {
+  "lake": "base",
+  "check_off": false,
+  "exit_code": 0,
+  "oom_killed": false,
+  "stopped_by_harness": true,
+  "took_s": 40.0,
+  "stored": true,
+  "not_checked": false,
+  "same": false,
+  "refused": null,
+  "offset_was_changed": false,
+  "queries_started": [
+   "bronze",
+   "silver"
+  ],
+  "log": "<left out: 1071 entries>",
+  "ids": {
+   "kafka": "_qLNQ_oSSAKQJTtTtXVkSQ",
+   "file": "_qLNQ_oSSAKQJTtTtXVkSQ",
+   "manifest": "_qLNQ_oSSAKQJTtTtXVkSQ",
+   "status_file": "_qLNQ_oSSAKQJTtTtXVkSQ"
+  },
+  "verify": {
+   "result": "PASS",
+   "expected_unique_ids": 13,
+   "found_unique_ids": 13,
+   "missing_ids": 0,
+   "duplicate_kafka_offsets": 0
+  }
+ },
+ "same": {
+  "lake": "base",
+  "check_off": false,
+  "exit_code": 0,
+  "oom_killed": false,
+  "stopped_by_harness": true,
+  "took_s": 35.7,
+  "stored": false,
+  "not_checked": false,
+  "same": true,
+  "refused": null,
+  "offset_was_changed": false,
+  "queries_started": [
+   "bronze",
+   "silver"
+  ],
+  "log": "<left out: 1054 entries>"
+ },
+ "new_id": "KSF13dtWRaCVv1_bl0-IdA",
+ "refused": {
+  "lake": "base",
+  "check_off": false,
+  "exit_code": 2,
+  "oom_killed": false,
+  "stopped_by_harness": false,
+  "took_s": 11.6,
+  "stored": false,
+  "not_checked": false,
+  "same": false,
+  "refused": "{\"ts\": \"2026-12-22T20:51:32.835+00:00\", \"level\": \"ERROR\", \"logger\": \"streaming.pipeline\", \"msg\": \"start-up refused\", \"component\": \"pipeline\", \"error\": \"Kafka topic 'game-events-p4-recreate' is not the topic this checkpoint was reading: its ID is KSF13dtWRaCVv1_bl0-IdA, /data/scratch/p4-recreate/20261222T204912Z/base/checkpoints/bronze/_topic_id.json says _qLNQ_oSSAKQJTtTtXVkSQ. The topic was deleted and created again (or the job was pointed at another Kafka). The checkpoint's offsets belong to the old topic: reading on could skip the new topic's first messages without an error. Nothing was written. WHAT TO DO NEXT: (1) stop everything that sends to this topic; (2) if Kafka's old data can be restored, restore it: the old ID comes back and the job starts as before; (3) if not, move bronze's checkpoint aside (do not delete it), create a topic with a NEW name, start once with that TOPIC_NAME and BRONZE_ALLOW_REBUILD=1, and send the new messages there again. Not the same name: bronze would then hold two messages for one offset. Do not delete _topic_id.json to get past this check. Steps and limits: docs/DECISIONS.md D4.9 (this recovery has not been tested).\"}",
+  "offset_was_changed": false,
+  "queries_started": [],
+  "log": [
+   "{\"ts\": \"2026-12-22T20:51:22.535+00:00\", \"level\": \"INFO\", \"logger\": \"streaming.pipeline\", \"msg\": \"start-up step done\", \"component\": \"pipeline\", \"step\": \"lease check\", \"step_s\": 0.0, \"since_start_s\": 0.0}",
+   "WARNING: Using incubator modules: jdk.incubator.vector",
+   "Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties",
+   "Setting default log level to \"WARN\".",
+   "To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).",
+   "26/12/22 20:51:25 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable",
+   "{\"ts\": \"2026-12-22T20:51:31.221+00:00\", \"level\": \"INFO\", \"logger\": \"streaming.pipeline\", \"msg\": \"starting\", \"component\": \"pipeline\", \"spark_version\": \"4.1.4\", \"master\": \"local[4]\", \"driver_memory\": \"1536m\", \"topic\": \"game-events-p4-recreate\", \"bronze_path\": \"/data/scratch/p4-recreate/20261222T204912Z/base/lake/bronze/game_events\", \"silver_path\": \"/data/scratch/p4-recreate/20261222T204912Z/base/lake/silver/game_events\", \"control_path\": \"/data/scratch/p4-recreate/20261222T204912Z/base/lake/_control/silver_batches\", \"trigger\": \"10 seconds\", \"dedupe_horizon_days\": 7, \"watermark_delay_s\": 60, \"late_path\": \"/data/scratch/p4-recreate/20261222T204912Z/base/lake/silver/late_events\", \"silver_max_files_per_trigger\": 1000, \"delta_snapshot_partitions\": 4, \"bronze_allow_rebuild\": false, \"silver_allow_rebuild\": false}",
+   "{\"ts\": \"2026-12-22T20:51:31.221+00:00\", \"level\": \"INFO\", \"logger\": \"streaming.pipeline\", \"msg\": \"start-up step done\", \"component\": \"pipeline\", \"step\": \"JVM start\", \"step_s\": 8.686, \"since_start_s\": 8.687}",
+   "{\"ts\": \"2026-12-22T20:51:32.127+00:00\", \"level\": \"INFO\", \"logger\": \"streaming.bronze\", \"msg\": \"start-up state\", \"component\": \"pipeline\", \"table_path\": \"/data/scratch/p4-recreate/20261222T204912Z/base/lake/bronze/game_events\", \"checkpoint_path\": \"/data/scratch/p4-recreate/20261222T204912Z/base/checkpoints/bronze\", \"query_id\": \"12bf369e-4aa4-4264-b943-bcc23b1161e3\", \"checkpoint_planned\": 0, \"checkpoint_committed\": 0, \"table_txn\": 0, \"mode\": \"resume\", \"note\": null}",
+   "{\"ts\": \"2026-12-22T20:51:32.835+00:00\", \"level\": \"ERROR\", \"logger\": \"streaming.pipeline\", \"msg\": \"start-up refused\", \"component\": \"pipeline\", \"error\": \"Kafka topic 'game-events-p4-recreate' is not the topic this checkpoint was reading: its ID is KSF13dtWRaCVv1_bl0-IdA, /data/scratch/p4-recreate/20261222T204912Z/base/checkpoints/bronze/_topic_id.json says _qLNQ_oSSAKQJTtTtXVkSQ. The topic was deleted and created again (or the job was pointed at another Kafka). The checkpoint's offsets belong to the old topic: reading on could skip the new topic's first messages without an error. Nothing was written. WHAT TO DO NEXT: (1) stop everything that sends to this topic; (2) if Kafka's old data can be restored, restore it: the old ID comes back and the job starts as before; (3) if not, move bronze's checkpoint aside (do not delete it), create a topic with a NEW name, start once with that TOPIC_NAME and BRONZE_ALLOW_REBUILD=1, and send the new messages there again. Not the same name: bronze would then hold two messages for one offset. Do not delete _topic_id.json to get past this check. Steps and limits: docs/DECISIONS.md D4.9 (this recovery has not been tested).\"}"
+  ],
+  "files_changed": [],
+  "files": 48
+ },
+ "shorter": {
+  "lake": "shorter",
+  "check_off": true,
+  "exit_code": 1,
+  "oom_killed": false,
+  "stopped_by_harness": false,
+  "took_s": 37.2,
+  "stored": false,
+  "not_checked": false,
+  "same": false,
+  "refused": null,
+  "offset_was_changed": true,
+  "queries_started": [
+   "bronze",
+   "silver"
+  ],
+  "log": "<left out: 623 entries>",
+  "topic_end": {
+   "0": 5
+  },
+  "old_end": {
+   "0": 13
+  },
+  "new_rows": 0,
+  "as_expected": true
+ },
+ "grown": {
+  "lake": "grown",
+  "check_off": true,
+  "exit_code": 0,
+  "oom_killed": false,
+  "stopped_by_harness": true,
+  "took_s": 40.8,
+  "stored": false,
+  "not_checked": false,
+  "same": false,
+  "refused": null,
+  "offset_was_changed": false,
+  "queries_started": [
+   "bronze",
+   "silver"
+  ],
+  "log": "<left out: 1055 entries>",
+  "topic_end": {
+   "0": 20
+  },
+  "old_end": {
+   "0": 13
+  },
+  "expected_missing": {
+   "R2": 5,
+   "R3": 8
+  },
+  "missing": {
+   "R2": 5,
+   "R3": 8
+  },
+  "verify": {
+   "R2": {
+    "result": "FAIL",
+    "expected_unique_ids": 5,
+    "found_unique_ids": 0,
+    "missing_ids": 5,
+    "duplicate_kafka_offsets": 0
+   },
+   "R3": {
+    "result": "FAIL",
+    "expected_unique_ids": 15,
+    "found_unique_ids": 7,
+    "missing_ids": 8,
+    "duplicate_kafka_offsets": 0
+   }
+  },
+  "catch_up_guard": {
+   "verdict": "refused",
+   "text": "the run was sent to topic ID KSF13dtWRaCVv1_bl0-IdA, but the job reads _qLNQ_oSSAKQJTtTtXVkSQ: the topic was deleted and created again (docs/DECISIONS.md D4.9)"
+  },
+  "as_expected": true
+ },
+ "live_after": {
+  "topic_id": "F_rleh6QQ-G9C3_3-lxn9w",
+  "end_offsets": {
+   "0": 2582,
+   "1": 2305,
+   "2": 3176,
+   "3": 3066,
+   "4": 2469,
+   "5": 2874
+  },
+  "lake": {
+   "silver": {
+    "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94",
+    "P": 439,
+    "C": 439,
+    "T": 439,
+    "txn_known": true
+   },
+   "bronze": {
+    "query_id": "f0ffa9c0-09c2-4cf0-8205-7c60a0a12103",
+    "planned": 520,
+    "committed": 520
+   },
+   "versions": {
+    "bronze": 522,
+    "silver": 409,
+    "late": 115,
+    "dlq": 22,
+    "control": 446,
+    "resolutions": 16,
+    "replays": 23,
+    "gold_runs": 41,
+    "match_results": 19,
+    "champion_patch_stats": 19
+   }
+  }
+ },
+ "exit_code": 0,
+ "error": null,
+ "total_s": 308.4
+}

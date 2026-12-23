@@ -1,0 +1,178 @@
+mkdir -p data data/status data/lake/gold manifests
+ Container valkyrie-spark-run-f3de704dc907 Creating 
+ Container valkyrie-spark-run-f3de704dc907 Created 
+.......                                                                  [100%]
+==================================== PASSES ====================================
+___________ test_v1_count_and_rows_at_a_version_whose_files_are_gone ___________
+---------------------------- Captured stderr setup -----------------------------
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+26/12/22 20:00:31 WARN NativeCodeLoader: Unable to load native-hadoop library for your platform... using builtin-java classes where applicable
+----------------------------- Captured stdout call -----------------------------
+V1 {'newest': 30, 'count_v2': ('ok', 30), 'rows_v2': ('Py4JJavaError', 'An error occurred while calling o76.collectToPython.')}
+----------------------------- Captured stderr call -----------------------------
+26/12/22 20:00:59 ERROR Executor: Exception in task 0.0 in stage 32.0 (TID 24)
+org.apache.spark.SparkException: [FAILED_READ_FILE.FILE_NOT_EXIST] Encountered error while reading file file:/tmp/pytest-of-appuser/pytest-0/test_v1_count_and_rows_at_a_ve0/t/part-00000-dc2ba852-68f8-45cd-a297-19b8e3d17042-c000.snappy.parquet. File does not exist. It is possible the underlying files have been updated.
+You can explicitly invalidate the cache in Spark by running 'REFRESH TABLE tableName' command in SQL or by recreating the Dataset/DataFrame involved. SQLSTATE: KD001
+	at org.apache.spark.sql.errors.QueryExecutionErrors$.fileNotExistError(QueryExecutionErrors.scala:866)
+	at org.apache.spark.sql.execution.datasources.v2.FileDataSourceV2$.attachFilePath(FileDataSourceV2.scala:140)
+	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.hasNext(FileScanRDD.scala:141)
+	at org.apache.spark.sql.execution.FileSourceScanExec$$anon$1.hasNext(DataSourceScanExec.scala:773)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.columnartorow_nextBatch_0$(Unknown Source)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.processNext(Unknown Source)
+	at org.apache.spark.sql.execution.BufferedRowIterator.hasNext(BufferedRowIterator.java:43)
+	at org.apache.spark.sql.execution.WholeStageCodegenEvaluatorFactory$WholeStageCodegenPartitionEvaluator$$anon$1.hasNext(WholeStageCodegenEvaluatorFactory.scala:50)
+	at org.apache.spark.sql.execution.SparkPlan.$anonfun$getByteArrayRdd$1(SparkPlan.scala:402)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2(RDD.scala:901)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2$adapted(RDD.scala:901)
+	at org.apache.spark.rdd.MapPartitionsRDD.compute(MapPartitionsRDD.scala:52)
+	at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:374)
+	at org.apache.spark.rdd.RDD.iterator(RDD.scala:338)
+	at org.apache.spark.scheduler.ResultTask.runTask(ResultTask.scala:93)
+	at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:180)
+	at org.apache.spark.scheduler.Task.run(Task.scala:147)
+	at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$4(Executor.scala:873)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:86)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:83)
+	at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:97)
+	at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:876)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+Caused by: java.io.FileNotFoundException: File file:/tmp/pytest-of-appuser/pytest-0/test_v1_count_and_rows_at_a_ve0/t/part-00000-dc2ba852-68f8-45cd-a297-19b8e3d17042-c000.snappy.parquet does not exist
+	at org.apache.hadoop.fs.RawLocalFileSystem.deprecatedGetFileStatus(RawLocalFileSystem.java:980)
+	at org.apache.hadoop.fs.RawLocalFileSystem.getFileLinkStatusInternal(RawLocalFileSystem.java:1301)
+	at org.apache.hadoop.fs.RawLocalFileSystem.getFileStatus(RawLocalFileSystem.java:970)
+	at org.apache.hadoop.fs.FilterFileSystem.getFileStatus(FilterFileSystem.java:462)
+	at org.apache.parquet.hadoop.util.HadoopInputFile.fromPath(HadoopInputFile.java:61)
+	at org.apache.spark.sql.execution.datasources.parquet.ParquetFooterReader.openFileAndReadFooter(ParquetFooterReader.java:100)
+	at org.apache.spark.sql.execution.datasources.parquet.ParquetFileFormat.$anonfun$buildReaderWithPartitionValues$2(ParquetFileFormat.scala:228)
+	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.org$apache$spark$sql$execution$datasources$FileScanRDD$$anon$$readCurrentFile(FileScanRDD.scala:229)
+	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.nextIterator(FileScanRDD.scala:289)
+	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.hasNext0(FileScanRDD.scala:130)
+	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.hasNext(FileScanRDD.scala:139)
+	... 22 more
+26/12/22 20:00:59 ERROR TaskSetManager: Task 0 in stage 32.0 failed 1 times; aborting job
+__________________ test_v2_r12_and_r13_when_old_cuts_are_gone __________________
+----------------------------- Captured stdout call -----------------------------
+V2 {'gone': {'/tmp/pytest-of-appuser/pytest-0/test_v2_r12_and_r13_when_old_c0/lake/silver': 5, '/tmp/pytest-of-appuser/pytest-0/test_v2_r12_and_r13_when_old_c0/lake/silver_late': 0, '/tmp/pytest-of-appuser/pytest-0/test_v2_r12_and_r13_when_old_c0/lake/dead_letter': 4}, 'r12': 'ok', 'r12_detail': ("not checkable: cuts of replays ['rp-1'] do not read", ["R12b, g, h not checkable for replays ['rp-1']: their cuts do not read (Py4JJavaError: An error occurred while calling o10583.collectToPython.)"]), 'r13': 'not checkable: run 2: a recorded version is not readable', 'r13_read_error': 'Py4JJavaError: An error occurred while calling o10693.collectToPython.'}
+----------------------------- Captured stderr call -----------------------------
+26/12/22 20:03:24 ERROR Executor: Exception in task 0.0 in stage 745.0 (TID 571)
+org.apache.spark.SparkException: [FAILED_READ_FILE.FILE_NOT_EXIST] Encountered error while reading file file:/tmp/pytest-of-appuser/pytest-0/test_v2_r12_and_r13_when_old_c0/lake/dead_letter/part-00001-0d28c96d-bd73-4444-afcb-eedc9f583053-c000.snappy.parquet. File does not exist. It is possible the underlying files have been updated.
+You can explicitly invalidate the cache in Spark by running 'REFRESH TABLE tableName' command in SQL or by recreating the Dataset/DataFrame involved. SQLSTATE: KD001
+	at org.apache.spark.sql.errors.QueryExecutionErrors$.fileNotExistError(QueryExecutionErrors.scala:866)
+	at org.apache.spark.sql.execution.datasources.v2.FileDataSourceV2$.attachFilePath(FileDataSourceV2.scala:140)
+	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.hasNext(FileScanRDD.scala:141)
+	at org.apache.spark.sql.execution.FileSourceScanExec$$anon$1.hasNext(DataSourceScanExec.scala:773)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.columnartorow_nextBatch_0$(Unknown Source)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage2.processNext(Unknown Source)
+	at org.apache.spark.sql.execution.BufferedRowIterator.hasNext(BufferedRowIterator.java:43)
+	at org.apache.spark.sql.execution.WholeStageCodegenEvaluatorFactory$WholeStageCodegenPartitionEvaluator$$anon$1.hasNext(WholeStageCodegenEvaluatorFactory.scala:50)
+	at org.apache.spark.sql.execution.SparkPlan.$anonfun$getByteArrayRdd$1(SparkPlan.scala:402)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2(RDD.scala:901)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2$adapted(RDD.scala:901)
+	at org.apache.spark.rdd.MapPartitionsRDD.compute(MapPartitionsRDD.scala:52)
+	at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:374)
+	at org.apache.spark.rdd.RDD.iterator(RDD.scala:338)
+	at org.apache.spark.scheduler.ResultTask.runTask(ResultTask.scala:93)
+	at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:180)
+	at org.apache.spark.scheduler.Task.run(Task.scala:147)
+	at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$4(Executor.scala:873)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:86)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:83)
+	at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:97)
+	at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:876)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+Caused by: java.io.FileNotFoundException: File file:/tmp/pytest-of-appuser/pytest-0/test_v2_r12_and_r13_when_old_c0/lake/dead_letter/part-00001-0d28c96d-bd73-4444-afcb-eedc9f583053-c000.snappy.parquet does not exist
+	at org.apache.hadoop.fs.RawLocalFileSystem.deprecatedGetFileStatus(RawLocalFileSystem.java:980)
+	at org.apache.hadoop.fs.RawLocalFileSystem.getFileLinkStatusInternal(RawLocalFileSystem.java:1301)
+	at org.apache.hadoop.fs.RawLocalFileSystem.getFileStatus(RawLocalFileSystem.java:970)
+	at org.apache.hadoop.fs.FilterFileSystem.getFileStatus(FilterFileSystem.java:462)
+	at org.apache.parquet.hadoop.util.HadoopInputFile.fromPath(HadoopInputFile.java:61)
+	at org.apache.spark.sql.execution.datasources.parquet.ParquetFooterReader.openFileAndReadFooter(ParquetFooterReader.java:100)
+	at org.apache.spark.sql.execution.datasources.parquet.ParquetFileFormat.$anonfun$buildReaderWithPartitionValues$2(ParquetFileFormat.scala:228)
+	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.org$apache$spark$sql$execution$datasources$FileScanRDD$$anon$$readCurrentFile(FileScanRDD.scala:229)
+	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.nextIterator(FileScanRDD.scala:289)
+	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.hasNext0(FileScanRDD.scala:130)
+	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.hasNext(FileScanRDD.scala:139)
+	... 22 more
+26/12/22 20:03:24 ERROR TaskSetManager: Task 0 in stage 745.0 failed 1 times; aborting job
+26/12/22 20:03:28 ERROR Executor: Exception in task 0.0 in stage 773.0 (TID 597)
+org.apache.spark.SparkException: [FAILED_READ_FILE.FILE_NOT_EXIST] Encountered error while reading file file:/tmp/pytest-of-appuser/pytest-0/test_v2_r12_and_r13_when_old_c0/lake/silver/event_date=2026-11-28/part-00000-904cd5cc-a9f1-4c87-b6e7-a3505ed55c0e.c000.snappy.parquet. File does not exist. It is possible the underlying files have been updated.
+You can explicitly invalidate the cache in Spark by running 'REFRESH TABLE tableName' command in SQL or by recreating the Dataset/DataFrame involved. SQLSTATE: KD001
+	at org.apache.spark.sql.errors.QueryExecutionErrors$.fileNotExistError(QueryExecutionErrors.scala:866)
+	at org.apache.spark.sql.execution.datasources.v2.FileDataSourceV2$.attachFilePath(FileDataSourceV2.scala:140)
+	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.hasNext(FileScanRDD.scala:141)
+	at org.apache.spark.sql.execution.FileSourceScanExec$$anon$1.hasNext(DataSourceScanExec.scala:773)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.columnartorow_nextBatch_0$(Unknown Source)
+	at org.apache.spark.sql.catalyst.expressions.GeneratedClass$GeneratedIteratorForCodegenStage1.processNext(Unknown Source)
+	at org.apache.spark.sql.execution.BufferedRowIterator.hasNext(BufferedRowIterator.java:43)
+	at org.apache.spark.sql.execution.WholeStageCodegenEvaluatorFactory$WholeStageCodegenPartitionEvaluator$$anon$1.hasNext(WholeStageCodegenEvaluatorFactory.scala:50)
+	at org.apache.spark.sql.execution.SparkPlan.$anonfun$getByteArrayRdd$1(SparkPlan.scala:402)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2(RDD.scala:901)
+	at org.apache.spark.rdd.RDD.$anonfun$mapPartitionsInternal$2$adapted(RDD.scala:901)
+	at org.apache.spark.rdd.MapPartitionsRDD.compute(MapPartitionsRDD.scala:52)
+	at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:374)
+	at org.apache.spark.rdd.RDD.iterator(RDD.scala:338)
+	at org.apache.spark.scheduler.ResultTask.runTask(ResultTask.scala:93)
+	at org.apache.spark.TaskContext.runTaskWithListeners(TaskContext.scala:180)
+	at org.apache.spark.scheduler.Task.run(Task.scala:147)
+	at org.apache.spark.executor.Executor$TaskRunner.$anonfun$run$4(Executor.scala:873)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally(SparkErrorUtils.scala:86)
+	at org.apache.spark.util.SparkErrorUtils.tryWithSafeFinally$(SparkErrorUtils.scala:83)
+	at org.apache.spark.util.Utils$.tryWithSafeFinally(Utils.scala:97)
+	at org.apache.spark.executor.Executor$TaskRunner.run(Executor.scala:876)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
+	at java.base/java.lang.Thread.run(Thread.java:840)
+Caused by: java.io.FileNotFoundException: File file:/tmp/pytest-of-appuser/pytest-0/test_v2_r12_and_r13_when_old_c0/lake/silver/event_date=2026-11-28/part-00000-904cd5cc-a9f1-4c87-b6e7-a3505ed55c0e.c000.snappy.parquet does not exist
+	at org.apache.hadoop.fs.RawLocalFileSystem.deprecatedGetFileStatus(RawLocalFileSystem.java:980)
+	at org.apache.hadoop.fs.RawLocalFileSystem.getFileLinkStatusInternal(RawLocalFileSystem.java:1301)
+	at org.apache.hadoop.fs.RawLocalFileSystem.getFileStatus(RawLocalFileSystem.java:970)
+	at org.apache.hadoop.fs.FilterFileSystem.getFileStatus(FilterFileSystem.java:462)
+	at org.apache.parquet.hadoop.util.HadoopInputFile.fromPath(HadoopInputFile.java:61)
+	at org.apache.spark.sql.execution.datasources.parquet.ParquetFooterReader.openFileAndReadFooter(ParquetFooterReader.java:100)
+	at org.apache.spark.sql.execution.datasources.parquet.ParquetFileFormat.$anonfun$buildReaderWithPartitionValues$2(ParquetFileFormat.scala:228)
+	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.org$apache$spark$sql$execution$datasources$FileScanRDD$$anon$$readCurrentFile(FileScanRDD.scala:229)
+	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.nextIterator(FileScanRDD.scala:289)
+	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.hasNext0(FileScanRDD.scala:130)
+	at org.apache.spark.sql.execution.datasources.FileScanRDD$$anon$1.hasNext(FileScanRDD.scala:139)
+	... 22 more
+26/12/22 20:03:28 ERROR TaskSetManager: Task 0 in stage 773.0 failed 1 times; aborting job
+__ test_v3_optimize_silver_and_control_changes_nothing_the_job_or_verify_see ___
+----------------------------- Captured stdout call -----------------------------
+V3 {'plain': {'mode': 'resume', 'failing': set()}, 'OPTIMIZE silver': {'removed': 5, 'added': 2}, 'OPTIMIZE silver_batches': {'removed': 2, 'added': 1}, 'optimized': {'mode': 'resume', 'failing': set()}}
+___ test_v4_vacuum_commits_are_accepted_by_the_job_and_verify_but_trip_r13g ____
+----------------------------- Captured stdout call -----------------------------
+Deleted 0 files and directories in a total of 1 directories.
+Deleted 0 files and directories in a total of 1 directories.
+Deleted 0 files and directories in a total of 1 directories.
+Deleted 0 files and directories in a total of 1 directories.
+Deleted 0 files and directories in a total of 1 directories.
+V4 {'commits': {'silver_batches': ['VACUUM START', 'VACUUM END'], 'silver_late': ['VACUUM START', 'VACUUM END'], 'dead_letter': ['VACUUM START', 'VACUUM END'], 'dlq_resolutions': ['VACUUM START', 'VACUUM END'], 'match_results': ['VACUUM START', 'VACUUM END']}, 'r13': 'FAIL', 'r13_failing': ['g'], 'mode': 'resume', 'failing': set()}
+_________________ test_v5_log_cleanup_and_what_our_readers_do __________________
+----------------------------- Captured stdout call -----------------------------
+V5 TT_KEY read before V5's first Delta write ('ok', 'false')
+V5 a_boundary_on_checkpoint_default {'aged_checkpoints': ['00000000000000000010.checkpoint.parquet', '00000000000000000020.checkpoint.parquet'], 'aged_files': 44, 'commits_left': [0, 30, 31], 'checkpoints_left': ['.0000000000000000001', '.0000000000000000002', '.0000000000000000003', '10', '20', '30'], 'time_travel_v5': ('AnalysisException', '[DELTA_UNSUPPORTED_TIME_TRAVEL_BEYOND_DELETED_FILE_RETENTION_DURATION] Cannot time travel beyond delta.deletedFileRetentionDuration (168 HOURS) set on the table.'), 'count_newest': 31, 'read_commit_5': ('ok', 3), 'appended_between_3_8': ('ok', 5), 'reconcile_records': ('ok', 31), 'live_files_in_range': ('ok', (0, 31)), 'latest_txn': ('ok', (30, True)), 'latest_txn_other_app': ('ok', (None, True)), 'table_id': ('ok', '04ebed29-8977-4437-8b62-19e86f6499db'), 'faults_check_table_state': ('ok', 31)}
+V5 b_boundary_off_checkpoint_default {'aged_checkpoints': ['00000000000000000010.checkpoint.parquet', '00000000000000000020.checkpoint.parquet'], 'aged_files': 52, 'commits_left': [0, 30, 31], 'checkpoints_left': ['.0000000000000000001', '.0000000000000000002', '.0000000000000000003', '10', '20', '30'], 'time_travel_v5': ('AnalysisException', '[DELTA_UNSUPPORTED_TIME_TRAVEL_BEYOND_DELETED_FILE_RETENTION_DURATION] Cannot time travel beyond delta.deletedFileRetentionDuration (168 HOURS) set on the table.'), 'count_newest': 31, 'read_commit_5': ('ok', 3), 'appended_between_3_8': ('ok', 5), 'reconcile_records': ('ok', 31), 'live_files_in_range': ('ok', (0, 31)), 'latest_txn': ('ok', (30, True)), 'latest_txn_other_app': ('ok', (None, True)), 'table_id': ('ok', '55f630b4-2f90-477b-b52c-22642294f0e4'), 'faults_check_table_state': ('ok', 31)}
+V5 c_boundary_on_checkpoint_7days {'aged_checkpoints': ['00000000000000000010.checkpoint.parquet', '00000000000000000020.checkpoint.parquet'], 'aged_files': 44, 'commits_left': [0, 30, 31], 'checkpoints_left': ['.0000000000000000001', '.0000000000000000002', '.0000000000000000003', '10', '20', '30'], 'time_travel_v5': ('AnalysisException', '[DELTA_UNSUPPORTED_TIME_TRAVEL_BEYOND_DELETED_FILE_RETENTION_DURATION] Cannot time travel beyond delta.deletedFileRetentionDuration (168 HOURS) set on the table.'), 'count_newest': 30, 'read_commit_5': ('ok', 3), 'appended_between_3_8': ('ok', 5), 'reconcile_records': ('ok', 30), 'live_files_in_range': ('ok', (0, 30)), 'latest_txn': ('ok', (30, True)), 'latest_txn_other_app': ('ok', (None, True)), 'table_id': ('ok', '8b6f5c77-1fdf-4a4f-8b04-ab0e5a91aa54'), 'faults_check_table_state': ('ok', 30)}
+V5 d_one_day_retention ('Py4JJavaError', 'requirement failed: The table property delta.logRetentionDuration(1 days) needs to be greater than or equal to delta.deletedFileRetentionDuration(7 days).\n\tat org.apache.spark.sql.errors.QueryExecutio')
+_ test_v6_time_travel_to_a_commit_older_than_7_days_is_refused_without_any_vacuum _
+----------------------------- Captured stdout call -----------------------------
+V6 {'conf': ('ok', 'true'), 'v1_8d': ('AnalysisException', '[DELTA_UNSUPPORTED_TIME_TRAVEL_BEYOND_DELETED_FILE_RETENTION_DURATION] Cannot time travel beyond delta.deletedFileRetentionDuration (168 HOURS) set on the table.'), 'v2_6d': ('ok', 3), 'v4_new': ('ok', 5), 'newest_load_8d': ('ok', 5), 'newest_versionAsOf_8d': ('ok', 5), 'newest_sql_8d': ('ok', 5), 'v1_8d_conf_off': ('ok', 2)}
+_ test_v7_the_silver_stream_resumes_from_a_bronze_start_version_older_than_7_days _
+----------------------------- Captured stdout call -----------------------------
+V7 {'start_version': 2, 'aged_log_files': 48, 'stream': ('ok', 'resume'), 'failing': set(), 'verdicts': {'R8': 'PASS', 'R9': 'PASS', 'R10a': 'PASS', 'R10b': 'PASS', 'R10c': 'PASS', 'R10d': 'PASS', 'R11': 'PASS', 'R14': 'PASS', 'R12': 'PASS', 'R15': 'not checkable: the run has no bad copies (lake-wide: 0 valid_copy resolutions consistent)'}}
+=========================== short test summary info ============================
+PASSED tests/spark/test_slice6_pins.py::test_v1_count_and_rows_at_a_version_whose_files_are_gone
+PASSED tests/spark/test_slice6_pins.py::test_v2_r12_and_r13_when_old_cuts_are_gone
+PASSED tests/spark/test_slice6_pins.py::test_v3_optimize_silver_and_control_changes_nothing_the_job_or_verify_see
+PASSED tests/spark/test_slice6_pins.py::test_v4_vacuum_commits_are_accepted_by_the_job_and_verify_but_trip_r13g
+PASSED tests/spark/test_slice6_pins.py::test_v5_log_cleanup_and_what_our_readers_do
+PASSED tests/spark/test_slice6_pins.py::test_v6_time_travel_to_a_commit_older_than_7_days_is_refused_without_any_vacuum
+PASSED tests/spark/test_slice6_pins.py::test_v7_the_silver_stream_resumes_from_a_bronze_start_version_older_than_7_days
+7 passed in 705.49s (0:11:45)
