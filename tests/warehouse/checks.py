@@ -8,7 +8,7 @@ E2: one row in raw.loads per load, and cuts that only grow.
 
 from __future__ import annotations
 
-from datetime import UTC
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
@@ -45,6 +45,17 @@ def lake_events(lake: Path, silver: int, late: int) -> list[dict[str, Any]]:
                     row["event_time"] = row["event_time"].replace(tzinfo=UTC)
                 out.append({**row, "source": source})
     return out
+
+
+def gold_table(lake: Path, name: str, version: int) -> list[dict[str, Any]]:
+    """Spark's own gold table at one version. Its times get their zone, UTC."""
+    table = lake / "gold" / name
+    out = []
+    for add in live_adds([c for c in read_commits(table) if c[0] <= version]):
+        out += pq.read_table(table / unquote(add["path"]),
+                             coerce_int96_timestamp_unit="us").to_pylist()
+    return [{k: v.replace(tzinfo=UTC) if isinstance(v, datetime) else v for k, v in r.items()}
+            for r in out]
 
 
 def table_problems(what: str, want: list[dict[str, Any]], got: list[dict[str, Any]],

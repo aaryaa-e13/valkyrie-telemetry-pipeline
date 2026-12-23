@@ -169,3 +169,33 @@ def lake_row(row: dict[str, Any], offset: int) -> dict[str, Any]:
 def lake_rows(cut: int) -> list[dict[str, Any]]:
     """Every row at `cut` as the lake holds it, plus `source`."""
     return [{**lake_row(x, i), "source": x["source"]} for i, x in enumerate(ROWS_AT[cut])]
+
+# --- one row per pick: expected player rows, written by hand ---------------------------------
+# Every pick has 0 kills, deaths, items and gold, except these. None: the player is not known.
+_COUNTS: dict[str, tuple[int, int, int, int] | None] = {
+    "m02-2": (0, 0, 1, 300),                                   # the late purchase
+    "m08-2": None,                                             # the id "0"
+    "m17-2": (2, 1, 2, 350), "m17-4": (1, 1, 0, 0), "m17-5": (0, 1, 1, 400),
+    "m18-2": None, "m18-3": (1, 0, 0, 0), "m18-4": None, "m18-5": (0, 1, 1, 300),
+    "m19-2": None, "m19-3": None,                              # one id, two picks
+    "m21-2": (1, 0, 0, 0), "m21-3": (0, 1, 1, 200)}
+# Per match: kills, deaths, purchases and gold that no player row can hold. All others: 0.
+WITHOUT_PLAYER = {"m01": (1, 1, 0, 0), "m04": (1, 1, 0, 0), "m07": (2, 2, 0, 0),
+                  "m08": (1, 1, 0, 0), "m18": (1, 1, 1, 500), "m19": (1, 1, 0, 0)}
+
+
+def expected_players(cut: int) -> list[dict[str, Any]]:
+    winner = {m["match_id"]: m["winning_team"] for m in EXPECTED_MATCHES_AT[cut]}
+    out = []
+    for x in ROWS_AT[cut]:
+        if x["event_type"] != "champion_pick":
+            continue
+        counts = _COUNTS.get(x["event_id"], (0, 0, 0, 0))
+        won = None if winner[x["match_id"]] is None else x["team"] == winner[x["match_id"]]
+        out.append({"pick_event_id": x["event_id"], "match_id": x["match_id"],
+                    "picked_at": x["event_time"], "patch_version": x["patch_version"],
+                    "player_id": x["player_id"], "player_known": counts is not None,
+                    "champion_id": x["champion_id"], "team": x["team"], "won": won,
+                    **dict(zip(("kills", "deaths", "items", "gold_spent"),
+                               counts or (None,) * 4, strict=True))})
+    return out

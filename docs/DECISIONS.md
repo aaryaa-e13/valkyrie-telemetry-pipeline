@@ -3847,3 +3847,29 @@ gold run's cut of silver and late into `raw.events`. Tests: `make test-warehouse
 - **Results (2026-12-23):** a naive loader (every added file, no refusal) failed 30 of the 33 tests; the real one passes all.
   On the live lake, only read, into a scratch database: 16,771 rows of 465 files in 3.6 s, 145 MiB, E1 and E2 without a
   finding.
+
+### D6.2 Slice 6.2: the two facts, champion stats, and the incremental step (2026-12-23)
+The dbt project is `warehouse/dbt/`; `warehouse/dbt_run.py` starts it. Four schemas: `raw` (loader), `staging` and `marts` (dbt),
+`ops` (state, from slice 6.4 on).
+- **`fct_match`** is one row per match and has gold's 17 columns by gold's rules, written a third time. Spark computes gold,
+  Python checks it (R13), and now SQL gives the same tables. **`fct_player_match`** is one row per accepted pick.
+  **`champion_patch_stats`** is built in full each time, because it has a few dozen rows.
+- **Incremental by match, not by event.** A load touches some matches. All events of those matches are read again, and `delete` and
+  `insert`, in one transaction, replace their rows. Reading only the new events is the usual mistake: a late event would
+  then make a match out of itself alone. Tried on purpose: the build fails.
+- **Each table remembers its own newest load** (`built_load_id`) and is asked itself what it missed. One common note
+  "built up to load 7" would be wrong after a kill between two tables.
+- **A player is "known"** if the id is no placeholder and no other pick of the match has it. For the others the counts are NULL, not
+  guessed. What no player row can hold is counted per match (`kills_without_player` and three more), so players plus
+  rest is always the match's total. A dbt test checks that.
+- **Contracts and keys:** names, types, NOT NULL and primary keys of the marts are fixed in `_marts.yml`, and Postgres enforces
+  them. So "one row per match" is not only a test that runs afterwards.
+- **Flags are sorted in byte order** (`collate "C"`), as Spark does. In the database's language order the same flags come in another order.
+- **The limit of the incremental step:** it trusts the load ids. If an event came under an old load id, no model would see it.
+  The loader never does that, and the dbt test `match_events_equal_raw` would find it.
+- **Tests:** equal to the hand-written tables at cut 2 (the shared corpus) and cut 3; equal to Spark's gold at all three cuts; E4
+  (incremental equals a full build beside it) after each load; only the touched matches are written again, seen in Postgres' own
+  row versions. Four planted faults, each found by exactly the check that is meant for it. The fourth, a changed number in a
+  match that no load touches, is seen by none of dbt's tests, only by E4.
+- **Extra check on the live lake's cut** (2026-12-23, only read, in a scratch database): 733 matches and 20 champion rows, equal to gold
+  in every column. 7 of the 3,240 picks have no known player. The release step that makes this a rule is slice 6.4.

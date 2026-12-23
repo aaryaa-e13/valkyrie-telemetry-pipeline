@@ -270,8 +270,11 @@ warehouse-up: env ## Start Postgres (profile warehouse); writes a random passwor
 warehouse-stop: ## Stop Postgres (keeps its data volume)
 	$(COMPOSE) --profile warehouse stop postgres
 
-test-warehouse: warehouse-up ## Warehouse tests on the fixture lake, in scratch databases (needs Postgres)
-	$(PY) -m pytest tests/warehouse -q
+# Two test files at a time (Postgres allows 20 connections). xargs exits with an error if any
+# file fails, and every file runs to its end.
+test-warehouse: warehouse-up ## Warehouse tests on the fixture lake, in scratch databases (needs Postgres and .venv-dbt)
+	@test -x .venv-dbt/bin/dbt || (echo "dbt is not installed: run make venv-dbt first" >&2 && exit 2)
+	@ls tests/warehouse/test_*.py | xargs -P 2 -n 1 $(PY) -m pytest -q
 
 # --- End-to-end (laptop orchestrator, see e2e/orchestrator.py) -----------------
 # Exit codes of the orchestrator: 0 pass, 1 verify failed, 2 setup problem,
