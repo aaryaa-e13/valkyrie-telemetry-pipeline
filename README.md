@@ -1,5 +1,11 @@
 # Project VALKYRIE
 
+[![ci](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/ci.yml)
+
+On every push, GitHub Actions runs `make lint` and `make test-unit` on a clean Ubuntu machine, once
+in UTC and once in Asia/Kolkata time (D10.1). Runs against a live Kafka and Spark job (the smokes and
+the chaos rounds) stay on the laptop.
+
 A fault-tolerant telemetry pipeline for a fictional game, built in phases as a data engineering
 portfolio project. Planned flow: simulator -> Kafka -> Spark Structured Streaming -> Delta Lake
 (bronze/silver/gold) -> dbt -> PostgreSQL -> dashboard.

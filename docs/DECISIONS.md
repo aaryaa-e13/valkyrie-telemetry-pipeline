@@ -3669,3 +3669,26 @@ Outputs: `docs/evidence/phase4/gate/`.
      says nothing.
   2. `make smoke-stop` must not stop a job that it refused to work with, nor say "it was stopped when we began".
   3. CI runs the unit tests in two time zones. The repo has no CI yet.
+
+## Phase 10a: CI
+
+### D10.1 Lint and unit tests on every push (2026-12-23)
+`.github/workflows/ci.yml` runs `make venv`, `make lint` and `make test-unit` on GitHub's machines, for
+every push to any branch and for pull requests.
+- **Why:** until now every gate ran on the owner's laptop. Phase 4 showed the limit of that: a fresh clone
+  on the same laptop is not a fresh machine (WHAT_BROKE, "Two unit tests passed only on a machine set to
+  UTC").
+- **Two time zones, UTC and Asia/Kolkata,** because of that same entry. GitHub's machines are set to UTC, like
+  the laptop, so one run in UTC would not have found those two tests. Both zones always run to the end
+  (`fail-fast: false`), so the result shows whether a failure depends on the zone.
+- **A fixed Ubuntu version, `ubuntu-26.04`.** `ubuntu-latest` moved from 24.04 to 26.04 this autumn. With
+  "latest", a push can turn red although nothing in the repo has changed.
+- **Actions are pinned by commit,** with the version as a comment. A tag can be moved to other code; a
+  commit cannot. The version of `uv` is pinned too, and its cache is off, so every run installs from
+  the pinned lists.
+- **A read-only token and no secrets.** The workflow may only read the repo (`contents: read`), and the
+  checkout does not leave the token on the machine's disk (`persist-credentials: false`).
+- **The workflow calls the Makefile,** so CI and the laptop run the same commands.
+- **What it does not do:** no Docker, no Kafka, no live run. Those stay on the laptop.
+- **Alternatives not taken:** more time zones (two are enough to show that a test depends on the zone); a
+  fresh clone on the laptop only (it shares the laptop's settings).
