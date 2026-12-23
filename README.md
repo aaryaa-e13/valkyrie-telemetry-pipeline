@@ -3,10 +3,6 @@
 [![ci](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/ci.yml)
 [![spark-tests](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/spark.yml/badge.svg?branch=main)](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/spark.yml)
 
-On every push, GitHub Actions runs `make lint` and `make test-unit` on a clean Ubuntu machine, once
-in UTC and once in Asia/Kolkata time (D10.1). Runs against a live Kafka and Spark job (the smokes and
-the chaos rounds) stay on the laptop.
-
 A fault-tolerant telemetry pipeline for a fictional game, built in phases as a data engineering
 portfolio project. Planned flow: simulator -> Kafka -> Spark Structured Streaming -> Delta Lake
 (bronze/silver/gold) -> dbt -> PostgreSQL -> dashboard.
@@ -14,6 +10,11 @@ portfolio project. Planned flow: simulator -> Kafka -> Spark Structured Streamin
 **Status:** Phase 1 (ingestion), Phase 2 (Delta, dedupe, watermark, idempotent MERGE), Phase 3
 (quality gates, dead-letter queue, replay, gold) and Phase 4 (correctness under failure, shown
 by chaos tests) are complete. Later phases are not built yet.
+
+**CI:** on every push, GitHub Actions runs `make lint` and `make test-unit` on a clean Ubuntu machine, once
+in UTC and once in Asia/Kolkata time (D10.1). The whole Spark suite runs there too, on 11 machines, when
+its code, its tests or its image change (D10.2). Runs against a live Kafka and Spark job (the smokes and
+the chaos rounds) stay on the laptop.
 
 Design decisions and their tradeoffs are in [docs/DECISIONS.md](docs/DECISIONS.md). Problems hit
 along the way, with cause and fix, are in [docs/WHAT_BROKE.md](docs/WHAT_BROKE.md). The run

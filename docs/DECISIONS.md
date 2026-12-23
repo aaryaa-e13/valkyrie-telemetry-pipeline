@@ -3694,6 +3694,19 @@ every push to any branch and for pull requests.
 - **What it does not do:** no Docker, no Kafka, no live run. Those stay on the laptop.
 - **Alternatives not taken:** more time zones (two are enough to show that a test depends on the zone); a
   fresh clone on the laptop only (it shares the laptop's settings).
+- **Landed (on GitHub, 2026-12-23): green on good code, and red on the old fault.** Read from GitHub's public API.
+
+  | Branch | Commit | Run | UTC | Asia/Kolkata |
+  |---|---|---|---|---|
+  | `phase-10a` | `25711ca` | [51342428200](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/runs/51342428200) | green, 16 s | green, 24 s |
+  | `ci-red-proof` | `311df82` | [51349884122](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/runs/51349884122) | green, 22 s | **red**, 21 s |
+
+  - `ci-red-proof` is the first CI commit with the old tests of WHAT_BROKE's entry put back. In its red job, `make venv`
+    and `make lint` passed and `make test-unit` failed. So CI finds the fault that the laptop did not, and
+    only the second time zone finds it. The branch is never merged.
+  - **A push without a run is not a pass.** The first push of `ci-red-proof`, together with `phase-10a`, started no
+    run, and we don't know why. Pushed again alone, it ran. **Rule:** look for the run of that very commit; do
+    not take the absence of a red mark for a green one.
 
 ### D10.2 The Spark suite on GitHub (2026-12-23)
 `.github/workflows/spark.yml` runs all Spark tests on GitHub's machines when a push changes a file that
@@ -3718,6 +3731,14 @@ they use (the list is in the workflow), or when someone starts it by hand.
 - **It does not replace live runs.** The tests use no Kafka broker.
 - **Alternatives not taken:** one machine for the whole suite (3.5 hours at the laptop's speed); a list of files
   per machine (evenly loaded, but a new file could be left out without an error).
+- **Landed (on GitHub, 2026-12-23): 11 of 11 machines green** on `25711ca`, run
+  [51342428185](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/runs/51342428185).
+  - The slowest machine took 18 min 28 s. All together took 94 minutes, against 208 on the laptop (12,465 s).
+  - The machines shared all 27 files. This follows from the workflow's rule and the files in that commit; the
+    public API shows each machine's result, not its list of tests.
+  - **A phase gate may count this run from now on,** with the check of the number of files above, and only the run
+    of the very commit that the gate tests (D10.1's rule). A push that changes none of the workflow's listed
+    files, such as a docs commit, starts no Spark run. That is intended.
 
 ### D10.3 Two leftovers of Phase 4: docker_time() and smoke-stop's clean-up (2026-12-23)
 Both were on D4.10's list. The code is in `e2e/smoke_stop.py`; the job itself is unchanged.
