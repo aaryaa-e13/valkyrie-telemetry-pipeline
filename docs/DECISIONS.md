@@ -3811,7 +3811,7 @@ tables built by dbt that must equal gold at the same cut. The streaming job, `co
   `sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579`.
 
 ### D6.1 Slice 6.1: Postgres and the loader (2026-12-23)
-`make warehouse-up` starts Postgres (Compose profile `warehouse`). `python -m warehouse.loader.load` copies the newest
+`make warehouse-up` starts Postgres (Compose profile `warehouse`). `make warehouse-load` (from D6.4 on) copies the newest
 gold run's cut of silver and late into `raw.events`. Tests: `make test-warehouse`, on a small real Delta table.
 - **One transaction per load.** Take the lock, find the files, copy silver's rows, copy late's rows, compare the counts,
   write one row to `raw.loads`, commit. A load is there with its record, or not at all.
@@ -3953,4 +3953,42 @@ One run each. The two "before" rows were measured while tests ran beside them, s
 
 The mentor's machine: full 20 s, incremental before 422 s. A test keeps it so: 200,000 events with a small `work_mem`, where the old
 code needed 79 s for the two facts and a full build 7 s.
+
+### D6.4 Slice 6.4: one command, compared with gold, released (2026-12-23)
+`make warehouse` = load, build, compare, release (`warehouse/pipeline.py`). Each step is also a command of its own that takes the load id
+and prints one line, so that Airflow can run and repeat it. Exit codes: 0 done, 1 failed (trying again can help), 2 refused
+(it cannot). dbt's own code 2 means "unhandled error", so the pipeline translates it.
+- **It always builds and compares, also if nothing is new to load.** Only then a killed build or a changed seed heals by itself.
+- **`ops.builds` and `ops.releases`.** dbt changes the marts in place. So a build notes itself *before* it touches a table: from then on
+  `ops.status` says "not released". Only the newest build can be compared, and only an equal one released.
+- **The comparison uses the gold run of that load,** at the table versions that this run wrote into `gold/_runs`. Gold may run again
+  during the build; "the newest gold" would then compare two different cuts.
+- **Nothing compared is a failure.** Two empty tables have no difference, but they mean that something was lost.
+- **One run at a time:** the run's session holds an advisory lock, which goes away with the session. If a run is killed, the kernel kills
+  its dbt too (`setpriv --pdeathsig`), and the next run waits for the last session of it to end, 15 s at most, or refuses.
+- **Rebuild** (`make warehouse-rebuild CONFIRM=1`) drops `raw`, `staging` and `marts` and loads everything in one transaction. Load ids go
+  on. Tried on purpose: if they start at 1 again while the marts remember load 2, every later build stays red. `ops` keeps its
+  history. If the rebuild is killed before dbt starts, a normal `make warehouse` finishes it.
+- **The `reader` role** reads `marts` and `ops`, not `raw`, and writes nowhere, not even temporary tables. dbt replaces whole tables, and a
+  plain grant goes away with the old one: after the second build 4 of 6 tables were lost. `alter default privileges` gives the
+  right to every new table. The role has no login yet; the dashboard (Phase 9) gets one as a member of it.
+- **CI:** a third job runs `make test-warehouse` on GitHub, with Postgres from `docker-compose.yml`.
+- **A failing test no longer prints the Postgres password:** it is a text type that hides itself in tracebacks and logs.
+
+**On the live lake** (gold run 21, silver version 448, 2026-12-23): 16,771 events, 733 matches and 20 champion rows, **equal to gold in every
+column**. 14 s for everything.
+
+**Every kill and purchase without a known pick is explained.** On that cut 103 kills, 105 deaths and 228 purchases belong to no player row. The
+manifests' seeds give the original events back, so each action has its original player and that player's pick. All 436 are planted
+bad data, nothing is left over:
+
+| | kills | deaths | purchases |
+|---|---|---|---|
+| The player's pick is a dead letter | 81 | 92 | 192 |
+| The pick was accepted with the id "0" | 11 | 10 | 10 |
+| The action itself was changed (id "0", or killer = victim) | 11 | 3 | 26 |
+| Not explained | 0 | 0 | 0 |
+
+**Tests:** four planted differences to gold, two empty sides, a gold file that is gone, old tasks run again, a second run, a killed
+run's dbt, a rebuild from a new lake with a kill in the middle, the reader's rights after the second build.
 

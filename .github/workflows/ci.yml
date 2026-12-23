@@ -36,3 +36,22 @@ jobs:
       - run: make venv
       - run: make lint
       - run: make test-unit
+
+  warehouse:
+    # Loader, dbt and their planted faults on the fixture lake (D6.4). Postgres starts from
+    # docker-compose.yml, so its version stands in one place. One zone, and not the laptop's UTC.
+    name: warehouse tests (Postgres + dbt)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    env:
+      TZ: Asia/Kolkata
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      - run: make venv venv-dbt
+      - run: make test-warehouse

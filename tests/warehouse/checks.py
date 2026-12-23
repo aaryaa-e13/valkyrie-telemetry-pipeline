@@ -81,10 +81,11 @@ def e1_problems(conn: psycopg.Connection[Any], lake: Path) -> list[str]:
     return table_problems("raw.events", want, got, ("event_id",))
 
 
-def e2_problems(conn: psycopg.Connection[Any]) -> list[str]:
+def e2_problems(conn: psycopg.Connection[Any], first: int = 1) -> list[str]:
+    """`first`: the first load id; after a rebuild it is not 1, because ids go on (D6.4)."""
     loads = rows(conn, "select * from raw.loads order by load_id")
     out = [f"load ids {[x['load_id'] for x in loads]}"] \
-        if [x["load_id"] for x in loads] != list(range(1, len(loads) + 1)) else []
+        if [x["load_id"] for x in loads] != list(range(first, first + len(loads))) else []
     for a, b in zip(loads, loads[1:], strict=False):
         cut_a, cut_b = (tuple(x[c] for c in CUT) for x in (a, b))
         if cut_a == cut_b or any(x > y for x, y in zip(cut_a, cut_b, strict=True)):
