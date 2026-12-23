@@ -4028,3 +4028,31 @@ letters, because the rules of version 1 do not know that region. Then the replay
 | `dim_champion`, `dim_patch` | 33, 4 | 0 | 0 |
 
 No row of another match was even written again (Postgres' own row versions are the same).
+
+### D6.6 Slice 6.6: thirteen kills, and what they leave (2026-12-23)
+`make test-warehouse-kills` (`tests/warehouse/kill_points.py`). Each test starts the real pipeline as its own process, in a scratch database
+that already holds the load before. The process stops at a known moment and says so. **Three proofs for every kill:** `pg_stat_activity`
+shows that the session is at that moment, the exit code is 137 (SIGKILL), and the state it left is the expected one. Then the same command
+runs again, normally, and E1 to E5 must hold: raw equals the files, one row per load, marts equal gold, marts equal a build from
+nothing, and no session, lock or temporary table is left.
+
+| # | Killed | When | What it left |
+|---|---|---|---|
+| K1, K2 | loader | silver copied, late not; load noted, not committed | nothing at all |
+| K3 | loader | right after the commit | the load, once; the marts still of the old load, and `ops.status` says so |
+| K4 | Postgres | in the middle of the copy | nothing, after its own recovery |
+| K5 | Postgres | right after the commit | the load: a commit survives |
+| K6 | dbt, and once its wrapper | between the two facts | one fact new, one old, not released. dbt's process and its waiting session are gone, although the lock that it waited for was still held |
+| K7 | dbt | between `delete` and `insert`, in each fact | other sessions still see every old row |
+| K8 | Postgres | while dbt builds | dbt ends with an error; not released |
+| K9 | wrapper | compared, not released | not released, and the next run releases |
+| K10 | wrapper | a rebuild: in the middle of its copy, and right after its commit | the whole old warehouse; or the new events and no marts, which the next run builds |
+
+- **All green on the fixture lake, and with the live lake's rows** (all but K5 and K8, which only ran on the fixture): 14,000 events first,
+  3,000 in the load that is killed. The lake was only read: the list of its 120,307 files, sizes and times was the same afterwards.
+- **What the live rows showed:** in the live lake no old match had ever changed between two gold runs, because gold always ran after whole matches had
+  arrived. So `delete` had nothing to delete there, and K7 could not take place. The test now gives the older load a late table that is 30 versions
+  behind. Then real late rows come to matches that are already in the marts. (The replay of 6.5 did not help: its match was new.)
+- **The tests can fail** (each fault in a copy of the repo): the loader commits table by table; dbt lives on when its wrapper dies; both facts ask
+  `fct_match` what was built last. All three red.
+- **Not a `test_*.py` file on purpose.** It kills `valkyrie-postgres`, so it cannot run next to other tests, and it is not part of CI.
