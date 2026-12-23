@@ -1,0 +1,12 @@
+d11e09a Phase 6 commit 16: four fixes after the second review, and 2,000 random matches (D6.6b)
+make venv venv-dbt exit 0 (5 s)
+make test-warehouse exit 0 (232 s)
+4 passed in 6.61s
+1 passed in 44.38s
+16 passed in 63.23s (0:01:03)
+13 passed in 7.90s
+13 passed in 81.18s (0:01:21)
+39 passed in 21.36s
+4 passed in 39.24s
+5 passed in 135.23s (0:02:15)
+23 passed in 142.98s (0:02:22)

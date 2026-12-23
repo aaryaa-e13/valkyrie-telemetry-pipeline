@@ -1,0 +1,6 @@
+.                                                                        [100%]
+============================= slowest 3 durations ==============================
+28.92s call     tests/warehouse/kill_points.py::test_loader_killed[recorded]
+13.99s setup    tests/warehouse/kill_points.py::test_loader_killed[recorded]
+4.81s teardown tests/warehouse/kill_points.py::test_loader_killed[recorded]
+1 passed, 12 deselected in 47.93s

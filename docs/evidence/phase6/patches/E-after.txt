@@ -1,0 +1,9 @@
+fct_match: 748 -> 749 rows, changed or new 1, expected 1
+fct_player_match: 3351 -> 3357 rows, changed or new 6, expected 6
+champion_patch_stats: 48 -> 48 rows, changed or new 6, expected 6
+dim_champion: 33 -> 33 rows, changed or new 0, expected 0
+dim_patch: 4 -> 4 rows, changed or new 0, expected 0
+dim_player: 2419 -> 2420 rows, changed or new 6, expected 6
+fct_match: old matches written again: 0
+fct_player_match: old matches written again: 0
+DIFFERENCES 0

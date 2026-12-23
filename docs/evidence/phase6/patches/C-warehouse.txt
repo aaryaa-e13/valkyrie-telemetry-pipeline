@@ -1,0 +1,9 @@
+docker compose --profile warehouse up -d --wait postgres
+ Container valkyrie-postgres Running 
+ Container valkyrie-postgres Waiting 
+ Container valkyrie-postgres Healthy 
+Postgres accepts the password from .env
+LOAD {"status": "loaded", "gold_run_id": 24, "cut": {"silver_version": 450, "late_version": 131, "dlq_version": 26, "resolutions_version": 19}, "load_id": 4, "cut_source": "control 667ca428-1dfa-4d72-8d6e-211c69b2ec94/489", "silver_version": 450, "late_version": 131, "dlq_version": 26, "resolutions_version": 19, "silver_table_id": "6e755b98-61d1-49d3-9276-4c7e843ed5eb", "late_table_id": "4d898f9d-a6e9-452c-9081-c5628869367d", "silver_files": 1, "late_files": 8, "silver_rows": 7, "late_rows": 28, "unknown_columns": [], "seconds": 0.42}
+BUILD {"status": "built", "load_id": 4, "build_id": 4, "reported": {"picks_without_known_champion": 0, "matches_without_known_patch": 0, "matches_outside_their_patchs_dates": 0, "picks_without_known_player": 7, "kills_without_player": 103, "purchases_without_player": 228}, "seconds": 10.23}
+COMPARE {"status": "equal", "load_id": 4, "build_id": 4, "rows": {"fct_match": 739, "champion_patch_stats": 48}, "differences": 0, "first": [], "seconds": 0.13}
+RELEASE {"status": "released", "load_id": 4, "build_id": 4, "gold_run_id": 24, "seconds": 0.01}

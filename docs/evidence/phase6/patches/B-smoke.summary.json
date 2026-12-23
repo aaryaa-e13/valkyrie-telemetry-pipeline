@@ -1,0 +1,249 @@
+{
+ "mode": "smoke",
+ "seed": 1798045109494,
+ "baseline_batch_id": 588,
+ "run_id": "20261223T170619Z_seed1798045109494",
+ "manifest": "manifests/run_20261223T170619Z_seed1798045109494.json",
+ "events": 42,
+ "messages": 42,
+ "copies": {
+  "dup": 0,
+  "bad_copy": 0
+ },
+ "shuffle": null,
+ "partitions": {
+  "3": [
+   3344,
+   3364
+  ],
+  "5": [
+   3066,
+   3086
+  ]
+ },
+ "catch_up": {
+  "wait_s": 3.2,
+  "batch_id": 589,
+  "notes": [],
+  "topic_id": {
+   "check": "equal",
+   "manifest": "F_rleh6QQ-G9C3_3-lxn9w"
+  }
+ },
+ "silver_catch_up": {
+  "wait_s": 21.3,
+  "bronze_version": 591,
+  "batch_id": 488,
+  "notes": []
+ },
+ "verify": {
+  "result": "PASS",
+  "expected_unique_ids": 42,
+  "found_unique_ids": 42,
+  "missing_ids": 0,
+  "duplicate_rows": 0,
+  "run_rows": 42,
+  "messages_delivered": 42,
+  "expected_copy_rows": 0,
+  "silver": {
+   "result": "PASS",
+   "found_unique_ids": 42,
+   "silver_found_ids": 42,
+   "late_found_ids": 0,
+   "in_both_ids": 0,
+   "duplicate_rows": 0,
+   "duplicate_event_ids": 0,
+   "late_duplicate_event_ids": 0,
+   "ids_in_both_tables": 0,
+   "total_rows": 15185,
+   "late_total_rows": 1666,
+   "oracle": {
+    "verdicts": {
+     "R4": "PASS",
+     "R5": "PASS",
+     "R6a": "PASS",
+     "R6b": "PASS",
+     "R6c": "PASS",
+     "R6d": "PASS"
+    },
+    "w_check": 60,
+    "labels": "(a)",
+    "labels_numbers": {
+     "silver_batches": 1,
+     "own_margin_ms": -78439,
+     "max_keep_wait_ms": 401061,
+     "clock_problems": 0
+    },
+    "isolation_margin_ms": 38373281,
+    "isolation": "isolated"
+   },
+   "consistency": {
+    "checkable": true,
+    "silver_rows_upto_batch": 15185,
+    "late_rows_upto_batch": 1666,
+    "dlq_open_keyed_rows_upto_batch": 271,
+    "bronze_keyed_distinct_ids": 17122,
+    "control_excluded_total": 205,
+    "bronze_keyless_rows": 205
+   },
+   "dlq": {
+    "verdicts": {
+     "R8": "PASS",
+     "R9": "PASS",
+     "R10a": "PASS",
+     "R10b": "PASS",
+     "R10c": "PASS",
+     "R10d": "PASS",
+     "R11": "PASS",
+     "R14": "PASS",
+     "R12": "PASS",
+     "R15": "not checkable: the run has no bad copies (lake-wide: 86 valid_copy resolutions consistent)"
+    },
+    "dlq_rows_for_run": 0,
+    "dlq_total_rows": 978,
+    "phase3_batches": 324,
+    "cut": {
+     "silver": 449,
+     "late": 130,
+     "dlq": 26,
+     "resolutions": 19
+    },
+    "r11": {
+     "checkable": true,
+     "reason": null,
+     "bronze_rows": 42,
+     "recomputed_rejections": 0
+    },
+    "r14": {
+     "checkable": true,
+     "reason": null,
+     "stranded_ids": 0,
+     "counter_dup_of_dlq": 0
+    },
+    "r15": {
+     "checkable": true,
+     "reason": null,
+     "bad_first": 0,
+     "valid_first": 0,
+     "resolved": {
+      "silver": 0,
+      "late": 0
+     },
+     "violations": 0,
+     "lake_valid_copy_resolutions": 86
+    },
+    "r12": {
+     "checkable": true,
+     "replays": 11,
+     "scope": {
+      "mode": "default",
+      "in_scope": [],
+      "skipped": [
+       "rp-20261128T172537Z_seed1795886733352",
+       "rp-20261128T174134Z_seed1795887690866",
+       "rp-20261128T180038Z_seed1795888834172",
+       "rp-20261204T215921Z_seed1796421557726",
+       "rp-20261204T221435Z_seed1796422471837",
+       "rf-replay_after_start-1796979035932",
+       "rf-replay_after_data-1796981013692",
+       "rf-replay_after_resolutions-1796981849703",
+       "rp-20261216T081236Z_seed1797408753799",
+       "rp-20261221T131924Z_seed1797859161657",
+       "rp-20261223T062115Z_seed1798006873343"
+      ],
+      "note": "replays newer than rp-20261223T062115Z_seed1798006873343 (verified 2026-12-23T06:32:28Z)"
+     },
+     "heavy_checked": [],
+     "seconds": {
+      "total": 14.8,
+      "heavy_b_g_h": 0.0
+     }
+    }
+   }
+  },
+  "rules": {
+   "result": "PASS",
+   "R0": "PASS",
+   "silver": "PASS",
+   "R4": "PASS",
+   "R5": "PASS",
+   "R6a": "PASS",
+   "R6b": "PASS",
+   "R6c": "PASS",
+   "R6d": "PASS",
+   "R8": "PASS",
+   "R9": "PASS",
+   "R10a": "PASS",
+   "R10b": "PASS",
+   "R10c": "PASS",
+   "R10d": "PASS",
+   "R11": "PASS",
+   "R14": "PASS",
+   "R12": "PASS",
+   "R15": "not checkable: the run has no bad copies (lake-wide: 86 valid_copy resolutions consistent)",
+   "R12_parts": {
+    "R12a": 0,
+    "R12b": 0,
+    "R12c": 0,
+    "R12d": 0,
+    "R12e": 0,
+    "R12f": 0,
+    "R12g": 0,
+    "R12h": 0,
+    "R12i": 0
+   },
+   "R12_unreadable_cuts": [],
+   "R13_parts": null
+  }
+ },
+ "silver_evidence": {
+  "merge_timing": {
+   "batches": 1,
+   "batches_with_merge": 1,
+   "merge_ms": [
+    {
+     "batch_id": 488,
+     "rows_in": 42,
+     "inserted": 42,
+     "merge_ms": 1746
+    }
+   ],
+   "max_merge_ms": 1746,
+   "median_merge_ms": 1746,
+   "trigger_ms": 10000,
+   "over_trigger": 0
+  },
+  "late": {
+   "batches": 1,
+   "snapshot_batches": 0,
+   "batches_with_late_rows": 0,
+   "late_rows": 0,
+   "late_dup_of_silver": 0,
+   "late_inserted": 0,
+   "dup_of_late": 0,
+   "clamped_rows": 0,
+   "watermarks": [
+    "2026-12-23T06:20:15.981000+00:00"
+   ],
+   "median_wm_read_ms": 1951,
+   "median_late_ms": null
+  },
+  "merge_scan": {
+   "measured": true,
+   "batch_id": 488,
+   "window": [
+    "2026-12-16",
+    "2026-12-30"
+   ],
+   "execution_id": 82,
+   "files_read": 178,
+   "partitions_read": 7,
+   "files_in_window": 178,
+   "live_files": 195,
+   "matches_log": true
+  }
+ },
+ "total_s": 270.9,
+ "result": "PASS",
+ "exit_code": 0
+}

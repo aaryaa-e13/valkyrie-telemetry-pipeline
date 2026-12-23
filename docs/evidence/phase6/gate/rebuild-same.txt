@@ -1,0 +1,7 @@
+fct_match: 749 -> 749 rows, same
+fct_player_match: 3357 -> 3357 rows, same
+champion_patch_stats: 48 -> 48 rows, same
+dim_champion: 33 -> 33 rows, same
+dim_patch: 4 -> 4 rows, same
+dim_player: 2420 -> 2420 rows, same
+E1 problems 0 | E2 problems 0 | {'build_id': 12, 'load_id': 9, 'released': True, 'gold_run_id': 27, 'released_at': datetime.datetime(2026, 12, 23, 19, 28, 52, 311816, tzinfo=datetime.timezone.utc), 'newest_load': 9, 'last_release_at': datetime.datetime(2026, 12, 23, 19, 28, 52, 311816, tzinfo=datetime.timezone.utc)}

@@ -1,0 +1,6 @@
+services:
+  simulator:
+    environment:
+      SIM_PATCH_VERSION: ${P6_PATCH}
+      SIM_START_TIME: ${P6_START}
+      SIM_PLAYERS_PER_TEAM: "5"

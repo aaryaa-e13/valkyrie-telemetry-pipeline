@@ -1,0 +1,27 @@
+Read from GitHub on 2026-12-23. phase-6 stood at b690f7e, ci-red-proof-dbt at 0598aff.
+
+ci-red-proof-dbt | ci | failure
+   run 51413703634
+   - warehouse tests (Postgres + dbt) | failure 0:00:47
+   - lint + unit tests (UTC) | success 0:00:19
+   - lint + unit tests (Asia/Kolkata) | success 0:00:17
+
+phase-6 | ci | success
+   run 51413595349
+   - warehouse tests (Postgres + dbt) | success 0:02:15
+   - lint + unit tests (Asia/Kolkata) | success 0:00:21
+   - lint + unit tests (UTC) | success 0:00:21
+
+phase-6 | spark-tests | success
+   run 51413595248
+   - Spark tests, machine 1 | success 0:08:06
+   - Spark tests, machine 7 | success 0:07:50
+   - Spark tests, machine 2 | success 0:08:06
+   - Spark tests, machine 5 | success 0:14:55
+   - Spark tests, machine 10 | success 0:01:53
+   - Spark tests, machine 9 | success 0:06:47
+   - Spark tests, machine 8 | success 0:06:18
+   - Spark tests, machine 3 | success 0:08:07
+   - Spark tests, machine 11 | success 0:10:54
+   - Spark tests, machine 4 | success 0:11:51
+   - Spark tests, machine 6 | success 0:20:08

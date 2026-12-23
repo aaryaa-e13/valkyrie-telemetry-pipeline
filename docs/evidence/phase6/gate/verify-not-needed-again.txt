@@ -1,0 +1,36 @@
+verify imports 20 files of this repo:
+  common/__init__.py
+  common/delta_log.py
+  common/logging_setup.py
+  common/manifest_reader.py
+  common/r12_state.py
+  common/topic_id.py
+  streaming/__init__.py
+  streaming/config.py
+  streaming/dlq.py
+  streaming/gates.py
+  streaming/lease.py
+  streaming/oracle.py
+  streaming/oracle_dlq.py
+  streaming/oracle_gates.py
+  streaming/oracle_gold.py
+  streaming/oracle_replay.py
+  streaming/spark_session.py
+  streaming/start_guard.py
+  streaming/topic_guard.py
+  streaming/verify_manifest.py
+dynamic imports in them: none
+changed since b690f7e: 12
+  docs/DECISIONS.md
+  docs/WHAT_BROKE.md
+  tests/unit/test_warehouse_pipeline.py
+  tests/warehouse/kill_points.py
+  tests/warehouse/many_rows.py
+  tests/warehouse/pipelines.py
+  tests/warehouse/random_matches.py
+  tests/warehouse/test_pipeline.py
+  tests/warehouse/test_random_matches.py
+  warehouse/dbt_run.py
+  warehouse/loader/load.py
+  warehouse/pipeline.py
+in both (code, image, compose, Makefile): NOTHING

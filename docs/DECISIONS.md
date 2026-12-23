@@ -4084,3 +4084,35 @@ The mentor (Claude, on a second machine) reviewed slices 6.4 to 6.6 and found fo
   - A second test counts the odd cases in the data (each at least 10 times), so a new seed cannot quietly lose one.
   - *Found on the way:* a pick without a player id makes dbt's own test `facts_have_their_dimension_rows` red. The quality gates let none
     through, so on real data that alarm is right and stays. The random test expects exactly this alarm, with exactly the right count.
+
+### D6.7 The gate of Phase 6 (2026-12-23)
+One script started the project's own commands and wrote down their exit codes (`docs/evidence/phase6/gate/steps.txt`). The gate ran twice: on `b690f7e`,
+and after the second review (D6.6b) again on `d11e09a`, everything but verify.
+
+| Part | Commit | Result |
+|---|---|---|
+| `make lint`; `make test-unit` in UTC and Asia/Kolkata | `d11e09a` | exit 0; 1598 passed, twice |
+| `make verify LAYER=all VERIFY_ARGS="--gold"`, Postgres down | `b690f7e` | PASS in 296 s: 0 missing ids, R12 over 12 replays, R13 on gold run 27 |
+| `make warehouse` on the live lake | `d11e09a` | equal to gold: 749 matches, 48 champion rows; released; 9 s |
+| `make warehouse-rebuild CONFIRM=1` | `d11e09a` | the same six tables, every column (load ids left out); E1 and E2 hold; 14 s |
+| `make test-warehouse` | `d11e09a` | 118 passed in 210 s |
+| `make test-warehouse-kills` | `d11e09a` | 13 passed in 260 s |
+| 19 planted faults in copies of the code | `d11e09a` | 19 of 19 red, each by the tests that are meant for it; 260 s |
+| 51 broken SQL rules against `test_random_matches.py` | `d11e09a` | 51 of 51 red; 426 s |
+| A fresh clone runs the CI job's commands, with this laptop's `.env` | `d11e09a` | exit 0; 118 passed in 232 s. The packages came from uv's cache on this laptop |
+| CI on GitHub: lint and unit tests in two zones, and the warehouse job | `b690f7e` | green, run 51413595349 |
+| The Spark suite on GitHub | `b690f7e` | green, 11 of 11 machines, run 51413595248 |
+| CI on GitHub for `ci-red-proof-dbt`: one commit on top, `stg_events.sql` leaves late events out | `0598aff` | lint and unit tests green, the warehouse job **red**, as it must be; run 51413703634 |
+
+- **Why verify did not run again.** It reads files of the repo only through its imports, its image and the compose file. The import graph of
+  `streaming.verify_manifest` has 20 files. None of them, and nothing of the image, `docker-compose.yml` or the Makefile, is among the files that
+  changed since `b690f7e` (`gate/verify-not-needed-again.txt`). The lake did not change either.
+- **The list of planted faults goes from B to D.** There never was a fault C: the command that first ran the list, in slice 6.2, has A, B, D and E,
+  and no note says why the letter was left out. The other letters were given already in reports, so they stay.
+- **What came after the gate:** this entry, the README and the evidence, and one test (`test_lineage.py`: the README's graph against dbt's manifest).
+  That test, lint and the unit tests ran on them; the rest of the gate did not.
+- **Why no live streaming runs here:** nothing under `streaming/`, `common/` or `simulator/` changed in Phase 6 (`git diff main --stat` on these
+  folders is empty). The five live runs of 6.5 used the unchanged job. Its peak was 1.98 GiB of 3 GiB.
+- **What the reviews and the live runs changed after the plan:** the five fixes of D6.3b, the four of D6.6b, and K10 (a rebuild that is killed).
+- **Still open:** values that Postgres cannot store should be stopped by the quality gate, rules version 3 (Phase 5, D6.3b).
+- **Actions without a known player, on the final lake:** 117 kills, 120 deaths, 254 purchases. All traced to planted bad data again, 0 left over.

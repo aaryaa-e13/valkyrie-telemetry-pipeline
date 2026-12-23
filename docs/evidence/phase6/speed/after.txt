@@ -1,0 +1,3 @@
+rows 1000000 40.2 s
+{"build": "full", "exit": 0, "s": 55.2, "fct_match": 22.5, "fct_player_match": 18.9, "others": 5.8}
+{"build": "incremental", "exit": 0, "s": 15.1, "fct_match": 0.8, "fct_player_match": 1.5, "others": 4.8}

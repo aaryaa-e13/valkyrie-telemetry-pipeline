@@ -1,0 +1,67 @@
+{
+ "match_id": "957a336c-96c2-48ab-9bb7-769f46b29a23",
+ "planted_in_it": [
+  "new_region"
+ ],
+ "n_events": 37,
+ "winning_team": "blue",
+ "region": "SEA",
+ "patch_version": "14.3",
+ "duration_s": 73,
+ "picks": {
+  "174fb19a-2a37-5839-ae5c-74b3f5dee1e3": {
+   "player_id": "p_001979",
+   "champion_id": "ch_solbrand",
+   "team": "blue",
+   "won": true,
+   "kills": 2,
+   "items": 4,
+   "gold_spent": 2850
+  },
+  "83d065eb-9d98-5f08-b763-ac9554d3b26d": {
+   "player_id": "p_003869",
+   "champion_id": "ch_brinewhisper",
+   "team": "blue",
+   "won": true,
+   "kills": 2,
+   "items": 3,
+   "gold_spent": 2300
+  },
+  "24ff6f0f-9ca5-5a7e-a638-630c7b2dcb26": {
+   "player_id": "p_001912",
+   "champion_id": "ch_morrowgrim",
+   "team": "blue",
+   "won": true,
+   "kills": 2,
+   "items": 2,
+   "gold_spent": 2300
+  },
+  "94ebbb5a-6a97-5050-9043-b1004ba90490": {
+   "player_id": "p_003728",
+   "champion_id": "ch_duskmantle",
+   "team": "red",
+   "won": false,
+   "kills": 1,
+   "items": 3,
+   "gold_spent": 2450
+  },
+  "996c187f-64a3-595d-b89a-4ee4ed15d41e": {
+   "player_id": "p_000069",
+   "champion_id": "ch_hollowmere",
+   "team": "red",
+   "won": false,
+   "kills": 2,
+   "items": 3,
+   "gold_spent": 2250
+  },
+  "10e8654d-0685-56fa-8fda-f199be3a3999": {
+   "player_id": "p_002537",
+   "champion_id": "ch_jadecoil",
+   "team": "red",
+   "won": false,
+   "kills": 1,
+   "items": 4,
+   "gold_spent": 4150
+  }
+ }
+}
