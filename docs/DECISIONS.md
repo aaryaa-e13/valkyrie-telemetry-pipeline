@@ -3670,6 +3670,8 @@ Outputs: `docs/evidence/phase4/gate/`.
   2. `make smoke-stop` must not stop a job that it refused to work with, nor say "it was stopped when we began".
   3. CI runs the unit tests in two time zones. The repo has no CI yet.
 
+  All three are done in Phase 10a (D10.1, D10.3).
+
 ## Phase 10a: CI
 
 ### D10.1 Lint and unit tests on every push (2026-12-23)
@@ -3716,3 +3718,31 @@ they use (the list is in the workflow), or when someone starts it by hand.
 - **It does not replace live runs.** The tests use no Kafka broker.
 - **Alternatives not taken:** one machine for the whole suite (3.5 hours at the laptop's speed); a list of files
   per machine (evenly loaded, but a new file could be left out without an error).
+
+### D10.3 Two leftovers of Phase 4: docker_time() and smoke-stop's clean-up (2026-12-23)
+Both were on D4.10's list. The code is in `e2e/smoke_stop.py`; the job itself is unchanged.
+- **`docker_time()` never guesses.** It raises `ValueError` for a text that it cannot read, and for a time without
+  a zone. Before, Python took such a time as local time, which is wrong on every machine not set to UTC.
+  - "Z" and "+00:00" are read right, with 0 to 9 digits after the dot. Other zones, like "+05:30", too.
+  - `None` (Docker gave no value) and Docker's zero time (year 1: the container has not finished) still give
+    `None`. An empty text is now an error.
+  - **Why a pattern of our own, and not only Python's `fromisoformat()`:** in Python 3.11 that function skips
+    whatever follows the sixth digit. It reads `18:00:01.1234567x9Z` without an error.
+  - An error ends the run as a failure: `make smoke-stop` with exit 2, a chaos round as halted, which is never a
+    PASS.
+  - **Compared once, by hand:** the old and the new function give the same result for all 48 Docker times in
+    `docs/evidence/phase4/` (20 different ones), with the process set to UTC and to Asia/Kolkata. So no
+    recorded result changes.
+- **`make smoke-stop` stops only its own job.** The clean-up at the end runs only if the first checks
+  (`preflight`) had passed: they show that the job was stopped when the run began, so a job that runs later was
+  started by this run. After a refusal nothing is touched, and the output says "nothing was started or
+  stopped: the job is as it was".
+- **Tests:** 67 new unit tests, 1557 in all. 27 of the new ones fail on the old code.
+- **Landed (live, 2026-12-23): PASS,** no messages sent, on the code of this commit:
+  - `make spark-up`, then 1 minute until the lake was idle. `make smoke-stop` refused with exit 2, and the same job
+    still ran: the same start time (12:48:05.142050393Z) and the same process.
+  - `make spark-stop`, then `make smoke-stop E2E_ARGS="--at 5,20,30"`: PASS in 90.8 s. The stops hit the JVM start,
+    bronze's and silver's start-up step; exit 0 each.
+  - Before and after: 17,718 messages in Kafka, 17,718 rows in bronze, and the same version of all 10 tables. The
+    job's container peaked at 1.372 GiB in the first start and at 1.027 GiB in the three stops (the kernel's
+    counter, file cache included); no OOM kill.

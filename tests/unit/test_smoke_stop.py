@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
+from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +14,10 @@ import pytest
 import yaml
 
 from e2e import smoke_stop as ss
+from e2e.catchup import ContainerState
+from e2e.docker_ops import CommandError, Result
 from e2e.maintenance_run import TABLES
+from e2e.orchestrator import EXIT_SETUP, KAFKA_CONTAINER
 from streaming.config import BronzeJobConfig, SilverJobConfig
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -160,6 +166,54 @@ def test_docker_time() -> None:
     assert ss.docker_time("2026-12-20T18:00:01Z") == ss.log_time("2026-12-20T18:00:01+00:00")
 
 
+@pytest.fixture(params=["UTC", "Asia/Kolkata"])
+def local_zone(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """This process's local time. On a machine set to UTC a lost zone would not show."""
+    with monkeypatch.context() as m:
+        m.setenv("TZ", request.param)
+        time.tzset()
+        yield request.param
+    time.tzset()
+
+
+@pytest.mark.parametrize("zone", ["Z", "+00:00"])
+@pytest.mark.parametrize("digits", range(10))
+def test_docker_time_reads_both_zones_with_0_to_9_digits(local_zone: str, zone: str,
+                                                         digits: int) -> None:
+    fraction = "123456789"[:digits]
+    text = "2026-12-20T18:00:01" + (f".{fraction}" if digits else "") + zone
+    micros = int(fraction[:6].ljust(6, "0"))
+    assert ss.docker_time(text) == datetime(2026, 12, 20, 18, 0, 1, micros, UTC).timestamp()
+
+
+def test_docker_time_reads_another_zone_right(local_zone: str) -> None:
+    assert ss.docker_time("2026-12-20T23:30:01.123456789+05:30") == (
+        ss.docker_time("2026-12-20T18:00:01.123456789Z"))
+
+
+@pytest.mark.parametrize("text", [
+    "2026-12-20T18:00:01", "2026-12-20T18:00:01.123456789", "0001-01-01T00:00:00", "2026-12-20"])
+def test_docker_time_refuses_a_time_without_a_zone(local_zone: str, text: str) -> None:
+    with pytest.raises(ValueError, match="not a docker time with a zone"):
+        ss.docker_time(text)
+
+
+@pytest.mark.parametrize("text", [
+    "", "now", "Z", "0001-", "2026-12-20T18:00:01.Z", "2026-12-20T18:00:01.1234567890Z",
+    "2026-12-20T18:00:01.1234567x9Z",                      # fromisoformat() alone reads this one
+    "2026-12-20T18:00:01.123456789Z ", "2026-12-20T18:00:01.123456789 +0000 UTC",
+    "2026-13-20T18:00:01Z", "2026-12-20T25:00:01Z"])
+def test_docker_time_refuses_a_text_it_cannot_read(text: str) -> None:
+    with pytest.raises(ValueError):
+        ss.docker_time(text)
+
+
+def test_docker_time_has_none_for_no_value_and_for_the_zero_time() -> None:
+    assert ss.docker_time(None) is None
+    assert ss.docker_time("0001-01-01T00:00:00Z") is None
+    assert ss.docker_time("0001-01-01T00:00:00+00:00") is None
+
+
 def test_parse_moments() -> None:
     assert ss.parse_moments("2,5, 10") == (2.0, 5.0, 10.0)
     for bad in ("", "0", "2,-1"):
@@ -180,6 +234,76 @@ def test_env_problem() -> None:
     assert ss.env_problem(live, fresh=True) == f"not on the scratch lake: {list(ss.PATH_ENV)}"
     assert ss.env_problem(scratch[:1], fresh=False) == (
         "scratch paths in the default job: ['BRONZE_PATH']")
+
+
+# --- who may stop the job: main() with the real first checks and a fake docker (D10.3) ----
+
+STOPPED_WHEN_WE_BEGAN = "it was stopped when we began"
+LEFT_AS_IT_WAS = "nothing was started or stopped: the job is as it was"
+
+
+class FakeDocker:
+    """The two containers. `up` starts the job; `inspect` then fails, so the run ends early."""
+
+    def __init__(self, job_runs: bool, kafka_runs: bool = True) -> None:
+        self.job_runs, self.kafka_runs = job_runs, kafka_runs
+        self.calls: list[str] = []
+
+    def container_state(self, name: str) -> ContainerState:
+        runs = self.kafka_runs if name == KAFKA_CONTAINER else self.job_runs
+        return ContainerState(exists=True, status="running" if runs else "exited")
+
+    def up(self, fresh: bool) -> Result:
+        self.calls.append("up")
+        self.job_runs = True
+        return Result(0, "", "")
+
+    def stop(self, fresh: bool) -> Result:
+        self.calls.append("stop")
+        self.job_runs = False
+        return Result(0, "", "")
+
+    def inspect(self, fmt: str) -> Any:
+        raise CommandError("docker inspect failed (planted)")
+
+
+def _main(docker: FakeDocker, argv: list[str], tmp_path: Path,
+          monkeypatch: pytest.MonkeyPatch) -> tuple[int, dict[str, Any]]:
+    """main() in an empty folder; its exit code and its evidence file."""
+    monkeypatch.chdir(tmp_path)                            # no .env, no lake
+    monkeypatch.delenv("COMPOSE_FILE", raising=False)
+    for name in ("container_state", "up", "stop", "inspect"):
+        monkeypatch.setattr(ss, name, getattr(docker, name))
+    monkeypatch.setattr(ss, "kafka_offsets", lambda topic, time_arg: {0: 5})
+    code = ss.main([*argv, "--evidence-dir", str(tmp_path / "ev")])
+    [evidence] = (tmp_path / "ev").glob("smoke_stop_*.json")
+    return code, json.loads(evidence.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("argv", [[], ["--fresh"]])
+@pytest.mark.parametrize(("kafka_runs", "why"), [
+    (True, "the job is running; stop it first"), (False, "Kafka is not running")])
+def test_a_refusal_leaves_a_running_job_alone(
+        argv: list[str], kafka_runs: bool, why: str, tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    docker = FakeDocker(job_runs=True, kafka_runs=kafka_runs)
+    code, ev = _main(docker, argv, tmp_path, monkeypatch)
+    out = capsys.readouterr().out
+    assert code == ev["exit_code"] == EXIT_SETUP and why in ev["error"]
+    assert docker.job_runs and docker.calls == []
+    assert LEFT_AS_IT_WAS in out and STOPPED_WHEN_WE_BEGAN not in out
+
+
+def test_after_the_first_checks_passed_a_job_left_running_is_stopped(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    docker = FakeDocker(job_runs=False)
+    code, ev = _main(docker, ["--fresh"], tmp_path, monkeypatch)
+    out = capsys.readouterr().out
+    assert code == ev["exit_code"] == EXIT_SETUP and "planted" in ev["error"]
+    assert ev["pre"]["kafka_messages_retained"] == 0       # the real first checks ran and passed
+    assert docker.calls == ["up", "stop"] and not docker.job_runs
+    assert STOPPED_WHEN_WE_BEGAN in out and LEFT_AS_IT_WAS not in out
 
 
 # --- docker-compose.scratch.yml ------------------------------------------------------

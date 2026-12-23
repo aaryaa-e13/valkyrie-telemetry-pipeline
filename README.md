@@ -501,9 +501,6 @@ cases it lists, not for every failure. It is effectively-once via idempotent sin
   is not known (D4.6, D4.8).
 - **R4/R5 on a run in many batches assume one clock** for the simulator, Kafka and Spark. That holds
   on one laptop (D4.2).
-- **`make smoke-stop` prints a misleading line.** If the job is running, the command refuses, as it
-  should. But then it stops the job and says "it was stopped when we began", which is not true.
-  Nothing is lost: the stop is graceful. Run `make spark-stop` first (D4.10).
 - **Small scale.** A smoke or a chaos round sends up to about 310 messages, `make demo` about 1,250
   events (1,228 in D4.2's run), and the lake holds about 15k silver rows. No benchmark yet (Phase 10).
 
