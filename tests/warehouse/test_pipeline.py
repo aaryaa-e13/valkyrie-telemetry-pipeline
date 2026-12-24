@@ -194,10 +194,11 @@ def test_one_run_at_a_time_and_never_next_to_a_killed_runs_dbt(at2: dict[str, An
     with psycopg.connect(**at2, autocommit=True) as other:
         other.execute("select pg_advisory_lock(%s)", (PIPELINE_LOCK,))
         r = pipeline(at2, lake, tmp_path, "load")
-        assert r.code == 2 and "another warehouse run" in r.last["why"]
+        assert (r.code, r.last["status"]) == (1, "busy")
+        assert "another warehouse run" in r.last["why"]
     with psycopg.connect(**at2, application_name="dbt"):
         r = pipeline(at2, lake, tmp_path, "load", wait_s=0.5)
-        assert r.code == 2 and "killed run" in r.last["why"]
+        assert (r.code, r.last["status"]) == (1, "busy") and "killed run" in r.last["why"]
     assert pipeline(at2, lake, tmp_path, "load").code == 0
 
 

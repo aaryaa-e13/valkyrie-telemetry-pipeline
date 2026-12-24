@@ -19,7 +19,7 @@ from typing import Any
 import pendulum
 from airflow.sdk import dag, task
 from airflow.sdk.exceptions import AirflowFailException
-from commands import Refused, gold_command, run_command, said, warehouse_command
+from commands import Failed, Refused, gold_command, run_command, said, warehouse_command
 
 MINUTE = 60
 # The command's own limit. Airflow's is a minute longer, for the case that the command's fails.
@@ -39,6 +39,10 @@ def run(name: str, *arguments: Any) -> list[str]:
         return run_command(command, LIMITS[name])
     except Refused as why:
         raise AirflowFailException(f"refused, so never tried again: {why}") from why
+    except Failed as why:
+        if why.found_differences():
+            raise AirflowFailException(f"different from gold, so never tried again: {why}") from why
+        raise
 
 
 @dag(dag_id="gold_warehouse", schedule="0 3 * * *", catchup=False, max_active_runs=1,
@@ -58,8 +62,9 @@ def gold_warehouse() -> None:
     def build(load_id: int) -> None:
         run("build", load_id)
 
-    # Never tried again: the same marts against the same gold give the same answer.
-    @task(**settings("compare", retries=0))
+    # A difference is never compared again (`run`): the same marts against the same gold give the
+    # same answer. The tries are for a human who is at work just then, or a lost connection.
+    @task(**settings("compare", retries=2))
     def compare(load_id: int) -> None:
         run("compare", load_id)
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from e2e import smoke_gold as sg
 
 V = {"match_results": 3, "champion_patch_stats": 3, "runs": 4}
@@ -24,15 +26,18 @@ def test_a_gold_run_needs_exit_0_its_status_and_the_lease_released() -> None:
     assert sg.judge_gold_run(bad, want="completed") == ["gold exit 1: boom"]
 
 
-def test_the_gold_lease_probe() -> None:
-    ok = {"exit_code": 2, "refused": "writer lease held by rp-9 (data/...): a replay ...",
-          "gold_exit": None}
-    assert sg.judge_gold_probe(ok, "rp-9", V, V) == []
+@pytest.mark.parametrize("lives, code, status", [(True, 1, "busy"), (False, 2, "refused")])
+def test_the_gold_lease_probe(lives: bool, code: int, status: str) -> None:
+    """While the replay runs gold is busy; after its crash gold refuses."""
+    ok = {"exit_code": code, "status": status, "gold_exit": None,
+          status: "writer lease held by rp-9 (data/...): a replay ..."}
+    assert sg.judge_gold_probe(ok, "rp-9", V, V, lives=lives) == []
+    assert len(sg.judge_gold_probe(ok, "rp-9", V, V, lives=not lives)) == 2
     ran = {**ok, "gold_exit": 0, "exit_code": 0}
-    problems = sg.judge_gold_probe(ran, "rp-9", V, {**V, "runs": 5})
+    problems = sg.judge_gold_probe(ran, "rp-9", V, {**V, "runs": 5}, lives=lives)
     assert len(problems) == 3 and any("the gold job ran" in p for p in problems)
-    assert any("writer lease held by rp-9" in p
-               for p in sg.judge_gold_probe({**ok, "refused": "other"}, "rp-9", V, V))
+    assert any("writer lease held by rp-9" in p for p in sg.judge_gold_probe(
+        {**ok, status: "other"}, "rp-9", V, V, lives=lives))
 
 
 def _verify(verdict: str = "PASS", **r13: Any) -> dict[str, Any]:

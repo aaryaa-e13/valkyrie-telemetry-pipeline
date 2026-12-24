@@ -25,7 +25,7 @@ import psycopg
 from psycopg import sql
 
 from warehouse.loader.delta_files import REBUILD, TableCut, list_files, table_id_at
-from warehouse.loader.errors import LoadFailed, Refused
+from warehouse.loader.errors import Busy, LoadFailed, Refused
 from warehouse.loader.gold_runs import CUT_COLUMNS, GoldRun, newest_run
 from warehouse.loader.parquet_rows import UnreadableValue, read_rows
 
@@ -62,7 +62,7 @@ def take_lock(conn: psycopg.Connection[Any]) -> None:
     the transaction, also when its holder is killed."""
     row = conn.execute("select pg_try_advisory_xact_lock(%s)", (LOAD_LOCK,)).fetchone()
     if row != (True,):
-        raise Refused("another load is running")
+        raise Busy("another load is running")
 
 
 def prepare_database(conn: psycopg.Connection[Any]) -> bool:
@@ -185,7 +185,7 @@ def continues(last: dict[str, Any], run: GoldRun, lake: Path) -> bool:
 def load(conn: psycopg.Connection[Any], lake: Path,
          after_step: Callable[[str], None] | None = None, first_id: int | None = None
          ) -> dict[str, Any]:
-    """One load. Raises Refused or LoadFailed; then nothing was written.
+    """One load. Raises Busy, Refused or LoadFailed; then nothing was written.
 
     `after_step(name)`: called after each of STEPS. Only tests set it, to kill the process
     at a known moment. `first_id`: a rebuild's id, which must be read before ops forgets it."""
@@ -231,6 +231,8 @@ def run_load(connect_args: dict[str, Any], lake: Path) -> tuple[int, dict[str, A
             out, code = load(conn, lake), EXIT_OK
     except Refused as exc:
         out, code = {"status": "refused", "why": str(exc)}, EXIT_REFUSED
+    except Busy as exc:
+        out, code = {"status": "busy", "why": str(exc)}, EXIT_FAILED
     except (LoadFailed, psycopg.Error, OSError, ValueError) as exc:
         out, code = {"status": "failed", "error": type(exc).__name__,
                      "why": str(exc).strip()[:500]}, EXIT_FAILED

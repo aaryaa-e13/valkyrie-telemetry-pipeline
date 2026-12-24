@@ -3821,8 +3821,8 @@ gold run's cut of silver and late into `raw.events`. Tests: `make test-warehouse
   the number of rows, counted by Postgres and compared with the Delta log; and each file's size.
 - **It refuses (exit 2, nothing written):** no gold run, or an unfinished one; an older cut; another table id; a commit that removes
   rows; a deletion vector; an unknown protocol or action; a gap in the log; a file that is gone, has another size, no row
-  count or is added twice; a needed column that is missing, has another type or is a partition column; a second load
-  at the same time; a character that Postgres cannot store (below).
+  count or is added twice; a needed column that is missing, has another type or is a partition column; a character that
+  Postgres cannot store (below). A second load at the same time was a refusal too, until D7.2b: now exit 1, "busy".
 - **A new column in the lake does not stop the load,** but the output names it (`unknown_columns`). Stopping would turn every
   added column into an outage; saying nothing would hide it.
 - **Two traps that the quality gates let through:**
@@ -3965,7 +3965,8 @@ and prints one line, so that Airflow can run and repeat it. Exit codes: 0 done, 
   during the build; "the newest gold" would then compare two different cuts.
 - **Nothing compared is a failure.** Two empty tables have no difference, but they mean that something was lost.
 - **One run at a time:** the run's session holds an advisory lock, which goes away with the session. If a run is killed, the kernel kills
-  its dbt too (`setpriv --pdeathsig`), and the next run waits for the last session of it to end, 15 s at most, or refuses.
+  its dbt too (`setpriv --pdeathsig`), and the next run waits for the last session of it to end, 15 s at most, or ends (since D7.2b with
+  exit 1, "busy").
 - **Rebuild** (`make warehouse-rebuild CONFIRM=1`) drops `raw`, `staging` and `marts` and loads everything in one transaction. Load ids go
   on. Tried on purpose: if they start at 1 again while the marts remember load 2, every later build stays red. `ops` keeps its
   history. If the rebuild is killed before dbt starts, a normal `make warehouse` finishes it.
@@ -4161,7 +4162,7 @@ Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No
   commands with what the make targets run.
 - **One helper runs them all** (`airflow/dags/commands.py`) and translates the exit code: 0 is done; 2 is a refusal and never tried again, because the
   answer would be the same; everything else may heal and is tried again.
-- **Tries:** gold 1 more, load, build and release 2 more, compare none: the same tables against the same gold give the same answer.
+- **Tries:** gold 1 more, load, build and release 2 more, compare none: the same tables against the same gold give the same answer. (Compare: changed in D7.2b.)
 - **A command dies with its task** (`setpriv --pdeathsig KILL`). Otherwise the next try would meet the one before.
 - **Release waits for compare,** and if somebody starts release alone, our own command refuses. Two locks, and the second one is ours.
 - **The day of a run has no meaning for the data.** A run always takes the newest cut, because late events change old matches. The DAG's page says so.
@@ -4175,3 +4176,15 @@ Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No
   changed between build and compare: compare fails once, release never starts, and `ops.status` says "not released".
 - **Planted faults, all red:** 15 against the fast tests, and two against the real Airflow: a refusal that is tried again, and a release that always runs. In the second
   one Airflow did start the release, and our own command refused it: the second lock holds.
+
+### D7.2b A busy lock is not a refusal (2026-12-24)
+- **What the mentor found, with a real Airflow:** a human's run held the warehouse for 20 s when the DAG's load started. Load ended with 2, "refused", was never tried again, and
+  the whole run was lost. But 2 means "trying again cannot help", and here it can.
+- **Now exit 1 and status "busy"** for: another warehouse run at work; a killed run that still has sessions in Postgres; another load; gold's lease while its run or its container
+  lives; the writer lease of a replay that lives. The commands still never wait for the other one, and still do nothing.
+- **Still exit 2:** the lease of a crashed replay, an old build, and everything else. Somebody has to act first, or the answer would stay the same.
+- **"Lives" must be proven:** the lease's pid runs on this host, or a container of its service runs. A lease from another host, or one that cannot be read, stays a refusal: nobody
+  knows whether waiting would ever help. A lease that vanishes while we look belonged to a run that has just ended, so that is busy.
+- **Compare may be tried again now (2 more), but never after a difference.** With no second try, a human at work at that moment would still have cost the whole run.
+- **Not covered:** a run that is busy for longer than all three tries (over 2 minutes for the warehouse's steps) still loses the DAG's run. The next one heals it.
+

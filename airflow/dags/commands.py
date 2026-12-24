@@ -5,7 +5,8 @@ every failed command, and then "failed" and "refused" look the same.
 
     0   done                                                -> the output's lines
     2   refused: trying again cannot help                   -> Refused
-    1, another code, a signal, too slow: may heal           -> Failed
+    1   failed, or somebody else is at work ("busy")        -> Failed
+    another code, a signal, too slow: may heal              -> Failed
 
 The command dies with its task: `setpriv --pdeathsig KILL`. Otherwise a killed task would leave a
 running command behind, and the next try would meet it."""
@@ -29,7 +30,19 @@ class Refused(Exception):
 
 
 class Failed(Exception):
-    """The command failed. Trying again can help."""
+    """The command failed, or somebody else was at work. Trying again can help. `line`: the last
+    line it printed, usually the step's own."""
+
+    def __init__(self, why: str, line: str = "") -> None:
+        super().__init__(why)
+        self.line = line
+
+    def found_differences(self) -> bool:
+        """`COMPARE {"differences": 1, ...}`: here trying again cannot help."""
+        try:
+            return bool(json.loads(self.line.partition(" ")[2])["differences"])
+        except (ValueError, KeyError, TypeError):
+            return False
 
 
 def python(repo: Path = REPO) -> str:
@@ -91,7 +104,7 @@ def run_command(command: Sequence[str], timeout_s: float, say: Callable[[str], N
     if code == EXIT_REFUSED:
         raise Refused(last)
     if code != 0:
-        raise Failed(f"exit {code}: {last}")
+        raise Failed(f"exit {code}: {last}", last)
     return lines
 
 

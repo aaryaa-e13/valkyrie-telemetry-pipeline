@@ -43,7 +43,7 @@ def test_every_step_waits_until_all_before_it_were_successful(dag: Any) -> None:
 
 def test_tries_and_limits(dag: Any) -> None:
     assert {t: dag.task_dict[t].retries for t in ORDER} == {
-        "gold": 1, "load": 2, "build": 2, "compare": 0, "release": 2}
+        "gold": 1, "load": 2, "build": 2, "compare": 2, "release": 2}
     for t in dag.tasks:
         assert t.retry_delay >= timedelta(seconds=60)
         assert t.execution_timeout > timedelta(seconds=module.LIMITS[t.task_id])
@@ -69,6 +69,21 @@ def test_only_a_refusal_ends_the_tries(error: Exception, seen_by_airflow: type[E
     assert type(seen.value) is seen_by_airflow
     assert issubclass(AirflowFailException, Exception)
     assert not issubclass(commands.Failed, AirflowFailException)
+
+
+@pytest.mark.parametrize("line, again", [
+    ('COMPARE {"differences": 1, "status": "failed"}', False),
+    ('COMPARE {"status": "busy", "why": "another warehouse run is working"}', True),
+    ('COMPARE {"error": "OperationalError", "status": "failed"}', True),
+    ("Killed", True)])
+def test_a_difference_is_never_compared_again_but_a_busy_lock_is_no_answer(
+        line: str, again: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fails(*_: Any) -> list[str]:
+        raise commands.Failed(f"exit 1: {line}", line)
+
+    monkeypatch.setattr(module, "run_command", fails)
+    with pytest.raises(commands.Failed if again else AirflowFailException):
+        module.run("compare", 7)
 
 
 def test_gold_is_refused_next_to_another_lake(monkeypatch: pytest.MonkeyPatch) -> None:

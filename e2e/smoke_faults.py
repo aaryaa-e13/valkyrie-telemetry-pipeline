@@ -943,7 +943,7 @@ def run_replay_point(point: str, args: argparse.Namespace, out: dict[str, Any],
     problems: list[str] = []
     g0 = gold_versions()
     gp = asdict(gr.run(gr.docker_run_gold, gr.Paths()))
-    problems += sg.judge_gold_probe(gp, rid, g0, gold_versions())
+    problems += sg.judge_gold_probe(gp, rid, g0, gold_versions(), lives=False)
     out["gold_probe"] = {"exit_code": gp.get("exit_code"), "refused": gp.get("refused")}
     if point == "replay_after_data":
         jp = sr.lease_probe(paths, rid)
