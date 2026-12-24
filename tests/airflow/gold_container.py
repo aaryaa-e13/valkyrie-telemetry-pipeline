@@ -18,6 +18,8 @@ from typing import Any
 
 import pytest
 
+from airflow import service
+from e2e.gold_run import Paths
 from streaming import lease
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,7 +47,8 @@ from e2e import docker_ops as d, gold_run as gr
 folder, project = Path(sys.argv[1]), sys.argv[2]
 d.COMPOSE = ("docker", "compose", "-f", str(folder / "compose.yml"), "-p", project)
 rep = gr.run(gr.docker_run_gold, gr.Paths(folder / "_control" / "silver_batches"),
-             gold_running=lambda: d.service_running("spark-gold", project))
+             gold_running=lambda: d.service_running("spark-gold", project),
+             stop_container=gr.docker_stop_container)
 print("GOLD " + json.dumps(asdict(rep), default=str))
 sys.exit(rep.exit_code)
 """
@@ -109,6 +112,18 @@ def task(gold: StandIn) -> subprocess.Popen[bytes]:
     return p
 
 
+def killed(gold: StandIn) -> str:
+    """The task gets SIGKILL. Nobody has time to pass anything on: the container works on."""
+    p = task(gold)
+    p.kill()
+    p.wait(5)
+    held = lease.read(gold.lease)
+    assert held is not None
+    wait_for("the wrapper is gone", lambda: not lease.pid_alive(held.pid), 5)
+    [container] = gold.containers("--filter", "status=running")
+    return container
+
+
 def heals_at_once(gold: StandIn) -> None:
     """The dead try's lease is still there. The next try takes it over, and does its work."""
     left = lease.read(gold.lease)
@@ -135,19 +150,44 @@ def test_the_container_ends_when_airflow_ends_the_task(gold: StandIn) -> None:
     heals_at_once(gold)
 
 
-def test_a_killed_task_leaves_the_container_and_the_next_try_is_busy(gold: StandIn) -> None:
-    """SIGKILL gives nobody time to pass anything on. The container works on, so the next try must
-    not start a second one; and it must not be the last try."""
-    p = task(gold)
-    p.kill()
-    p.wait(5)
-    held = lease.read(gold.lease)
-    assert held is not None
-    wait_for("the wrapper is gone", lambda: not lease.pid_alive(held.pid), 5)
-    [container] = gold.containers()
+def test_the_next_try_stops_the_container_of_a_killed_task(gold: StandIn) -> None:
+    """And then does the work itself: not busy, not a second container next to the first (D7.4b)."""
+    killed(gold)
+    token = lease.read(gold.lease).holder                             # type: ignore[union-attr]
+    gold.works_for(0)
+    t0 = time.monotonic()
     how, said = gold.try_again()
-    assert (how, said["status"], gold.containers()) == ("Failed", "busy", [container])
-    subprocess.run(["docker", "stop", "-t", "5", container], capture_output=True, check=True,
-                   timeout=30)                         # its work is done
-    wait_for("the container is gone", lambda: gold.containers() == [])
+    assert (how, said["status"], said["stopped"]) == ("done", "done", token)
+    assert said["takeover"]["stale"]["holder"] == token and time.monotonic() - t0 < 15
+    assert gold.containers() == [] and lease.read(gold.lease) is None
+
+
+def test_the_container_of_another_run_is_never_stopped(gold: StandIn) -> None:
+    """The lease names a dead run, but the container that works belongs to somebody else."""
+    container = killed(gold)
+    held = json.loads(gold.lease.read_text())
+    gold.lease.write_text(json.dumps({**held, "holder": "gold-somebody-else"}))
+    how, said = gold.try_again()
+    assert (how, said["status"], said["stopped"]) == ("Failed", "busy", None)
+    assert [container] == gold.containers("--filter", "status=running")
+
+
+def test_airflow_stop_leaves_no_container(gold: StandIn, monkeypatch: pytest.MonkeyPatch,
+                                          capsys: pytest.CaptureFixture[str]) -> None:
+    """With a real systemd service in the place of Airflow. systemd signals all its processes at
+    once, and that does not end the container; `make airflow-stop` looks after it."""
+    unit = f"{gold.project}.service"
+    subprocess.run(["systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}",
+                    f"--working-directory={ROOT}", "-p", "TimeoutStopSec=15", *gold.command],
+                   check=True, timeout=30)
+    monkeypatch.setattr(service, "SERVICES", {gold.project: []})
+    monkeypatch.setattr(service, "SLICE", f"{gold.project}.slice")
+    monkeypatch.setattr(service, "unit", lambda name: f"{name}.service")
+    monkeypatch.setattr(service, "REPO", gold.folder)
+    monkeypatch.setattr(service.gold_run, "Paths",
+                        lambda control=Path("_control/silver_batches"): Paths(control))
+    wait_for("the container runs", lambda: gold.containers("--filter", "status=running"))
+    service.stop()
+    assert gold.containers() == []
+    assert "its container is stopped" in capsys.readouterr().out
     heals_at_once(gold)

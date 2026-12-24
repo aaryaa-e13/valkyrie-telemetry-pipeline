@@ -154,6 +154,39 @@ def test_a_gold_lease_that_is_not_stale_is_never_taken_over(tmp_path: Path, case
     assert ("gold-unlock" in (rep.refused or "")) == (status == "refused")
 
 
+@pytest.mark.parametrize("case, stopped", [
+    ("dead", ["gold-old"]), ("pid alive", []), ("another host", []), ("unreadable", [])])
+def test_only_the_container_of_a_provably_dead_run_is_stopped(tmp_path: Path, case: str,
+                                                              stopped: list[str]) -> None:
+    """Exactly that run's, by its token (D7.4b). Afterwards its lease is stale and is taken over."""
+    p = _paths(tmp_path)
+    _stale(p, os.getpid() if case == "pid alive" else None,
+           "another" if case == "another host" else None)
+    if case == "unreadable":
+        p.gold_lease.write_text("gold-old, but no JSON")
+    asked: list[str] = []
+    seen: list[str] = []
+
+    def stop(token: str) -> bool:
+        asked.append(token)
+        return True
+
+    rep = gr.run(_job(0, seen=seen), p, token="tok-2", stop_container=stop,
+                 gold_running=lambda: not asked)       # it runs until somebody stops it
+    assert asked == stopped
+    assert (rep.exit_code, rep.stopped, seen) == (
+        (0, "gold-old", ["tok-2"]) if stopped else (1, None, []))
+
+
+def test_nothing_is_stopped_if_the_dead_run_has_no_container(tmp_path: Path) -> None:
+    p = _paths(tmp_path)
+    assert gr.stop_what_a_dead_run_left(p, lambda _: True) is None                  # no lease
+    _stale(p)
+    assert gr.stop_what_a_dead_run_left(p, lambda _: False) is None                 # no container
+    assert gr.stop_what_a_dead_run_left(p, lambda _: True) == "gold-old"
+    assert p.gold_lease.exists()                 # the next run needs it: it resumes from there
+
+
 def test_a_lease_that_vanishes_during_the_look_was_a_run_that_ended(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     p = _paths(tmp_path)
@@ -166,3 +199,18 @@ def test_a_lease_that_vanishes_during_the_look_was_a_run_that_ended(
     monkeypatch.setattr(lease, "take_over_stale", takeover)
     rep = gr.run(_job(0), p, token="tok-2", gold_running=lambda: False)
     assert (rep.exit_code, rep.status) == (1, "busy")
+
+
+def test_make_gold_can_stop_a_dead_runs_container(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The other tests hand their own functions in; this one looks at the real ones."""
+    given: dict[str, object] = {}
+
+    def run(_: object, __: object, **named: object) -> gr.Report:
+        given.update(named)
+        return gr.Report("tok-1")
+
+    monkeypatch.setattr(gr, "run", run)
+    assert gr.main([]) == 0
+    assert given == {"gold_running": gr.docker_gold_running,
+                     "replay_running": gr.docker_replay_running,
+                     "stop_container": gr.docker_stop_container}

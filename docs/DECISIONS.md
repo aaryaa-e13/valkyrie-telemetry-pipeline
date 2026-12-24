@@ -4196,8 +4196,8 @@ Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No
   child, and the container works on. If only the child gets it, the container is gone after 0.4 s. So a process gets SIGTERM when none of its children runs any more.
 - **A child that keeps the output open delays nothing.** The output is read in a thread of its own. Before, a limit of 2 s came after 12 s.
 - **Gold gets 2 more tries instead of 1,** because the first one after a kill may only find that the old container is still at work.
-- **Not solved: SIGKILL of the task.** Nobody is left to tell the container. It works to its end, the next try is "busy" (D7.2b), and the one after that takes the lease over. The same
-  holds for `make airflow-stop` during gold: systemd signals all processes at once (tried: the container worked on). A cleaner place would be `e2e/gold_run.py`, which knows its container's name.
+- **Not solved here: SIGKILL of the task.** Nobody is left to tell the container, and `make airflow-stop` during gold has the same effect, because systemd signals all processes at once.
+  Solved in D7.4b.
 - **"Not healthy" says what goes on:** when `make airflow-up` gives up waiting, systemd still starts each service again every 5 s. The message now says so, and names `make airflow-stop`.
 - **Tests:** the group without Docker, and three with the real wrapper, the real leases and a real container that only sleeps (`tests/airflow/gold_container.py`, part of
   `make test-airflow-runs`). **Planted faults, all 14 red** (with those of D7.2b), among them: SIGTERM to all at once; no group; the signal not passed on; no SIGKILL.
@@ -4262,3 +4262,20 @@ Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No
   verify is refused while the build runs. No live run yet: that is 7.4's second half.
 - **Planted faults, all red:** verify does not ask; verify does not hold the lock; another path in the Makefile; a step refuses instead of waiting; steps want the lock alone; the
   DAG does not take it (this one with a real Airflow).
+
+### D7.4b A dead gold run's container is stopped by whoever comes next (2026-12-24)
+- **The gap** (D7.2c): after a SIGKILL of the gold task its container works on, and nobody waits for it any more. The next try was "busy" and spent itself.
+- **The rule, in `e2e/gold_run.py`:** a try that finds the gold lease held looks at its owner. Is that process dead, on this laptop? Then it stops the container of exactly that run, takes the
+  lease over and does the work. Delta commits a table whole or not at all, and gold goes on with a run that was left in the middle (D3.2), so stopping it loses nothing.
+- **"Exactly that run":** each container carries the token of its run as a label (`valkyrie.gold.token`). The lease names the same token. The container of any other run is left alone, and
+  then the answer is still "busy".
+- **A run that lives, or that belongs to another host, is never touched.** Not being able to see somebody is no proof that they are dead.
+- **`make airflow-stop` does the same at its end,** when its tasks are surely dead. So no container is left behind. A `make gold` that a human started lives, so it goes on.
+- **It also holds for `make gold` by hand,** because the rule sits in the wrapper and not in the DAG.
+- **Alternative, not taken:** a small guard process inside the container that notices when the client is gone. It would act at once, but it is one more thing that can break, in a container that works
+  well today.
+- **Not covered:** after a restart of the laptop another process may have the dead owner's number. Then the lease looks alive and the answer is "busy", until that process ends or a human
+  runs `make gold-unlock`.
+- **Tests:** three without Docker; three with a real container that only sleeps and the real wrapper. One changed expectation: the try after a killed one is no longer "busy", it does its work.
+- **Planted faults:** all 7 red. A run that lives is stopped too; a run on another host is stopped too; `make gold` does not pass the rule on; the container has no label; any gold container is
+  stopped; the next try does not stop it; `make airflow-stop` does not look.

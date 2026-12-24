@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from e2e.catchup import ContainerState, parse_timestamp
 
 COMPOSE = ("docker", "compose")
+GOLD_LABEL = "valkyrie.gold.token"            # on gold's container: whose run it belongs to
 
 
 class CommandError(RuntimeError):
@@ -144,10 +145,25 @@ def run_replay_job(replay_id: str, rules_version: int, reasons: Sequence[str]) -
 
 def run_gold_job(token: str) -> Result:
     """Run streaming.gold in the spark-gold container (./data read-only, gold read-write;
-    slice 4, D3.9)."""
-    cmd = [*COMPOSE, "--profile", "batch", "run", "--rm", "-T", "spark-gold",
-           "python", "-m", "streaming.gold", "--token", token]
+    slice 4, D3.9). The label says whose container it is (D7.4b)."""
+    cmd = [*COMPOSE, "--profile", "batch", "run", "--rm", "-T", "--label", f"{GOLD_LABEL}={token}",
+           "spark-gold", "python", "-m", "streaming.gold", "--token", token]
     return run(cmd, timeout=1200)
+
+
+def stop_gold_job(token: str, grace_s: int = 30) -> bool:
+    """Stop the container of exactly this gold run, and wait until it is gone. False if it has
+    none. Also one that was made but never started: its client died in between."""
+    found = run(["docker", "ps", "-aq", "--filter", f"label={GOLD_LABEL}={token}"], timeout=30)
+    if found.returncode != 0:
+        raise CommandError(f"docker ps failed: {found.stderr.strip()}")
+    for container in found.stdout.split():
+        run(["docker", "stop", "-t", str(grace_s), container], timeout=grace_s + 30)
+        run(["docker", "rm", "-f", container], timeout=30)      # gone already, as a rule (--rm)
+    left = run(["docker", "ps", "-aq", "--filter", f"label={GOLD_LABEL}={token}"], timeout=30)
+    if left.returncode != 0 or left.stdout.split():
+        raise CommandError(f"the container of {token} does not stop: {left.stdout.split()}")
+    return bool(found.stdout.split())
 
 
 def service_running(service: str, project: str = "valkyrie") -> bool:

@@ -39,6 +39,7 @@ from pathlib import Path
 import psycopg
 from psycopg import sql
 
+from e2e import gold_run
 from warehouse.config import WarehouseConfig
 
 REPO = Path(__file__).resolve().parents[1]
@@ -215,12 +216,17 @@ def wait_until_healthy(limit_s: float = 120) -> None:
 
 
 def stop() -> None:
-    """Ends the services and everything that they started; the database and the folder stay."""
+    """Ends the services and everything that they started; the database and the folder stay.
+    A container is not theirs but Docker's: gold's is stopped afterwards (D7.4b)."""
     systemctl("stop", *(unit(n) for n in SERVICES), check=False)
     systemctl("stop", SLICE, check=False)
     left = [n for n in SERVICES if systemctl("is-active", unit(n), check=False) == "active"]
     if left:
         raise RuntimeError(f"still running: {', '.join(left)}")
+    # Only now is the wrapper of a gold step surely dead. A `make gold` by hand lives: left alone.
+    lake = gold_run.Paths(REPO / gold_run.Paths().control)
+    if gold_run.stop_what_a_dead_run_left(lake, gold_run.docker_stop_container):
+        print("gold was at work: its container is stopped, the next gold run goes on from there")
     print("Airflow is stopped")
 
 

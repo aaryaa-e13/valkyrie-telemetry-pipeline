@@ -3,11 +3,12 @@
 Order (each refusal is exit 2 with a message; a refusal writes nothing). A lease whose owner
 is at work is no refusal but "busy", exit 1, because trying again helps (D7.2b). At work means:
 its pid lives on this host, or its container runs. A lease that a crash left behind stays exit 2.
-    1. take data/lake/_control/gold.lease (O_EXCL) with a fresh token. If it exists,
-       take it over only when it is provably stale: its pid is dead on this host and no
-       spark-gold container runs (D3.10, lease.take_over_stale: the stale file is renamed
-       aside and kept, WARNING). Otherwise end, busy or refused, and print who holds it (two
-       gold runs could both pick run n + 1);
+    1. take data/lake/_control/gold.lease (O_EXCL) with a fresh token. If it exists and its pid
+       is dead on this host, stop the container of exactly that run, if it still works: nobody
+       waits for it any more (D7.4b). Then take the lease over, but only when it is provably
+       stale: its pid is dead on this host and no spark-gold container runs (D3.10,
+       lease.take_over_stale: the stale file is renamed aside and kept, WARNING). Otherwise end,
+       busy or refused, and print who holds it (two gold runs could both pick run n + 1);
     2. end if the writer lease exists: busy while its replay runs, refused if it crashed (Q1 A);
        the gold lease taken in step 1 is removed again;
     3. run streaming.gold in the spark-gold container (./data read-only);
@@ -60,6 +61,7 @@ class Paths:
 class Report:
     token: str
     lease: str = "not taken"
+    stopped: str | None = None                   # the dead run whose container still worked
     takeover: dict[str, Any] | None = None
     gold_exit: int | None = None
     gold: dict[str, Any] | None = None
@@ -105,17 +107,35 @@ def at_work(held: lease.Lease, container_runs: Callable[[], bool] | None) -> boo
     return container_runs is not None and container_runs()
 
 
+def stop_what_a_dead_run_left(paths: Paths, stop_container: Callable[[str], bool]) -> str | None:
+    """The gold lease names a run whose wrapper was killed: stop that run's container, and no other.
+    Its token, or None if there was nothing to stop. The lease stays: the next run takes it over and
+    resumes. A run that lives, or that nobody can see from here (another host), is left alone."""
+    held = lease.read(paths.gold_lease)
+    if held is None or held.host != socket.gethostname() or lease.pid_alive(held.pid):
+        return None
+    if not stop_container(held.holder):
+        return None
+    print(f"WARNING: gold run {held.holder} is dead (pid {held.pid}), but its container still "
+          "worked: stopped", file=sys.stderr)
+    return held.holder
+
+
 def run(run_gold: Callable[[str], tuple[int, str]], paths: Paths,
         token: str | None = None,
         gold_running: Callable[[], bool] | None = None,
-        replay_running: Callable[[], bool] | None = None) -> Report:
+        replay_running: Callable[[], bool] | None = None,
+        stop_container: Callable[[str], bool] | None = None) -> Report:
     """Steps 1-4 (module docstring). `gold_running`, `replay_running`: is a spark-gold or
-    spark-batch container running? None = unknown: a held lease is never taken over."""
+    spark-batch container running? None = unknown: a held lease is never taken over.
+    `stop_container` stops the container of one gold run, by the run's token."""
     rep = Report(token or new_token())
     try:
         lease.acquire(paths.gold_lease, rep.token)
         rep.lease = "held"
     except lease.LeaseHeldError:
+        if stop_container is not None:
+            rep.stopped = stop_what_a_dead_run_left(paths, stop_container)
         held = lease.read(paths.gold_lease)
         try:
             if gold_running is None:
@@ -176,6 +196,12 @@ def docker_gold_running() -> bool:
     return d.service_running("spark-gold")
 
 
+def docker_stop_container(token: str) -> bool:
+    from e2e import docker_ops as d
+
+    return d.stop_gold_job(token)
+
+
 def docker_replay_running() -> bool:
     from e2e import docker_ops as d
 
@@ -208,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.unlock:
         return unlock(paths, a.confirm)
     rep = run(docker_run_gold, paths, gold_running=docker_gold_running,
-              replay_running=docker_replay_running)
+              replay_running=docker_replay_running, stop_container=docker_stop_container)
     print("GOLD " + json.dumps(asdict(rep), sort_keys=True, default=str))
     return rep.exit_code
 
