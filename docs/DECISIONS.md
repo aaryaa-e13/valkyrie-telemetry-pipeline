@@ -4192,3 +4192,35 @@ and after the second review (D6.6b) again on `d11e09a`, everything but verify.
 - **Tests:** the two fixed numbers at their exact edges; nobody cheats; a player with too few matches, through the whole script. Planted faults, all red:
   nobody cheats and that is called reached; a player without a score counts as found.
   *The second one was a hole first:* only the counting was tested, not the step that fills it. The measurement waited until it was closed.
+
+### D6b.4b The gate of 6b.1 to 6b.4, and the one measurement (2026-12-24)
+On `7d6e1b1`. The measurement came last, after everything else was green, and ran once.
+
+| Check | Result |
+|---|---|
+| Lint; unit tests in UTC and in Kolkata time | ok; 1618 passed in both |
+| `make test-warehouse` | 139 passed |
+| `make test-warehouse-kills` | 13 of 13 healed |
+| Planted faults | 19 of 19 red (flags, history, measuring, clean-up), 7 of 7 red (simulator, manifest) |
+
+**Seeds 101 to 110, about 10 matches per player, 53,799 events.** Wanted: at least 65 % found, at most 0.2 % of the honest players flagged. **Reached.**
+
+| Score at least | Cheaters found | Honest players flagged |
+|---|---|---|
+| 3 | 111 of 120 (92.5 %) | 2 of 1,880 (0.11 %) |
+| **4 (the limit)** | **91 of 120 (75.8 %)** | **0 of 1,880** |
+| 5 | 63 of 120 (52.5 %) | 0 of 1,880 |
+
+**The same seeds, 1 of 10 honest players is simply better, about 20 matches per player, 107,847 events:**
+
+| Score at least | Cheaters found | Ordinary honest players flagged | Better honest players flagged |
+|---|---|---|---|
+| 3 | 120 of 120 | 1 of 1,697 | 12 of 183 (6.6 %) |
+| **4 (the limit)** | **119 of 120 (99.2 %)** | **0 of 1,697** | **3 of 183 (1.6 %)** |
+| 5 | 112 of 120 (93.3 %) | 0 of 1,697 | 1 of 183 |
+
+- **The second table is the important one.** Three honest players are flagged only because they are good. That is why a flag is a hint for a human.
+- **"0 of 1,880" does not mean "never".** With 0 cases in 1,880, up to about 0.16 % would still fit (the "rule of three": 3 divided by 1,880).
+- **What this proves:** that the measuring works, from the simulator through the real SQL. Our cheaters and our honest players are invented by the same author, so
+  it says nothing about how the rule would do in a real game.
+- **Not done yet:** a run through Kafka, Spark and gold (6b.5). It needs a new Spark image, and the Spark suite green on GitHub first.

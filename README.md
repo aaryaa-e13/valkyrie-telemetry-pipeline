@@ -556,7 +556,7 @@ Needed once: `make venv venv-dbt`. The lake must have a gold run (`make gold`).
 | `make warehouse` | Starts Postgres if it is down; load, build, compare with gold, release. Can be run again at any time | 9-17 s for 17,143 events |
 | `make warehouse-load`, then `warehouse-build`, `-compare` or `-release` with `LOAD_ID=n` | One step alone. Exit 0 done, 1 failed, 2 refused. (`make` itself ends with 2 for both; the printed line says which) | 1-11 s |
 | `make warehouse-rebuild CONFIRM=1` | Drops the schemas `raw`, `staging` and `marts` and builds everything again from the lake | 14 s |
-| `make test-warehouse` | 119 tests: a small real Delta lake, 2,000 random matches, 200,000 events for the clock; in scratch databases | about 4 min |
+| `make test-warehouse` | 139 tests: a small real Delta lake, 2,000 random matches, 200,000 events for the clock; in scratch databases | about 4 min |
 | `make test-warehouse-kills` | 13 kills of the loader, dbt, the wrapper and Postgres. Nothing else may use Postgres meanwhile | about 4 min |
 | `make warehouse-stop` | Stops Postgres; the data stays. Do this before `make verify`, because both together need too much memory | 1 s |
 
