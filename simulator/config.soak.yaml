@@ -1,0 +1,12 @@
+# Two hours at normal pace (make soak, Phase 8 slice 8.5): a new small match every 30 s, and each
+# event is sent at its own time. About 1,500 messages in one run, so one manifest and one verify.
+seed: 42
+num_matches: 240
+players_per_team: 1
+kills_per_match_min: 1
+kills_per_match_max: 2
+items_per_player_min: 0
+items_per_player_max: 1
+match_duration_s_min: 60
+match_duration_s_max: 120
+match_interval_s: 30
