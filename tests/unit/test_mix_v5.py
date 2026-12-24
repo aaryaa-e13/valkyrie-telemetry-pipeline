@@ -312,7 +312,7 @@ def test_a_mixed_run_sends_the_copies_and_writes_manifest_v5(
     (path,) = tmp_path.glob("run_*.json")
     raw = json.loads(path.read_text())
     m = load_manifest(path)
-    assert m.version == 6 and m.events_delivered == 109
+    assert m.version == 7 and m.events_delivered == 109
     assert m.messages_delivered == len(fake.sent) == raw["totals"]["messages_delivered"]
     assert event_ids_checksum(m.event_ids) == SEED_42_CHECKSUM      # unique ids, unchanged
     assert m.duplicates is not None and m.duplicates.ids is not None
@@ -396,7 +396,7 @@ def _v5(include_ids: bool = True, order: str = ORDER_BAD_FIRST) -> dict[str, Any
 
 def test_v5_round_trip() -> None:
     raw = _v5()
-    assert raw["manifest_version"] == 6      # the writer is v6; the copies are as in v5
+    assert raw["manifest_version"] == 7      # the writer is v7; the copies are as in v5
     m = parse_manifest(json.loads(json.dumps(raw)))
     assert m.messages_delivered == raw["totals"]["messages_delivered"] > m.events_delivered
     assert m.duplicates is not None and m.duplicates.ids is not None

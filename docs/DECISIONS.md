@@ -3907,9 +3907,10 @@ a season. Or if a report needs a row for days on which nothing happened. We have
 `valid_to` one day later, one day earlier, a second open version, a change on a patch without a date, a missing player row, a
 pick joined by time. Each turns exactly one dbt test red.
 
-**The lineage graph** is `docs/dbt-lineage.html`, one file from `dbt docs generate --static`, made on the fixture lake. The paths of
-my laptop are taken out. It opens in a browser without a server. It shows slice 6.3: two arrows from `stg_picks` to the facts are gone since
-D6.3b, and the SQL of four models changed. The graph in the README is the current one, and a test keeps it so.
+**The lineage graph** stands in the README, and a test compares it with dbt's own manifest. dbt's page with every column and test
+comes from `make dbt-docs` (`dbt docs generate --static` on the fixture lake, in a scratch database), into a folder that git ignores.
+*Corrected 2026-12-24:* until then a copy of that page lay in the repo as `docs/dbt-lineage.html`. It still showed slice 6.3 after the
+models had changed (found by the mentor). A stored copy of something that can be made in half a minute only grows old.
 
 ### D6.3b Five fixes after the mentor's review (2026-12-23)
 The mentor (Claude, on a second machine) reviewed slices 6.0 to 6.3 and found five faults that all 62 tests had missed. Each fix has a
@@ -4121,3 +4122,146 @@ and after the second review (D6.6b) again on `d11e09a`, everything but verify.
 - **What the reviews and the live runs changed after the plan:** the five fixes of D6.3b, the four of D6.6b, and K10 (a rebuild that is killed).
 - **Still open:** values that Postgres cannot store should be stopped by the quality gate, rules version 3 (Phase 5, D6.3b).
 - **Actions without a known player, on the final lake:** 117 kills, 120 deaths, 254 purchases. All traced to planted bad data again, 0 left over.
+
+## Phase 6b: anti-cheat flags
+
+### D6b.1 Slice 6b.1: cheaters in the simulator, and manifest version 7 (2026-12-24)
+- **What a cheater does** (`simulator/cheating.py`): takes over some of the kills of the own team. Only the kill's player and champion change, before
+  anything is sent. Same event ids, same times, same number of events. Off by default (`cheater_fraction: 0`).
+- **Chosen with hashes, not with the generator's random numbers.** Who cheats: a hash of seed and player. Which kills: a hash of seed, event id and
+  player. So an honest and a dishonest run with one seed are the same but for those kills, and old seeds give the same bytes as before. A test compares
+  every message of four runs with checksums taken from the code before this change.
+- **`player_pool_start`** gives a run player numbers of its own. The flags add up all matches of a player, so old honest matches must not mix in.
+- **Only the manifest says who cheats** (version 7, `cheating`): the settings, the cheaters' ids, how many delivered kills got another player. A
+  test searches the messages for every new word.
+- **"Nobody cheated" must be said.** A version 7 file without the block is refused, and so is one with `null` whose settings say that players cheat.
+  Otherwise a lost block would look like an honest run, and the measuring would call every flag a false alarm.
+  *Found with a planted fault:* the first test only covered a cheat run, where the second rule caught it. The honest run needed a test of its own.
+- **Changed tests:** thirteen lines in seven files hold a version number. Eleven mean the writer's version and say 7 now; two mean a version that no reader
+  knows yet and say 8. Nothing else in them changed. `tests/fixtures/bad_run.json` was written again with its own command: five lines, no event.
+- **`streaming/` did not change.** The manifest reader is part of the Spark image, so the Spark suite must be green on GitHub before a live run (6b.5).
+
+### D6b.1b A killed test run no longer leaves databases behind (2026-12-24)
+- **Found:** three scratch databases in Postgres, all with the number of one process. By their contents and times they came from a run of
+  `test_pipeline.py` that ended hard. A killed process cannot run its own clean-up.
+- **Now the next run cleans up.** The name of a scratch database holds its process number. Before a test process makes its first one, it drops those
+  whose process is gone.
+- **What stays:** the databases of living processes, because `make test-warehouse` runs three at a time, and every name that is not exactly of this kind.
+  If a number was given to a new process meanwhile, the database stays until a later run: the safe mistake.
+- **Tests** (`test_leftovers.py`): a real process that is killed. Red with three planted faults: nothing is dropped; living processes' databases too;
+  every name that begins with `wh_test_`.
+
+### D6b.2 Slice 6b.2: `marts.player_flags`, a hint and not a verdict (2026-12-24)
+- **The rule:** by chance each of five players gets one fifth of the team's kills. Over all matches of a player: score = (kills - expected) / standard
+  deviation. A score of 4 or more is a flag. The limit is 4 and not 3, because a flag points at a person (6b plan, decision 1).
+- **It cannot tell a cheater from a very good player.** So the table says `flagged` and `score`, and nothing in this project acts on it.
+- **Only complete matches with ten known players count** (`staging.scored_picks`). If a pick is missing, that player's kills belong to nobody, and
+  the share of the four others looks too high. Every build reports how many matches were left out.
+- **Built new each time,** from all matches. A late kill or a replayed match end moves the score of all who played, and no old flag can stay by accident.
+  Incremental would be faster and one more thing that can be wrong.
+- **Exact numbers:** kills are added up as integers, and the formula runs in `numeric`. With floating point a score of exactly 4 could be 3.9999.
+- **The limit, the least number of matches and the rule's version** stand in `dbt_project.yml`. Whoever changes the rule raises the version.
+- **dbt knows nothing of the manifest.** A test searches the dbt project for its words.
+- **Tests:** scores worked out by hand, three kinds of matches that must not count, a score of exactly 4, a player with two matches, and flags after
+  three loads against a build from nothing. Planted faults, all red: a share of 1 in 4; incomplete matches count; an unknown player on the blue side, or on the red one, counts; built
+  incrementally; more than 4 instead of 4 or more; two matches are enough; a word of the manifest in the SQL.
+  *The blue side was a hole first:* the test had such a match for red only, so half of the rule could be taken out and nothing turned red.
+- **Changed test:** E4 in `test_facts.py` wanted a row in every table. On the fixture lake nobody has three matches that count, so it now says that exactly
+  `player_flags` is empty there. The same check with rows is in `test_player_flags.py`.
+- **A sixth pick on each side** (2026-12-24): a complete match with five known players and one placeholder per team does not count either, because somebody's kills
+  are missing. The rule was there (`count(*) = 2 * flag_team_size`), but no test noticed when the mentor took it out. Now the hand-written matches have such a match.
+
+### D6b.3 Slice 6b.3: the history of flags (2026-12-24)
+- **Why:** the flags are worked out again in every build. One can come, go and come back when an old match changes, and a human may have seen it in between.
+  `ops.flag_changes` keeps one line for every change: load, player, on or off, score and matches before and after, rule version.
+- **Written by the release step, in its own transaction,** together with the row in `ops.releases`. A build that is never released leaves no trace. A kill
+  before the commit leaves neither line nor release. The same release again finds nothing that differs and adds nothing.
+- **`ops.released_flags`** holds what the newest release said about every player. Without it "before" would be unknown: the table in `marts` is
+  replaced in every build. Both stand in `ops`, so a rebuild keeps them.
+- **The end of a player's row is a change too.** If a late second match end makes a match incomplete, a flagged player can fall under three
+  matches. The flag then goes away, with an empty "after".
+- **Tests:** a flag that comes with load 1, goes with late kills in load 2 and comes back with a replayed match end in load 3, with a SIGKILL inside
+  the release of load 2; the reader role on the new tables after the second build. Planted faults, all red: a release without the history; the history outside the release's transaction; the
+  released flags are not remembered; a rebuild that empties one of the two tables; no rights for the reader on new tables.
+  *The rebuild was a hole first:* the test dropped the schemas itself instead of calling the real rebuild.
+
+### D6b.4 Slice 6b.4: how many cheaters are found, and how many honest players are flagged (2026-12-24)
+- **`tests/warehouse/measure_flags.py`** puts the simulator's events straight into a scratch database and runs the real dbt models. Then it compares the
+  flags with the simulator's own list of cheaters. Only this script knows both sides.
+- **Two numbers were fixed before the model existed** (6b plan, section 6), for seeds 101 to 110, limit 4, about 10 matches per player: at least 65 % of the
+  cheaters found, at most 0.2 % of the honest players flagged. The limit does not move to reach them.
+- **Seeds 1 to 10 are for looking, 101 to 110 for one single run.** Whoever looks at the answer while choosing the rule measures only the own choice.
+- **The honest half:** in a second table 1 of 10 honest players is simply better and gets 10 % of the team's kills on top. The rule cannot know why
+  somebody gets more kills.
+- **"Nobody cheated" is not a success.** Without cheaters or without honest players the script says "nothing to measure" and ends with 2.
+- **A cheater with fewer than three matches counts as not found.** A rule that says nothing about somebody has not found them.
+- **The SQL agrees with a second calculation:** the same scores worked out in plain Python from the events of seeds 1 to 10 give the same number in all 20
+  places of both tables.
+- **Tests:** the two fixed numbers at their exact edges; nobody cheats; a player with too few matches, through the whole script. Planted faults, all red:
+  nobody cheats and that is called reached; a player without a score counts as found.
+  *The second one was a hole first:* only the counting was tested, not the step that fills it. The measurement waited until it was closed.
+
+### D6b.4b The gate of 6b.1 to 6b.4, and the one measurement (2026-12-24)
+On `7d6e1b1`. The measurement came last, after everything else was green, and ran once.
+
+| Check | Result |
+|---|---|
+| Lint; unit tests in UTC and in Kolkata time | ok; 1618 passed in both |
+| `make test-warehouse` | 139 passed |
+| `make test-warehouse-kills` | 13 of 13 healed |
+| Planted faults | 19 of 19 red (flags, history, measuring, clean-up), 7 of 7 red (simulator, manifest) |
+
+**Seeds 101 to 110, about 10 matches per player, 53,799 events.** Wanted: at least 65 % found, at most 0.2 % of the honest players flagged. **Reached.**
+
+| Score at least | Cheaters found | Honest players flagged |
+|---|---|---|
+| 3 | 111 of 120 (92.5 %) | 2 of 1,880 (0.11 %) |
+| **4 (the limit)** | **91 of 120 (75.8 %)** | **0 of 1,880** |
+| 5 | 63 of 120 (52.5 %) | 0 of 1,880 |
+
+**The same seeds, 1 of 10 honest players is simply better, about 20 matches per player, 107,847 events:**
+
+| Score at least | Cheaters found | Ordinary honest players flagged | Better honest players flagged |
+|---|---|---|---|
+| 3 | 120 of 120 | 1 of 1,697 | 12 of 183 (6.6 %) |
+| **4 (the limit)** | **119 of 120 (99.2 %)** | **0 of 1,697** | **3 of 183 (1.6 %)** |
+| 5 | 112 of 120 (93.3 %) | 0 of 1,697 | 1 of 183 |
+
+- **The second table is the important one.** Three honest players are flagged only because they are good. That is why a flag is a hint for a human.
+- **"0 of 1,880" does not mean "never".** With 0 cases in 1,880, up to about 0.16 % would still fit (the "rule of three": 3 divided by 1,880).
+- **What this proves:** that the measuring works, from the simulator through the real SQL. Our cheaters and our honest players are invented by the same author, so
+  it says nothing about how the rule would do in a real game.
+- **What was missing then:** a run through Kafka, Spark and gold. It is D6b.5.
+
+### D6b.5 Slice 6b.5: one live run, with every row written down before it (2026-12-24)
+- **The question:** do the flags come out the same when the events go through Kafka, Spark, Delta and gold? So far they were tested in scratch databases only.
+- **The forecast came first** (14:46:40 UTC; the first message was sent at 14:47:20): the run's own events, put next to the live lake's events in a scratch database, and
+  the real dbt models over both. Its checksum was noted before sending: `aac7a7bc42175d58`...
+- **Why the forecast can be exact:** seed 611 gives the same matches, players and kills at any time; only the clock times differ, and the score does not use them. The run
+  was sent while the job was stopped. So it was one batch, and no event of it could be late.
+
+| | Before | Forecast | Found |
+|---|---|---|---|
+| Kafka, all messages ever sent; bronze | 18,134 | 23,506 | 23,506 |
+| Silver | 15,446 | 20,818 | 20,818 |
+| Late events; dead letters | 1,697; 1,059 | the same | the same |
+| `gold.match_results`, `marts.fct_match` | 749 | 949 | 949 |
+| `marts.fct_player_match` | 3,357 | 5,357 | 5,357 |
+| `marts.player_flags` | 0 | 228 | 228, no row different |
+| `ops.flag_changes` | 0 | 5 | 5 |
+
+- **Against the manifest:** 5 of 8 cheaters flagged, 0 of 192 honest players. That is less than the 75.8 % of the measurement, and with 8 cheaters it says little: the
+  three who were missed scored 2.8, 3.0 and 3.8, and the limit is 4. The limit stays.
+- **"Before: 0" for `player_flags`:** the live warehouse was built by Phase 6's code, which has no such table. 28 of the 228 rows belong to older players; none is flagged.
+- **`make verify LAYER=all VERIFY_ARGS=--gold` with Postgres stopped: PASS.** 5,372 of 5,372 ids found, 0 twice, 0 late; every rule green but R15, which is about bad copies, and this run sent
+  none. The lake was backed up before (16,273 files, every checksum compared).
+- **What this does not show:** the forecast uses the same SQL as the live run. A rule that is calculated wrongly would be wrong in both. That side is covered by D6b.2 and D6b.4.
+
+**The final gate, at `94abaaf`:**
+
+| Check | Result |
+|---|---|
+| Lint; unit tests in UTC and in Kolkata time | ok; 1618 passed in both |
+| `make test-warehouse` | 140 passed |
+| `make test-warehouse-kills` | 13 of 13 healed |
+| Planted faults | 20 of 20 red (flags, history, measuring, clean-up), 7 of 7 red (simulator, manifest) |

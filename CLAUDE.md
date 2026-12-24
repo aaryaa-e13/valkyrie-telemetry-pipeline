@@ -53,11 +53,20 @@ dashboard/ tests/chaos/ docs/ docker/ Makefile README.md
     Never run it again: leave it out, say so in the report, and go on only with
     steps that do not need it. A refusal, or no verdict on anything that writes,
     is a STOP.
-- If a gate (lint, unit or Spark tests) fails because of Claude Code's own
-  uncommitted change: run the gate's other files too, fix it, and run the whole
-  gate again from the start, once per commit. Never change or loosen an existing
-  test to pass. Say so in the report. STOP on a second failure, an OOM kill, a
-  failure in committed code, or any failure in a live run.
+  - Another exception: the check cannot read a long command. Never run that
+    command again: do the same work with the Write and Edit tools and short
+    single commands. If one of those is refused too, or if the check refuses
+    because of what the command does, that is a STOP.
+- If a gate fails because of Claude Code's own uncommitted change: run the gate's
+  other files too, fix it, and run the whole gate again from the start. Say so in
+  the report.
+  - Lint, unit and warehouse tests: fix and repeat until green.
+  - Long gates (Spark tests, kill tests): once per commit. STOP on a second
+    failure.
+  - Never loosen a check to get there. A test that expects an old value because
+    of the approved slice may change; list each one in the report.
+  - Always STOP on an OOM kill, a failure in committed code, or any failure in a
+    live run.
 - Deleting: Claude Code may delete its own temporary files in its session
   scratchpad. Anything in the repo, `data/`, `manifests/`, backups or the owner's
   Windows logs folder needs the owner's OK first.

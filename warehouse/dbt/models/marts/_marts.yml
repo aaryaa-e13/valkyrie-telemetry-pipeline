@@ -275,3 +275,43 @@ models:
         data_type: bigint
         constraints:
           - type: not_null
+  - name: player_flags
+    description: >
+      A hint for a human: this player got far more of the team's kills than chance gives. Not a verdict, because a very good player looks the same. One row per player with at least three matches that count.
+    constraints:
+      - type: primary_key
+        columns: [player_id]
+    columns:
+      - name: player_id
+        data_type: text
+        constraints:
+          - type: not_null
+      - name: n_matches
+        data_type: bigint
+        description: Complete matches with ten known players
+        constraints:
+          - type: not_null
+      - name: kills
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: expected_kills
+        data_type: double precision
+        description: What chance gives, one fifth of the team's kills in these matches
+        constraints:
+          - type: not_null
+      - name: score
+        data_type: double precision
+        description: Standard deviations above (or below) the expected kills
+        constraints:
+          - type: not_null
+      - name: flagged
+        data_type: boolean
+        description: Score at or above the limit in dbt_project.yml
+        constraints:
+          - type: not_null
+      - name: rule_version
+        data_type: integer
+        description: Goes up when the rule or its limit changes
+        constraints:
+          - type: not_null

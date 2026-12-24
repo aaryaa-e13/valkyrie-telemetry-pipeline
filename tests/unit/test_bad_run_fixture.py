@@ -16,7 +16,7 @@ def test_the_fixture_covers_every_gate_and_reads() -> None:
 
     data = json.loads(b.PATH.read_text(encoding="utf-8"))
     m = parse_manifest(data["manifest"])
-    assert m.version == 6 and m.bad_data is not None and m.bad_data.bad_events is not None
+    assert m.version == 7 and m.bad_data is not None and m.bad_data.bad_events is not None
     assert m.messages_delivered == m.events_delivered and m.bad_copies is None   # v5, no copies
     kinds = {x["bad_kind"] for x in data["messages"] if x["bad_kind"]}
     assert {"epoch_time", "future_time", "malformed_json"} <= kinds

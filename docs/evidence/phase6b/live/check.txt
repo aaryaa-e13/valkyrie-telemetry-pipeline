@@ -1,0 +1,24 @@
+bronze                       before    18134 forecast    23506 found    23506 ok
+dead_letter                  before     1059 forecast     1059 found     1059 ok
+gold.champion_patch_stats    before       48 forecast       48 found       48 ok
+gold.match_results           before      749 forecast      949 found      949 ok
+kafka                        before    18134 forecast    23506 found    23506 ok
+late                         before     1697 forecast     1697 found     1697 ok
+marts.champion_patch_stats   before       48 forecast       48 found       48 ok
+marts.dim_champion           before       33 forecast       33 found       33 ok
+marts.dim_patch              before        4 forecast        4 found        4 ok
+marts.dim_player             before     2420 forecast     2620 found     2620 ok
+marts.fct_match              before      749 forecast      949 found      949 ok
+marts.fct_player_match       before     3357 forecast     5357 found     5357 ok
+marts.player_flags           before        0 forecast      228 found      228 ok
+ops.builds                   before       12 forecast       13 found       13 ok
+ops.flag_changes             before        0 forecast        5 found        5 ok
+ops.releases                 before       11 forecast       12 found       12 ok
+raw.events                   before    17143 forecast    22515 found    22515 ok
+raw.loads                    before        1 forecast        2 found        2 ok
+silver                       before    15446 forecast    20818 found    20818 ok
+player_flags: 228 rows, 0 different from the forecast []
+cheaters in the manifest: ok (8)
+kills changed: ok (98)
+flag_changes of this release: ok
+against the manifest: 5 of 8 cheaters flagged, 0 of 192 honest players of this run flagged; missed: ['p_900065', 'p_900103', 'p_900167']

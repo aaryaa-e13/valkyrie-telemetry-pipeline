@@ -39,6 +39,10 @@ assumed_watermark_s: 60      # = the silver job's WATERMARK_DELAY_S (D2.4).
 bad_fraction: 0.0            # share of events that get exactly one fault
 bad_kinds: []                # enabled kinds; empty = every kind (see corrupt.KINDS)
 
+# --- Cheaters (simulator/cheating.py, DECISIONS D6b.1). 0 = off. ---
+cheater_fraction: 0.0        # share of the players that cheat; only the manifest names them
+cheat_strength: 0.4          # how often a cheater takes over a kill of the own team
+
 # --- Output ---
 manifest_dir: manifests
 manifest_include_event_ids: true

@@ -79,7 +79,8 @@ def test_equal_to_the_hand_written_player_rows(built: dict[str, Any], cut: int) 
 def test_e4_incremental_equals_a_full_build(built: dict[str, Any], cut: int) -> None:
     for table in TABLES:
         assert built["after"][cut][table] == built["full"][cut][table], table
-        assert built["after"][cut][table], table
+    # Nobody has three scored matches here; test_player_flags.py does this with rows.
+    assert [t for t in TABLES if not built["after"][cut][t]] == ["player_flags"]
 
 
 @pytest.mark.parametrize("cut", [2, 3])

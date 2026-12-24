@@ -329,7 +329,9 @@ def as_reader(db: dict[str, Any], statement: str) -> str:
 
 
 def test_the_reader_reads_marts_and_ops_after_the_second_build(newer: dict[str, Any]) -> None:
-    names = [f"marts.{t}" for t in TABLES] + ["ops.status", "ops.releases", "ops.builds"]
+    names = [f"marts.{t}" for t in TABLES] + ["ops.status", "ops.releases", "ops.builds",
+                                              "ops.flag_changes", "ops.released_flags"]
+    assert "marts.player_flags" in names
     assert {n: as_reader(newer, f"select * from {n}") for n in names} == dict.fromkeys(
         names, "allowed")
 
@@ -342,6 +344,8 @@ def test_the_reader_reads_no_events_and_writes_nowhere(newer: dict[str, Any]) ->
         "create temporary table x (n int)", "create schema x",
         "insert into marts.dim_patch values ('1.1', null, null)",
         "update marts.fct_match set n_events = 0", "delete from ops.releases",
+        "update marts.player_flags set flagged = false", "delete from ops.flag_changes",
+        "insert into ops.released_flags values ('p', 1, 1, true, 1)",
         "truncate marts.fct_match", "drop table marts.dim_patch"]
     assert {s: as_reader(newer, s) for s in statements} == dict.fromkeys(statements, "denied")
 

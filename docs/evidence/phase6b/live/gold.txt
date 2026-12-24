@@ -1,0 +1,12 @@
+mkdir -p data data/status data/lake/gold manifests
+ Image valkyrie-spark:dev Building 
+ Image valkyrie-spark:dev Built 
+.venv/bin/python -m e2e.gold_run
+ Container valkyrie-spark-gold-run-ede99720e8cf Creating 
+ Container valkyrie-spark-gold-run-ede99720e8cf Created 
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+{"ts": "2026-12-24T14:50:10.338+00:00", "level": "INFO", "logger": "streaming.gold", "msg": "gold completed", "component": "gold", "status": "completed", "run_id": 28, "cut": {"silver": 454, "late": 132, "dlq": 27, "resolutions": 20}, "cut_source": "control 667ca428-1dfa-4d72-8d6e-211c69b2ec94/492", "match_results_version": 28, "champion_patch_stats_version": 28, "counts": {"input_silver_rows": 20818, "input_late_rows": 1697, "rows_without_match": 0, "picks_without_patch": 0, "picks_without_champion": 0, "matches_total": 949, "matches_complete": 890, "match_results_rows": 949, "champion_patch_stats_rows": 48, "x_counts": {"X1": 27, "X2": 97, "X3": 46, "X4": 0}}, "duration_ms": 58703, "jvm_heap_peak_bytes": 466257984}
+GOLD {"exit_code": 0, "gold": {"champion_patch_stats_version": 28, "component": "gold", "counts": {"champion_patch_stats_rows": 48, "input_late_rows": 1697, "input_silver_rows": 20818, "match_results_rows": 949, "matches_complete": 890, "matches_total": 949, "picks_without_champion": 0, "picks_without_patch": 0, "rows_without_match": 0, "x_counts": {"X1": 27, "X2": 97, "X3": 46, "X4": 0}}, "cut": {"dlq": 27, "late": 132, "resolutions": 20, "silver": 454}, "cut_source": "control 667ca428-1dfa-4d72-8d6e-211c69b2ec94/492", "duration_ms": 58703, "jvm_heap_peak_bytes": 466257984, "level": "INFO", "logger": "streaming.gold", "match_results_version": 28, "msg": "gold completed", "run_id": 28, "status": "completed", "ts": "2026-12-24T14:50:10.338+00:00"}, "gold_exit": 0, "lease": "released", "refused": null, "takeover": null, "token": "gold-20261224T144901Z-41237"}

@@ -15,7 +15,8 @@ from warehouse.dbt_run import PROJECT, run_dbt
 
 TABLES = {"fct_match": "match_id", "fct_player_match": "pick_event_id",
           "champion_patch_stats": "champion_id, patch_version",
-          "dim_champion": "champion_key", "dim_patch": "patch_version", "dim_player": "player_id"}
+          "dim_champion": "champion_key", "dim_patch": "patch_version", "dim_player": "player_id",
+          "player_flags": "player_id"}
 SEEDS = Path(__file__).resolve().parent / "seeds"      # champions ch_a to ch_f; 14.4 at t(10, 0)
 Snapshot = dict[str, list[dict[str, Any]]]
 

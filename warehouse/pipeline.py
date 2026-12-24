@@ -56,7 +56,27 @@ REPORTED = {
     "kills_without_player":
         "select coalesce(sum(kills_without_player), 0)::bigint from marts.fct_match",
     "purchases_without_player":
-        "select coalesce(sum(purchases_without_player), 0)::bigint from marts.fct_match"}
+        "select coalesce(sum(purchases_without_player), 0)::bigint from marts.fct_match",
+    "players_flagged": "select count(*) from marts.player_flags where flagged",
+    "matches_not_scored":                                 # incomplete, or not ten known players
+        "select count(*) from marts.fct_match as m where not exists "
+        "(select from staging.scored_picks as s where s.match_id = m.match_id)"}
+# In the release's own transaction: what this release changes for the players' flags (D6b.3).
+# A second release of the same build finds nothing that differs, so it adds nothing.
+FLAG_CHANGES = """
+insert into ops.flag_changes (build_id, load_id, player_id, flagged, score_before, score_after,
+    matches_before, matches_after, rule_version)
+select %s, %s, coalesce(n.player_id, o.player_id), coalesce(n.flagged, false),
+    o.score, n.score, o.n_matches, n.n_matches, coalesce(n.rule_version, o.rule_version)
+from marts.player_flags as n
+full outer join ops.released_flags as o on n.player_id = o.player_id
+where coalesce(n.flagged, false) <> coalesce(o.flagged, false)
+order by 3
+"""
+RELEASED_FLAGS = ("delete from ops.released_flags",
+                  "insert into ops.released_flags (player_id, n_matches, score, flagged, "
+                  "rule_version) select player_id, n_matches, score, flagged, rule_version "
+                  "from marts.player_flags")
 
 
 class StepFailed(Exception):
@@ -186,14 +206,19 @@ class Run:
         if not build["equal"]:
             raise Refused(f"build {build['build_id']} of load {load_id} was not found equal to "
                           "gold: compare it first")
-        self.conn.execute(
-            "insert into ops.releases (build_id, load_id, gold_run_id, silver_version, "
-            "late_version, dlq_version, resolutions_version, matches, champion_rows) "
-            "values (%s, %s, %s, %s, %s, %s, %s, (select count(*) from marts.fct_match), "
-            "(select count(*) from marts.champion_patch_stats)) on conflict do nothing",
-            (build["build_id"], load_id, row["gold_run_id"], *(row[c] for c in CUT_COLUMNS)))
+        with self.conn.transaction():
+            self.conn.execute(
+                "insert into ops.releases (build_id, load_id, gold_run_id, silver_version, "
+                "late_version, dlq_version, resolutions_version, matches, champion_rows) "
+                "values (%s, %s, %s, %s, %s, %s, %s, (select count(*) from marts.fct_match), "
+                "(select count(*) from marts.champion_patch_stats)) on conflict do nothing",
+                (build["build_id"], load_id, row["gold_run_id"], *(row[c] for c in CUT_COLUMNS)))
+            changes = self.conn.execute(FLAG_CHANGES, (build["build_id"], load_id)).rowcount
+            self.after_step("flags_noted")
+            for statement in RELEASED_FLAGS:
+                self.conn.execute(statement)
         return {"status": "released", "load_id": load_id, "build_id": build["build_id"],
-                "gold_run_id": row["gold_run_id"]}
+                "gold_run_id": row["gold_run_id"], "flag_changes": changes}
 
     def rebuild(self) -> dict[str, Any]:
         return replace_warehouse(self.conn, self.lake)

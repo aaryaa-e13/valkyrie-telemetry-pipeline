@@ -1122,3 +1122,24 @@ The mentor (Claude, on a second machine) read slices 6.4 to 6.6. Details and fix
 - **Why:** it was autovacuum, Postgres' own cleanup. It has a transaction too, and it passed by at that moment.
 - **Fix:** only sessions of clients are named. The fix, and a test with a helper process that comes when called: D6.7.
 - **Lesson:** a test that is red once in a while is not "flaky" until you know who the stranger was.
+
+## Phase 6b: anti-cheat flags
+
+### Three planted faults that 18 green tests did not see
+Before the first commit I broke 14 things on purpose. Three stayed green, each for another reason. Details: D6b.2 to D6b.4.
+- **Half of a rule was not tested.** Ten players must be known, five on each side. The test had an unknown player on the red side only.
+  *Lesson:* a rule with two sides needs a case for each.
+- **The test did the program's work itself.** "A rebuild keeps the history" dropped the tables with its own SQL and never called the rebuild.
+  *Lesson:* a test has to call the code that it is about.
+- **The measuring could have praised itself.** A cheater whom the rule says nothing about could count as found, and no test went through that step.
+  *Lesson:* the program that judges needs more tests than the one that is judged.
+
+### Two old tests expected the old version number
+- **What happened:** the simulator writes manifest version 7 now. I changed the number in the tests that I knew, ran only those files, and the whole
+  unit suite was red twice: the stored example file was old, and then two more tests that read this file.
+- **Lesson:** the whole unit suite takes 25 seconds. "Only the tests of what I changed" is meant for slow tests.
+
+### A killed test run left its databases behind
+- **What happened:** three scratch databases stayed in Postgres. The clean-up stands at the end of a test, and a killed process has no end.
+- **Fix:** the next run drops the databases whose process is gone (D6b.1b).
+- **Lesson:** clean up at the start too. The start always happens.
