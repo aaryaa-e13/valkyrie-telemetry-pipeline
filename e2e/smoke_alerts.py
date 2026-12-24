@@ -254,24 +254,34 @@ def targets(hosts: list[str]) -> None:
     file.write_text(json.dumps([{"targets": hosts}] if hosts else []), encoding="utf-8")
 
 
+def answer(step: str, output: str) -> dict[str, Any]:
+    """What a warehouse step said about itself: its line `LOAD {...}`, `COMPARE {...}`."""
+    for line in output.splitlines():
+        if line.startswith(f"{step.upper()} {{"):
+            return dict(json.loads(line.split(" ", 1)[1]))
+    raise NotStarted(f"no answer of the step {step}: {output.strip()[-300:]}")
+
+
 def wrong_row(notes: dict[str, Any]) -> dict[str, Any]:
-    """One row of the marts is changed between build and compare, so the build is not released."""
+    """One row of the marts is changed between build and compare, so the build is not released.
+    Only "failed, with differences" proves that. A refused compare would be red too, and mean
+    nothing: the first version forgot the load's number and would have believed it (D8.4)."""
     import psycopg
 
     from warehouse.config import WarehouseConfig
-    make("warehouse-load")
-    make("warehouse-build")
+    number = f"LOAD_ID={answer('load', make('warehouse-load'))['load_id']}"
+    make("warehouse-build", number)
     with psycopg.connect(**WarehouseConfig.load().connect_args(), autocommit=True) as conn:
-        changed = conn.execute("update marts.champion_patch_stats set wins = wins + 1 where ctid = "
-                               "(select min(ctid) from marts.champion_patch_stats)").rowcount
-        done = subprocess.run(["make", "warehouse-compare"], capture_output=True, text=True,
-                              check=False)
+        changed = conn.execute(
+            "update marts.champion_patch_stats set wins = wins + 1 where ctid = "
+            "(select min(ctid) from marts.champion_patch_stats)").rowcount
+        said = answer("compare", sh("make", "warehouse-compare", number, check=False))
         status = conn.execute("select build_id, released from ops.status").fetchone()
-    if changed != 1 or done.returncode == 0 or not status or status[1]:
-        raise NotStarted(f"the wrong row was not found: {changed} changed, {status}, "
-                         f"{done.stdout}")
+    if (changed != 1 or said["status"] != "failed" or not said.get("differences")
+            or not status or status[1]):
+        raise NotStarted(f"the wrong row was not found: {changed} changed, {status}, {said}")
     return {"rows_changed": changed, "build": status[0], "released": status[1],
-            "compare_says": (done.stdout + done.stderr).strip().splitlines()[-2:]}
+            "compare_says": said["why"], "differences": said["differences"]}
 
 
 def dead_airflow(notes: dict[str, Any]) -> dict[str, Any]:

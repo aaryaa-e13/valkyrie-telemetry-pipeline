@@ -1253,6 +1253,21 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **What went right:** `JobDown` fired by itself for the dead job, 88 s after it had ended.
 - **Fix:** the repair of that fault starts the job again, and `JobDown` is expected beside `KafkaDown`. This is an expectation corrected after the run, and D8.4 says so.
 
+### The planned fault for "many late events" was too weak for its alert
+- **What happened:** `ManyLateEvents` never fired. Not one late row had reached the lake, and the point ended with "the fault could not be made".
+- **Why:** the plan named `make sim-late`, "30 % late". But only a fifth of those events are held back longer than the watermark, so about 6 % count as late, and the rule asks for more than 10 %. The run is also tiny:
+  12 events, one of them held back long enough. When the run was over, nothing pushed the watermark past it, so the job accepted it, as it should.
+- **Fix: none.** The fault was not changed after the result. The alert counts as not proven on a real fault (D8.4).
+- **Lesson:** compare a fault with its threshold on paper, before the run. "30 % late" and "over 10 %" looked right side by side, and they measure two different things.
+
+### The fault for "not released" never happened, and nearly gave a false proof
+- **What happened:** the point ended after 15 s with "the fault could not be made". `make warehouse-build` had refused: it needs the number of the load.
+- **Why:** my script called two steps without that number. No test had ever called this fault, because the unit tests use a stand-in for all faults.
+- **The worse half:** the compare step lacked the number too. It would have been refused, so red, and the script took every red compare as "the wrong row was found".
+- **Fix:** both steps get the number, and only "failed, with differences" counts as proof. Six cases with a stand-in for the warehouse; four planted mistakes are red. The live run was not repeated: a failure in committed
+  code is a STOP. So `NotReleased` is not proven on a real fault (D8.4).
+- **Lesson:** a script that breaks things needs a rehearsal too. And "it is red" is not yet "it is red for my reason".
+
 ### One machine of 11 could not build the Spark image, and the repeat was green
 - **What happened:** on 24 December machine 3 of the Spark suite on GitHub failed in "build the Spark image" after 42 s (run 51619447101; the other machines need 74 to 87 s). It had not run a single test.
   The repeat of the same commit was green.

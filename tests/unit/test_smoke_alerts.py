@@ -138,3 +138,73 @@ def test_every_alert_has_a_point_or_is_named_as_not_proven():
     for name, p in sa.POINTS.items():                      # the wait is at least the rule's `for`
         assert p.waits >= float(alerts[name].removesuffix("s")), name
         assert p.companions < set(alerts)
+
+
+# --- NotReleased: the wrong row has to be found, not only something red
+class Warehouse:
+    """Stands in for `make warehouse-*` and for Postgres. Like the real one it refuses a later
+    step without the load's number."""
+
+    def __init__(self, compare: dict[str, Any], released: bool = False) -> None:
+        self.compare, self.released, self.calls = compare, released, list[tuple[str, ...]]()
+
+    def sh(self, *cmd: str, check: bool = True, timeout: float = 0) -> str:
+        self.calls.append(cmd)
+        step = cmd[1].removeprefix("warehouse-")
+        said = {"load": {"status": "up_to_date", "load_id": 12}, "build": {"status": "built"},
+                "compare": self.compare}[step]
+        if step != "load" and "LOAD_ID=12" not in cmd:
+            said = {"status": "refused", "why": "needs the load id"}
+        if check and said["status"] in ("refused", "failed"):
+            raise sa.NotStarted(f"{cmd} ended with 2")
+        return f"Postgres accepts the password\n{step.upper()} {json.dumps(said)}\n"
+
+    def connect(self, **kwargs: Any) -> Warehouse:
+        return self
+
+    def __enter__(self) -> Warehouse:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def execute(self, sql: str) -> Warehouse:
+        return self
+
+    rowcount = 1
+
+    def fetchone(self) -> tuple[int, bool]:
+        return 18, self.released
+
+
+FOUND = {"status": "failed", "why": "the marts differ from gold", "differences": 1}
+
+
+def play_wrong_row(monkeypatch: pytest.MonkeyPatch, world: Warehouse) -> dict[str, Any]:
+    import psycopg
+
+    from warehouse.config import WarehouseConfig
+    monkeypatch.setattr(sa, "sh", world.sh)
+    monkeypatch.setattr(psycopg, "connect", world.connect)
+    monkeypatch.setattr(WarehouseConfig, "load", classmethod(lambda cls: cls()))
+    monkeypatch.setattr(WarehouseConfig, "connect_args", lambda self: {})
+    return sa.wrong_row({})
+
+
+def test_the_wrong_row_is_made_with_the_loads_number(monkeypatch):
+    world = Warehouse(FOUND)
+    found = play_wrong_row(monkeypatch, world)
+    assert (found["build"], found["released"], found["differences"]) == (18, False, 1)
+    assert [c[1:] for c in world.calls] == [
+        ("warehouse-load",), ("warehouse-build", "LOAD_ID=12"), ("warehouse-compare", "LOAD_ID=12")]
+
+
+@pytest.mark.parametrize("world", [
+    Warehouse({"status": "refused", "why": "needs the load id"}),
+    Warehouse({"status": "failed", "why": "no connection"}),
+    Warehouse({"status": "equal", "differences": 0}),
+    Warehouse(FOUND, released=True)], ids=["refused", "failed for another reason", "equal",
+                                           "released"])
+def test_another_red_compare_proves_nothing(monkeypatch, world):
+    with pytest.raises(sa.NotStarted, match="the wrong row was not found"):
+        play_wrong_row(monkeypatch, world)
