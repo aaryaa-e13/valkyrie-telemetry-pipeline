@@ -12,14 +12,20 @@ use it without Spark.
 * The replay job checks that it is held by its own replay id (`check_held_by`).
 * The wrapper removes it only after a completed replay (`release`). After a crash it
   stays; the fix is to re-run the same replay id: the wrapper then takes the stale lease
-  over (`take_over_stale`, D3.10) if its pid is dead on this host and no container of
+  over (`take_over_stale`, D3.10) if its owner is dead on this host and no container of
   the job's service runs. `force_release` is the operator's `make replay-unlock
   CONFIRM=1` (WARNING-logged; never run without the owner's OK), now only a fallback.
 
 The same file format and the same takeover rule serve `gold.lease` (e2e/gold_run.py).
 
-The file holds one JSON object: {"holder", "started_at", "host", "pid"}. A file that is
-not valid JSON still counts as held: its presence is what matters.
+The file holds one JSON object: {"holder", "started_at", "host", "pid", "boot_id",
+"pid_started"}. A file that is not valid JSON still counts as held: its presence is what
+matters.
+
+A process number alone does not say who the owner is: after a restart of the laptop the
+numbers start again from the bottom, and a stranger can have the old one. So the lease also
+says in which boot its owner ran and when that process started (`owner_alive`, D7.4c). A
+lease from before that has only the number, and is judged by the number.
 """
 
 from __future__ import annotations
@@ -53,6 +59,8 @@ class Lease:
     started_at: str
     host: str
     pid: int
+    boot_id: str | None = None                    # None: an older lease, or not readable here
+    pid_started: int | None = None                # clock ticks from the boot to the start
 
     def describe(self) -> str:
         return f"{self.holder} (since {self.started_at}, host {self.host}, pid {self.pid})"
@@ -72,7 +80,10 @@ def read(path: str | Path) -> Lease | None:
         return None
     try:
         d = json.loads(text)
-        return Lease(str(d["holder"]), str(d["started_at"]), str(d["host"]), int(d["pid"]))
+        boot, started = d.get("boot_id"), d.get("pid_started")
+        return Lease(str(d["holder"]), str(d["started_at"]), str(d["host"]), int(d["pid"]),
+                     None if boot is None else str(boot),
+                     None if started is None else int(started))
     except (ValueError, KeyError, TypeError):
         return Lease(f"<unreadable lease: {text[:80]!r}>", "?", "?", -1)
 
@@ -83,7 +94,7 @@ def acquire(path: str | Path, holder: str, now: datetime | None = None) -> Lease
         raise ValueError("a lease needs a non-blank holder")
     p = Path(path)
     lease = Lease(holder, (now or datetime.now(UTC)).isoformat(timespec="milliseconds"),
-                  socket.gethostname(), os.getpid())
+                  socket.gethostname(), os.getpid(), boot_id(), process_start(os.getpid()))
     try:
         fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
     except FileExistsError:
@@ -145,6 +156,36 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
+def boot_id() -> str | None:
+    """Linux makes a new one at every start of the machine. None if it cannot be read."""
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip() or None
+    except OSError:
+        return None
+
+
+def process_start(pid: int) -> int | None:
+    """When this process started, in clock ticks since the boot (field 22 of its `stat`). None if
+    that cannot be read. The name in field 2 may hold blanks and brackets, so count after it."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        return int(stat.rsplit(")", 1)[1].split()[19])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def owner_alive(held: Lease) -> bool:
+    """True if the process that took this lease still exists on this host: its number, the boot and
+    its start all fit. What the lease does not say, or what cannot be read here, proves nothing:
+    then the rest decides, for an older lease the number alone."""
+    if held.pid <= 0 or not pid_alive(held.pid):
+        return held.pid <= 0            # unknown: never treated as dead
+    for then, now in ((held.boot_id, boot_id()), (held.pid_started, process_start(held.pid))):
+        if then is not None and now is not None and then != now:
+            return False                # the number belongs to a stranger now
+    return True
+
+
 @dataclass(frozen=True)
 class Takeover:
     """What take_over_stale did: the stale lease, where it was kept, the new lease."""
@@ -160,9 +201,9 @@ def take_over_stale(path: str | Path, holder: str, *, service_running: Callable[
     """Replace a STALE lease with one for `holder` (D3.10). Raises LeaseError (the lease
     is not provably stale, or another taker won) and changes nothing in that case.
 
-    Stale means all of: the lease is readable; it was written on this host; its pid is
-    not alive; `service_running()` is False (no container of the job's service runs);
-    and, when given, its holder is `expect_holder` (replay: the same replay id).
+    Stale means all of: the lease is readable; it was written on this host; its owner is
+    not alive (`owner_alive`); `service_running()` is False (no container of the job's
+    service runs); and, when given, its holder is `expect_holder` (replay: the same replay id).
 
     Atomic: the stale file is renamed aside (`<name>.stale-<UTC>-<pid>`, kept as
     evidence, never deleted), then the new lease is created with O_EXCL. If the file
@@ -178,7 +219,7 @@ def take_over_stale(path: str | Path, holder: str, *, service_running: Callable[
         why = f"it is held by {held.holder}, not {expect_holder}"
     elif held.host != socket.gethostname():
         why = f"it was written on host {held.host!r}, not here ({socket.gethostname()!r})"
-    elif pid_alive(held.pid):
+    elif owner_alive(held):
         why = f"its pid {held.pid} is alive (or unknown)"
     elif service_running():
         why = "a container of the job's service is running"

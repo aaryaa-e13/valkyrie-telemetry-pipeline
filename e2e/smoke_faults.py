@@ -870,7 +870,7 @@ def lease_problems(path: Path, holder: str | None, child_pid: int) -> list[str]:
     p = []
     if holder is not None and held.holder != holder:
         p.append(f"lease {path.name} held by {held.holder}, expected {holder}")
-    if held.pid != child_pid or lease.pid_alive(held.pid):
+    if held.pid != child_pid or lease.owner_alive(held):
         p.append(f"lease pid {held.pid}: expected the dead child's {child_pid}")
     return p
 

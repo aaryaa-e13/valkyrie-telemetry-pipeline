@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import os
+import shutil
+import socket
+import subprocess
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -18,7 +24,8 @@ def test_acquire_writes_the_holder_and_a_second_acquire_is_refused(tmp_path: Pat
     p = tmp_path / "writer.lease"
     got = lease.acquire(p, "rp-1", now=T)
     assert json.loads(p.read_text()) == {"holder": "rp-1", "started_at": got.started_at,
-                                         "host": got.host, "pid": got.pid}
+                                         "host": got.host, "pid": got.pid,
+                                             "boot_id": got.boot_id, "pid_started": got.pid_started}
     assert got.started_at == "2026-11-28T12:00:00.000+00:00"
     with pytest.raises(lease.LeaseHeldError, match="held by rp-1"):
         lease.acquire(p, "rp-2")
@@ -106,6 +113,61 @@ def test_pid_alive() -> None:
 
     assert lease.pid_alive(os.getpid()) and lease.pid_alive(-1) and lease.pid_alive(0)
     assert not lease.pid_alive(_dead_pid())
+
+
+def test_the_lease_says_who_its_owner_is(tmp_path: Path) -> None:
+    """The number, the boot and the start of the process (D7.4c)."""
+    p = tmp_path / "gold.lease"
+    got = lease.acquire(p, "gold-1")
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    assert (got.pid, got.boot_id) == (os.getpid(), boot)
+    assert got.pid_started is not None and got.pid_started == lease.process_start(os.getpid())
+    assert lease.read(p) == got and lease.owner_alive(got)
+
+
+@pytest.mark.parametrize("what", ["boot_id", "pid_started"])
+def test_a_stranger_with_the_dead_owners_number(tmp_path: Path, what: str) -> None:
+    """After a power cut the numbers start again from the bottom (found by the mentor)."""
+    p = tmp_path / "gold.lease"
+    mine = lease.acquire(p, "gold-yesterday")                # our own process plays the stranger
+    other = {"boot_id": "another-boot", "pid_started": (mine.pid_started or 0) - 1}[what]
+    p.write_text(json.dumps({**dataclasses.asdict(mine), what: other}))
+    held = lease.read(p)
+    assert held is not None and lease.pid_alive(held.pid) and not lease.owner_alive(held)
+    t = lease.take_over_stale(p, "gold-today", service_running=lambda: False)
+    assert (t.stale, t.new.holder) == (held, "gold-today")
+
+
+def test_what_cannot_be_known_never_proves_a_death(monkeypatch: pytest.MonkeyPatch) -> None:
+    here, pid = socket.gethostname(), os.getpid()
+    old = lease.Lease("gold-1", "x", here, pid)                           # from before D7.4c
+    assert lease.owner_alive(old) and lease.owner_alive(dataclasses.replace(old, pid=-1))
+    assert not lease.owner_alive(dataclasses.replace(old, pid=_dead_pid()))
+    full = dataclasses.replace(old, boot_id="another-boot", pid_started=1)
+    assert not lease.owner_alive(full)
+    monkeypatch.setattr(lease, "boot_id", lambda: None)                   # /proc is not readable
+    monkeypatch.setattr(lease, "process_start", lambda _: None)
+    assert lease.owner_alive(full)
+
+
+def test_the_start_of_a_process_with_a_strange_name(tmp_path: Path) -> None:
+    """Field 2 of its `stat` is the name, and that may hold blanks and brackets."""
+    name = tmp_path / "a) 1 (b"
+    name.symlink_to(shutil.which("sleep") or "/bin/sleep")
+    before = lease.process_start(os.getpid())
+    with subprocess.Popen([name, "30"]) as proc:
+        try:
+            end = time.monotonic() + 5
+            while "a) 1 (b" not in Path(f"/proc/{proc.pid}/stat").read_text():
+                assert time.monotonic() < end
+                time.sleep(0.01)
+            began = lease.process_start(proc.pid)
+            uptime_s = float(Path("/proc/uptime").read_text().split()[0])
+        finally:
+            proc.kill()
+    assert before is not None and began is not None and began >= before
+    assert abs(began / os.sysconf("SC_CLK_TCK") - uptime_s) < 6           # it started just now
+    assert lease.process_start(proc.pid) is None
 
 
 def test_a_stale_lease_is_renamed_aside_and_a_new_one_created(tmp_path: Path) -> None:

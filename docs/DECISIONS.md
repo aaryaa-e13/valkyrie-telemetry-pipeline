@@ -4352,7 +4352,7 @@ Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No
   `make test-airflow-runs`). **Planted faults, all 14 red** (with those of D7.2b), among them: SIGTERM to all at once; no group; the signal not passed on; no SIGKILL.
 
 ### D7.3 Slice 7.3: the kills, on a real Airflow (2026-12-24)
-- **`make test-airflow-kills`:** 17 cases, about 28 min, on the test lake with a warehouse and an Airflow of its own. After each one: the marts equal the ones of an undisturbed build, row by
+- **`make test-airflow-kills`:** 17 cases (18 since D7.3b), about 31 min, on the test lake with a warehouse and an Airflow of its own. After each one: the marts equal the ones of an undisturbed build, row by
   row; one row per load; `ops.status` says "released" for the right build, and said "not released" in between; and a watcher that looked every 0.1 s never saw two builds at once.
 - **Nothing had to be repaired by hand.** What was killed, and how long until the run had ended well:
 
@@ -4396,6 +4396,16 @@ Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No
 - **Planted faults, all 7 red:** no `setpriv`; `max_active_runs=2`; exit 2 treated like exit 1; the heartbeat limit back at Airflow's default; and three that show Airflow without what we
   closed here: the task not tied to its supervisor, 300 s between two looks for lost tasks, systemd's 90 s.
 
+### D7.3b A task waits for Airflow's API server (2026-12-24)
+- **What happened:** the third full run of the kills was red in P11, the power cut. The run healed, but in three tries instead of two, and three is all there are.
+- **Why:** a task asks Airflow's API server before it starts our command. After a start the scheduler is ready first and finds the lost task at once; the port of the API server opens about 5 s later,
+  and its first answers are slow. With the default of 5 requests a task gives up after 5 to 12 s when the port is closed. In the first two runs it was just fast enough.
+- **Now 10 requests** (`EXECUTION_API_RETRIES`). The pauses between them grow, so a task goes on asking for 85 s or more. It helps in the same way when Postgres comes back late.
+- **Alternative, not taken:** start the scheduler only when the API server answers. That would cover `make airflow-up`, but not a restart by systemd.
+- **A case of its own, P11c:** the port stays closed for 25 s after the scheduler is there. So the task always meets a closed port, not only by bad luck. Exactly two tries are demanded, and
+  that is what it took: well again 39 s after the server was allowed to start.
+- **Planted fault:** back to 5 requests: red, with `failed, failed, success`.
+
 ### D7.4 Slice 7.4, first half: a step of the DAG and `make verify` never run side by side (2026-12-24)
 - **Why:** the limits of verify (2.5 GiB), gold (2), Kafka and the streaming job (4), Postgres and Airflow (2) add up to 10.5 GiB. WSL has 10.7 in all, and our line is 8.0. The kernel would
   kill somebody.
@@ -4423,8 +4433,20 @@ Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No
 - **It also holds for `make gold` by hand,** because the rule sits in the wrapper and not in the DAG.
 - **Alternative, not taken:** a small guard process inside the container that notices when the client is gone. It would act at once, but it is one more thing that can break, in a container that works
   well today.
-- **Not covered:** after a restart of the laptop another process may have the dead owner's number. Then the lease looks alive and the answer is "busy", until that process ends or a human
-  runs `make gold-unlock`.
+- **One gap was left:** after a restart of the laptop another process may have the dead owner's number. Closed in D7.4c.
 - **Tests:** three without Docker; three with a real container that only sleeps and the real wrapper. One changed expectation: the try after a killed one is no longer "busy", it does its work.
 - **Planted faults:** all 7 red. A run that lives is stopped too; a run on another host is stopped too; `make gold` does not pass the rule on; the container has no label; any gold container is
   stopped; the next try does not stop it; `make airflow-stop` does not look.
+
+### D7.4c A lease knows its owner by more than a number (2026-12-24)
+- **What the mentor found:** a lease named its owner only by the process number. After a power cut the numbers start again from the bottom, so a stranger can have the old one. A gold lease from
+  yesterday then said "busy, that run is at work", every night, until a human helped. The same held for the lease of a crashed replay.
+- **Two more facts in the lease:** the boot (`/proc/sys/kernel/random/boot_id`; Linux makes a new one at every start) and the start of the process (field 22 of `/proc/<pid>/stat`). The owner is
+  alive only if the number, the boot and the start all fit (`owner_alive` in `streaming/lease.py`). The boot catches a restart, the start catches a number that was given out again without one.
+- **Only a contradiction proves a death.** An older lease does not have the two facts, and it is judged as before. The same goes for a `/proc` that cannot be read. A wrong "alive" costs a night,
+  a wrong "dead" could cost two writers at once.
+- **One rule for all leases:** the takeover (gold, replay, maintenance), "busy or refused", and stopping a dead run's container all ask `owner_alive`.
+- **`streaming/lease.py` is part of the Spark image,** so there is a new one. The jobs in the containers only read who holds the lease; what they do is unchanged.
+- **Not changed:** an owner that has ended, but whose parent never asked how (a zombie), still counts as alive, because all three facts fit. On this laptop systemd clears such entries away at once.
+- **Changed expectation:** one test lists the exact content of the lease file. It has two more entries now.
+- **Planted faults, all 11 red.** One stayed green at first: the lease of a crashed replay had no test with a stranger. It has one now.

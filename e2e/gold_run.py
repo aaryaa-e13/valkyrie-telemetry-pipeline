@@ -2,11 +2,11 @@
 
 Order (each refusal is exit 2 with a message; a refusal writes nothing). A lease whose owner
 is at work is no refusal but "busy", exit 1, because trying again helps (D7.2b). At work means:
-its pid lives on this host, or its container runs. A lease that a crash left behind stays exit 2.
-    1. take data/lake/_control/gold.lease (O_EXCL) with a fresh token. If it exists and its pid
+its owner lives on this host, or its container runs. A lease that a crash left behind stays exit 2.
+    1. take data/lake/_control/gold.lease (O_EXCL) with a fresh token. If it exists and its owner
        is dead on this host, stop the container of exactly that run, if it still works: nobody
        waits for it any more (D7.4b). Then take the lease over, but only when it is provably
-       stale: its pid is dead on this host and no spark-gold container runs (D3.10,
+       stale: its owner is dead on this host and no spark-gold container runs (D3.10,
        lease.take_over_stale: the stale file is renamed aside and kept, WARNING). Otherwise end,
        busy or refused, and print who holds it (two gold runs could both pick run n + 1);
     2. end if the writer lease exists: busy while its replay runs, refused if it crashed (Q1 A);
@@ -102,7 +102,7 @@ def gold_log_fields(output: str) -> dict[str, Any] | None:
 def at_work(held: lease.Lease, container_runs: Callable[[], bool] | None) -> bool:
     """Is the lease's owner surely at work? The file alone does not say it: a crash leaves it
     behind. What cannot be known (another host, an unreadable file) counts as no."""
-    if held.host == socket.gethostname() and held.pid > 0 and lease.pid_alive(held.pid):
+    if held.host == socket.gethostname() and held.pid > 0 and lease.owner_alive(held):
         return True
     return container_runs is not None and container_runs()
 
@@ -112,7 +112,7 @@ def stop_what_a_dead_run_left(paths: Paths, stop_container: Callable[[str], bool
     Its token, or None if there was nothing to stop. The lease stays: the next run takes it over and
     resumes. A run that lives, or that nobody can see from here (another host), is left alone."""
     held = lease.read(paths.gold_lease)
-    if held is None or held.host != socket.gethostname() or lease.pid_alive(held.pid):
+    if held is None or held.host != socket.gethostname() or lease.owner_alive(held):
         return None
     if not stop_container(held.holder):
         return None

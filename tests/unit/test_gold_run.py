@@ -7,6 +7,7 @@ import os
 import socket
 import subprocess
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -65,7 +66,7 @@ def test_a_gold_lease_whose_run_lives_is_busy_and_the_job_never_runs(tmp_path: P
 @pytest.mark.parametrize("replay, code, status", [
     ("its wrapper lives", 1, "busy"), ("only its container lives", 1, "busy"),
     ("crashed", 2, "refused"), ("crashed, containers unknown", 2, "refused"),
-    ("on another host", 2, "refused")])
+    ("on another host", 2, "refused"), ("crashed, a stranger has its number", 2, "refused")])
 def test_a_held_writer_lease_stops_gold_and_the_gold_lease_is_removed(
         tmp_path: Path, replay: str, code: int, status: str) -> None:
     p = _paths(tmp_path)
@@ -75,6 +76,8 @@ def test_a_held_writer_lease_stops_gold_and_the_gold_lease_is_removed(
         held["pid"] = _dead_pid()
         if replay == "on another host":
             held.update(host="another", pid=os.getpid())
+        if "stranger" in replay:                              # the laptop was off in between
+            held.update(boot_id="the boot of yesterday", pid=os.getpid())
         p.writer_lease.write_text(json.dumps(held))
     seen: list[str] = []
     rep = gr.run(_job(0, seen=seen), p, token="tok-1", replay_running=None if "unknown" in replay
@@ -134,6 +137,19 @@ def test_a_stale_gold_lease_is_taken_over_and_the_job_runs(tmp_path: Path) -> No
     assert (rep.exit_code, rep.lease, seen) == (0, "released", ["tok-2"])
     assert rep.takeover is not None and rep.takeover["stale"]["holder"] == "gold-old"
     assert lease.read(p.gold_lease) is None and Path(rep.takeover["kept_as"]).exists()
+
+
+def test_a_stranger_with_the_dead_runs_number_does_not_stop_gold(tmp_path: Path) -> None:
+    """After a power cut: yesterday's lease, and its number belongs to a new process. Before D7.4c
+    the answer was "busy", every night (found by the mentor)."""
+    p = _paths(tmp_path)
+    mine = lease.acquire(p.gold_lease, "gold-old")
+    p.gold_lease.write_text(json.dumps({**asdict(mine), "boot_id": "the boot of yesterday"}))
+    asked: list[str] = []
+    rep = gr.run(_job(0), p, token="tok-2", gold_running=lambda: False,
+                 stop_container=lambda token: bool(asked.append(token)))
+    assert (rep.exit_code, rep.lease, asked) == (0, "released", ["gold-old"])
+    assert rep.takeover is not None and rep.takeover["stale"]["pid"] == os.getpid()
 
 
 @pytest.mark.parametrize("case, code, status", [
