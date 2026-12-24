@@ -40,7 +40,16 @@ jobs:
         with:
           persist-credentials: false
       - name: build the Spark image
-        run: make dirs spark-image
+        # Three tries, because this step downloads from other people's servers. Only this step:
+        # a failed test is never repeated (D10.4).
+        run: |
+          make dirs
+          for try in 1 2 3; do
+            if make spark-image; then exit 0; fi
+            echo "::warning::try $try of 3 to build the Spark image failed"
+            if [ "$try" -lt 3 ]; then sleep 30; fi
+          done
+          exit 1
       - name: run this machine's share of the files
         env:
           INDEX: ${{ strategy.job-index }}

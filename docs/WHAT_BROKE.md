@@ -1230,3 +1230,10 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Worse, but it never happened:** our command could have read Airflow's answers away. The new test shows that it did exactly that when it looked.
 - **Fix:** the command has an empty input of its own (D7.5). **Tests:** one with a real container, one without Docker; both red before the fix.
 - **Lesson:** "it healed" was as expected; the time was not. A child gets everything that you do not take away from it.
+
+### One machine of 11 could not build the Spark image, and the repeat was green
+- **What happened:** on 24 December machine 3 of the Spark suite on GitHub failed in "build the Spark image" after 42 s (run 51619447101; the other machines need 74 to 87 s). It had not run a single test.
+  The repeat of the same commit was green.
+- **Why: not known.** Nobody has read that machine's log. A download that broke off would fit, but that is a guess.
+- **Fix, for the effect and not for the cause:** this one step gets three tries (D10.4). A failed test is never repeated.
+- **Lesson:** "it was green the second time" ends the alarm, not the question. Next time read the log first; the warning on the page now says which try failed.

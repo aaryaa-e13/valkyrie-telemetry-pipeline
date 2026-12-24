@@ -3768,6 +3768,17 @@ Both were on D4.10's list. The code is in `e2e/smoke_stop.py`; the job itself is
     job's container peaked at 1.372 GiB in the first start and at 1.027 GiB in the three stops (the kernel's
     counter, file cache included); no OOM kill.
 
+### D10.4 On GitHub the Spark image gets three tries, a test gets one (2026-12-24)
+- **What happened:** in run [51619447101](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/runs/51619447101) one machine of 11 was red, in the step "build the Spark image". No test had
+  run there. The repeat of the same commit was green on all 11.
+- **Now** that step builds up to three times, with 30 s in between, and leaves a warning on the page for each failed try. The third failure is red.
+- **Why only this step:** it downloads from other people's servers, so it can fail without a fault of ours. A test that fails once and then passes is a finding, and a repeat would hide it.
+- **What it costs:** a build that is really broken is red a few minutes later.
+- **Alternative, not taken:** an action from the marketplace that repeats steps. It would be one more piece of foreign code in the workflow, for five lines of shell.
+- **Tests** (`tests/unit/test_spark_workflow.py`): the workflow's own lines run with a stand-in for `make`. Two failures and then a success: green, after two pauses. Three failures: red. A failed test: red
+  after one call. Four planted mistakes, all red.
+- **Not shown:** a real failed download on GitHub. The stand-in shows the shell lines, not the cause.
+
 ## Phase 6: the warehouse (PostgreSQL and dbt)
 
 ### D6.0 Versions, the loader and the shape of the warehouse; what the probes found (2026-12-23)
