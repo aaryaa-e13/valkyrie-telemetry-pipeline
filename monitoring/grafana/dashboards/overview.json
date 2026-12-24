@@ -575,14 +575,14 @@
    "gridPos": {
     "x": 15,
     "y": 4,
-    "w": 4,
+    "w": 5,
     "h": 4
    }
   },
   {
    "id": 9,
    "type": "stat",
-   "title": "Last make verify",
+   "title": "Last verify",
    "description": "Only make verify can say this: every id exactly once. Prometheus shows its last word and does not replace it.",
    "targets": [
     {
@@ -645,9 +645,9 @@
     "overrides": []
    },
    "gridPos": {
-    "x": 19,
+    "x": 20,
     "y": 4,
-    "w": 5,
+    "w": 4,
     "h": 4
    }
   },
@@ -765,18 +765,9 @@
       }
      ],
      "color": {
-      "mode": "thresholds"
-     },
-     "thresholds": {
-      "mode": "absolute",
-      "steps": [
-       {
-        "color": "#9c9c9c",
-        "value": null
-       }
-      ]
-     },
-     "noValue": "no alert"
+      "mode": "fixed",
+      "fixedColor": "#9c9c9c"
+     }
     },
     "overrides": []
    },

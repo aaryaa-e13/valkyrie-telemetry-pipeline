@@ -129,11 +129,11 @@ OVERVIEW = [
            "over 30 minutes for its release.", "avg_over_time(valkyrie:released[$__range])",
            "percentunit", 5, promise(1), decimals=2),
     number("Refused (promise 0)", "On valid data the promise is 0. Here: in the time shown.",
-           'increase(valkyrie_rows_total{outcome="rejected"}[$__range])', width=4,
+           'increase(valkyrie_rows_total{outcome="rejected"}[$__range])', width=5,
            thresholds=steps((0.5, WARN), first=GOOD), decimals=0),
-    state("Last make verify", "Only make verify can say this: every id exactly once. "
+    state("Last verify", "Only make verify can say this: every id exactly once. "
           "Prometheus shows its last word and does not replace it.", "valkyrie_verify_passed",
-          {0: ("FAILED", BAD), 1: ("Passed", GOOD)}, 5),
+          {0: ("FAILED", BAD), 1: ("Passed", GOOD)}, 4),
     lines("How long the oldest message waits", "Until silver has read it. Dashed: the promise, "
           "120 s. Up to 15 s too low, and it starts again with the exporter.",
           ("valkyrie_oldest_waiting_seconds", "waits"), unit="s", limit=120),
@@ -141,7 +141,7 @@ OVERVIEW = [
           (f"{FIRING} or on () {NOTHING}", "{{alertname}}"), defaults={
               "mappings": [{"type": "value", "options": {"0": {"text": "quiet", "color": GOOD},
                                                          "1": {"text": "fires", "color": BAD}}}],
-              "color": {"mode": "thresholds"}, "thresholds": steps(), "noValue": "no alert"},
+              "color": {"mode": "fixed", "fixedColor": GREY}},
           options={"showValue": "always", "legend": {"showLegend": False}}),
     number("Age of that verify", "A verdict says nothing about what came later.",
            "valkyrie_verify_age_seconds", "s", 6),
