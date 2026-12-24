@@ -1231,6 +1231,28 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Fix:** the command has an empty input of its own (D7.5). **Tests:** one with a real container, one without Docker; both red before the fix.
 - **Lesson:** "it healed" was as expected; the time was not. A child gets everything that you do not take away from it.
 
+## Phase 8: monitoring
+
+### Two panels were wrong although every check was green
+- **What happened:** the first look at the running dashboards showed panels with an error or without a number. One used a Prometheus function that is switched off by default (`sort_by_label_desc`). In the quiet run
+  "Memory of everything together" was empty whenever Airflow ran.
+- **Why:** my test only checked that each metric name exists. The first question was not valid for this Prometheus. The second was valid, but its two halves had different labels, so they never met.
+- **Fix:** `promtool` reads all 52 questions now, and calculates the panels that combine several numbers on planted ones (D8.3). Both old questions are red there.
+- **Lesson:** an empty panel looks like "nothing going on". A dashboard is tested only when somebody has compared its numbers.
+
+### A unit test told the dashboard "verify passed"
+- **What happened:** the panel for the last `make verify` was green, and nobody had run it.
+- **Why:** `make verify` writes its verdict into a file in the home folder. My unit test of that code ran the real target with a stand-in, and wrote the real file.
+- **Fix:** the tests have a state folder of their own. The false file was removed.
+- **Lesson:** a test that calls a real command inherits all its side effects. This one lied to the very page that should catch lies.
+
+### Stopping Kafka stopped the job too, and three faults refused to start
+- **What happened:** after `KafkaDown` the next three faults ended with "not started: job has to run before this point".
+- **Why:** without its broker the job ends with exit 1 after about a minute. That is known since Phase 4 (D4.8), but I had forgotten it in the expectation and in the repair. Nothing was done to the system,
+  because each fault first checks what it needs.
+- **What went right:** `JobDown` fired by itself for the dead job, 88 s after it had ended.
+- **Fix:** the repair of that fault starts the job again, and `JobDown` is expected beside `KafkaDown`. This is an expectation corrected after the run, and D8.4 says so.
+
 ### One machine of 11 could not build the Spark image, and the repeat was green
 - **What happened:** on 24 December machine 3 of the Spark suite on GitHub failed in "build the Spark image" after 42 s (run 51619447101; the other machines need 74 to 87 s). It had not run a single test.
   The repeat of the same commit was green.

@@ -298,7 +298,7 @@ POINTS = {p.alert: p for p in (
     Point("AirflowDown", 120, dead_airflow, lambda n: make("airflow-up"), ("postgres", "airflow")),
     Point("NotReleased", 1800, wrong_row, lambda n: make("warehouse"), ("postgres",)),
     Point("JobDown", 60, lambda n: killed("valkyrie-spark"), lambda n: make("spark-up"), ("job",)),
-    # Without its broker the job ends with exit 1 after about a minute (D4.5). JobDown and the
+    # Without its broker the job ends with exit 1 after about a minute (D4.8). JobDown and the
     # second repair were added after the first run, which had missed both (D8.4).
     Point("KafkaDown", 60, lambda n: stopped("valkyrie-kafka"),
           lambda n: (make("up"), make("spark-up")), ("job",),
