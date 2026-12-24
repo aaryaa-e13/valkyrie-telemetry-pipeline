@@ -3907,9 +3907,10 @@ a season. Or if a report needs a row for days on which nothing happened. We have
 `valid_to` one day later, one day earlier, a second open version, a change on a patch without a date, a missing player row, a
 pick joined by time. Each turns exactly one dbt test red.
 
-**The lineage graph** is `docs/dbt-lineage.html`, one file from `dbt docs generate --static`, made on the fixture lake. The paths of
-my laptop are taken out. It opens in a browser without a server. It shows slice 6.3: two arrows from `stg_picks` to the facts are gone since
-D6.3b, and the SQL of four models changed. The graph in the README is the current one, and a test keeps it so.
+**The lineage graph** stands in the README, and a test compares it with dbt's own manifest. dbt's page with every column and test
+comes from `make dbt-docs` (`dbt docs generate --static` on the fixture lake, in a scratch database), into a folder that git ignores.
+*Corrected 2026-12-24:* until then a copy of that page lay in the repo as `docs/dbt-lineage.html`. It still showed slice 6.3 after the
+models had changed (found by the mentor). A stored copy of something that can be made in half a minute only grows old.
 
 ### D6.3b Five fixes after the mentor's review (2026-12-23)
 The mentor (Claude, on a second machine) reviewed slices 6.0 to 6.3 and found five faults that all 62 tests had missed. Each fix has a

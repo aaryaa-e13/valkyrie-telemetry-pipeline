@@ -544,9 +544,8 @@ graph LR
     scored_picks --> player_flags
 ```
 
-A test compares this graph with dbt's own `manifest.json`. dbt's page with every column and test is
-[docs/dbt-lineage.html](docs/dbt-lineage.html); download it and open it in a browser. It was made in slice 6.3 and is a little older:
-it still has two arrows from `stg_picks` to the facts, and older SQL for four models.
+A test compares this graph with dbt's own `manifest.json`. `make dbt-docs` writes dbt's page with every column and test to
+`warehouse/dbt/target/dbt-docs.html`, from the code as it is now. The page is not in the repo, because a stored copy grows old.
 
 ### How to run it
 
@@ -559,6 +558,7 @@ Needed once: `make venv venv-dbt`. The lake must have a gold run (`make gold`).
 | `make warehouse-rebuild CONFIRM=1` | Drops the schemas `raw`, `staging` and `marts` and builds everything again from the lake | 14 s |
 | `make test-warehouse` | 140 tests: a small real Delta lake, 2,000 random matches, 200,000 events for the clock; in scratch databases | about 4 min |
 | `make test-warehouse-kills` | 13 kills of the loader, dbt, the wrapper and Postgres. Nothing else may use Postgres meanwhile | about 4 min |
+| `make dbt-docs` | Writes dbt's page about all models to `warehouse/dbt/target/dbt-docs.html` | about 30 s |
 | `make warehouse-stop` | Stops Postgres; the data stays. Do this before `make verify`, because both together need too much memory | 1 s |
 
 ### Four questions, with their real answers

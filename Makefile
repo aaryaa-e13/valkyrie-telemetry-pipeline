@@ -36,7 +36,7 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
 	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes smoke-mixed smoke-validcopy e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop smoke-recreate chaos chaos-broker chaos-gate faults-config-check replay replay-unlock smoke-replay \
 	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
-	delta-compat jars-lock warehouse-up warehouse-stop test-warehouse test-warehouse-kills warehouse warehouse-load \
+	delta-compat jars-lock warehouse-up warehouse-stop test-warehouse test-warehouse-kills dbt-docs warehouse warehouse-load \
 	warehouse-build warehouse-compare warehouse-release warehouse-rebuild
 
 help: ## List available targets
@@ -294,6 +294,10 @@ warehouse-rebuild: warehouse-up ## Drop raw, staging and marts and do everything
 test-warehouse: warehouse-up ## Warehouse tests on the fixture lake, in scratch databases (needs Postgres and .venv-dbt)
 	@test -x .venv-dbt/bin/dbt || (echo "dbt is not installed: run make venv-dbt first" >&2 && exit 2)
 	@ls tests/warehouse/test_*.py | xargs -P 3 -n 1 $(PY) -m pytest -q
+
+dbt-docs: warehouse-up ## Write dbt's page (every model, column and test) to warehouse/dbt/target/dbt-docs.html
+	@test -x .venv-dbt/bin/dbt || (echo "dbt is not installed: run make venv-dbt first" >&2 && exit 2)
+	@$(PY) -m tests.warehouse.dbt_docs
 
 # SIGKILL at known moments (D6.6). It kills valkyrie-postgres too, so nothing else may use Postgres
 # now, and those kills run alone, after the others. KILL_LAKE=data/lake: with the live lake's
