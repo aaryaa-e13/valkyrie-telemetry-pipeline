@@ -1,0 +1,11 @@
+14:46:54
+before fa35f3fe78bc
+ Image valkyrie-spark:dev Building 
+ Image valkyrie-spark:dev Built 
+spark-image exit 0
+after 0dd335001a0a
+Traceback (most recent call last):
+  File "<string>", line 2, in <module>
+ModuleNotFoundError: No module named 'simulator'
+pyspark 4.1.4 delta 4.4.1
+ok

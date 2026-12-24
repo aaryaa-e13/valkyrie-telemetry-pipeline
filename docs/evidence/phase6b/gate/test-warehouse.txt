@@ -1,0 +1,33 @@
+docker compose --profile warehouse up -d --wait postgres
+ Container valkyrie-postgres Running 
+ Container valkyrie-postgres Waiting 
+ Container valkyrie-postgres Healthy 
+Postgres accepts the password from .env
+....                                                                     [100%]
+4 passed in 7.78s
+............                                                                        [100%]
+1 passed in 80.80s (0:01:20)
+.................                                                         [100%]
+16 passed in 104.54s (0:01:44)
+..                                                            [100%].                                                                       [100%]
+2 passed in 2.87s
+
+13 passed in 117.02s (0:01:57)
+.                                                                        [100%]
+1 passed in 8.46s
+..............                                                            [100%]
+13 passed in 8.19s
+........................................                                  [100%]
+39 passed in 21.38s
+...........                                                                [100%]
+9 passed in 25.25s
+..                                                                     [100%]
+4 passed in 106.73s (0:01:46)
+.................                                                                    [100%]
+5 passed in 132.44s (0:02:12)
+.....                                                                    [100%]
+5 passed in 81.24s (0:01:21)
+.....                                                                     [100%]
+4 passed in 37.55s
+.........                                                 [100%]
+24 passed in 144.00s (0:02:23)

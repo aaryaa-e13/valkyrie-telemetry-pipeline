@@ -1,0 +1,7 @@
+R1 cheating uses the generator's random numbers | RED | 4 failed, 16 passed in 8.22s | test_without_cheaters_every_byte_is_as_before[config.yaml-7], test_without_cheaters_every_byte_is_as_before[config.yaml-42], test_without_cheaters_eve
+R2 a cheater takes kills of the other team too | RED | 2 failed, 18 passed in 8.03s | test_only_the_player_and_the_champion_of_kills_change, test_cheaters_get_about_half_of_their_teams_kills
+R3 the champion stays the old one | RED | 1 failed, 19 passed in 8.29s | test_only_the_player_and_the_champion_of_kills_change
+R4 a v7 file without the block is read | RED | 1 failed, 19 passed in 8.75s | test_an_honest_run_must_say_that_nobody_cheated
+R5 null is believed though players cheat | RED | 1 failed, 19 passed in 4.14s | test_a_version_7_manifest_without_a_usable_block_is_refused[<lambda>1]
+R6 the manifest counts undelivered kills | RED | 1 failed, 19 passed in 4.29s | test_the_manifest_names_the_cheaters
+R7 the first player number is ignored | RED | 2 failed, 18 passed in 4.03s | test_only_the_player_and_the_champion_of_kills_change, test_a_run_can_have_players_of_its_own

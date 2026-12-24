@@ -1,0 +1,1 @@
+valkyrie-kafka Up 3 hours (healthy)

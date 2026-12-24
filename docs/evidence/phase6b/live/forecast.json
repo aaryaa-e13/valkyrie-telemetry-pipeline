@@ -1,0 +1,2323 @@
+{
+ "after": {
+  "bronze": 23506,
+  "dead_letter": 1059,
+  "gold.champion_patch_stats": 48,
+  "gold.match_results": 949,
+  "kafka": 23506,
+  "late": 1697,
+  "marts.champion_patch_stats": 48,
+  "marts.dim_champion": 33,
+  "marts.dim_patch": 4,
+  "marts.dim_player": 2620,
+  "marts.fct_match": 949,
+  "marts.fct_player_match": 5357,
+  "marts.player_flags": 228,
+  "ops.builds": 13,
+  "ops.flag_changes": 5,
+  "ops.releases": 12,
+  "raw.events": 22515,
+  "raw.loads": 2,
+  "silver": 20818
+ },
+ "before": {
+  "bronze": 18134,
+  "dead_letter": 1059,
+  "gold.champion_patch_stats": 48,
+  "gold.match_results": 749,
+  "kafka": 18134,
+  "late": 1697,
+  "marts.champion_patch_stats": 48,
+  "marts.dim_champion": 33,
+  "marts.dim_patch": 4,
+  "marts.dim_player": 2420,
+  "marts.fct_match": 749,
+  "marts.fct_player_match": 3357,
+  "marts.player_flags": 0,
+  "ops.builds": 12,
+  "ops.flag_changes": 0,
+  "ops.releases": 11,
+  "raw.events": 17143,
+  "raw.loads": 1,
+  "silver": 15446
+ },
+ "cheaters": [
+  "p_900025",
+  "p_900054",
+  "p_900065",
+  "p_900103",
+  "p_900129",
+  "p_900167",
+  "p_900170",
+  "p_900190"
+ ],
+ "flagged_of_the_200": [
+  "p_900025",
+  "p_900054",
+  "p_900129",
+  "p_900170",
+  "p_900190"
+ ],
+ "flagged_others": [],
+ "kills_changed": 98,
+ "matches": 200,
+ "messages": 5372,
+ "player_flags": {
+  "p_000211": {
+   "expected_kills": 3.4,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 3,
+   "player_id": "p_000211",
+   "rule_version": 1,
+   "score": 2.182820625326997
+  },
+  "p_000238": {
+   "expected_kills": 2.8,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 3,
+   "player_id": "p_000238",
+   "rule_version": 1,
+   "score": 1.469936830518334
+  },
+  "p_000250": {
+   "expected_kills": 4.8,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 4,
+   "player_id": "p_000250",
+   "rule_version": 1,
+   "score": 0.6123724356957945
+  },
+  "p_000348": {
+   "expected_kills": 4.2,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 4,
+   "player_id": "p_000348",
+   "rule_version": 1,
+   "score": 0.4364357804719848
+  },
+  "p_000387": {
+   "expected_kills": 1.8,
+   "flagged": false,
+   "kills": 4,
+   "n_matches": 3,
+   "player_id": "p_000387",
+   "rule_version": 1,
+   "score": 1.8333333333333333
+  },
+  "p_000492": {
+   "expected_kills": 3.8,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 3,
+   "player_id": "p_000492",
+   "rule_version": 1,
+   "score": 1.2617865362880898
+  },
+  "p_000549": {
+   "expected_kills": 3.2,
+   "flagged": false,
+   "kills": 2,
+   "n_matches": 3,
+   "player_id": "p_000549",
+   "rule_version": 1,
+   "score": -0.75
+  },
+  "p_000585": {
+   "expected_kills": 5.2,
+   "flagged": false,
+   "kills": 3,
+   "n_matches": 3,
+   "player_id": "p_000585",
+   "rule_version": 1,
+   "score": -1.0786387432600122
+  },
+  "p_000662": {
+   "expected_kills": 2.4,
+   "flagged": false,
+   "kills": 1,
+   "n_matches": 3,
+   "player_id": "p_000662",
+   "rule_version": 1,
+   "score": -1.0103629710818451
+  },
+  "p_000918": {
+   "expected_kills": 3.2,
+   "flagged": false,
+   "kills": 1,
+   "n_matches": 3,
+   "player_id": "p_000918",
+   "rule_version": 1,
+   "score": -1.375
+  },
+  "p_001290": {
+   "expected_kills": 4.0,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 3,
+   "player_id": "p_001290",
+   "rule_version": 1,
+   "score": 0.5590169943749475
+  },
+  "p_001398": {
+   "expected_kills": 3.6,
+   "flagged": false,
+   "kills": 2,
+   "n_matches": 3,
+   "player_id": "p_001398",
+   "rule_version": 1,
+   "score": -0.9428090415820634
+  },
+  "p_001512": {
+   "expected_kills": 3.0,
+   "flagged": false,
+   "kills": 3,
+   "n_matches": 3,
+   "player_id": "p_001512",
+   "rule_version": 1,
+   "score": 0.0
+  },
+  "p_001809": {
+   "expected_kills": 3.4,
+   "flagged": false,
+   "kills": 3,
+   "n_matches": 4,
+   "player_id": "p_001809",
+   "rule_version": 1,
+   "score": -0.24253562503633297
+  },
+  "p_001817": {
+   "expected_kills": 2.8,
+   "flagged": false,
+   "kills": 4,
+   "n_matches": 3,
+   "player_id": "p_001817",
+   "rule_version": 1,
+   "score": 0.8017837257372732
+  },
+  "p_002033": {
+   "expected_kills": 2.8,
+   "flagged": false,
+   "kills": 2,
+   "n_matches": 3,
+   "player_id": "p_002033",
+   "rule_version": 1,
+   "score": -0.5345224838248488
+  },
+  "p_002222": {
+   "expected_kills": 1.4,
+   "flagged": false,
+   "kills": 3,
+   "n_matches": 3,
+   "player_id": "p_002222",
+   "rule_version": 1,
+   "score": 1.511857892036909
+  },
+  "p_002785": {
+   "expected_kills": 3.4,
+   "flagged": false,
+   "kills": 4,
+   "n_matches": 3,
+   "player_id": "p_002785",
+   "rule_version": 1,
+   "score": 0.36380343755449945
+  },
+  "p_002805": {
+   "expected_kills": 1.2,
+   "flagged": false,
+   "kills": 0,
+   "n_matches": 3,
+   "player_id": "p_002805",
+   "rule_version": 1,
+   "score": -1.224744871391589
+  },
+  "p_002875": {
+   "expected_kills": 5.8,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 4,
+   "player_id": "p_002875",
+   "rule_version": 1,
+   "score": -0.3713906763541037
+  },
+  "p_003413": {
+   "expected_kills": 4.0,
+   "flagged": false,
+   "kills": 2,
+   "n_matches": 3,
+   "player_id": "p_003413",
+   "rule_version": 1,
+   "score": -1.118033988749895
+  },
+  "p_003481": {
+   "expected_kills": 4.6,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 3,
+   "player_id": "p_003481",
+   "rule_version": 1,
+   "score": 0.7298004491997616
+  },
+  "p_003595": {
+   "expected_kills": 3.8,
+   "flagged": false,
+   "kills": 3,
+   "n_matches": 3,
+   "player_id": "p_003595",
+   "rule_version": 1,
+   "score": -0.45883146774112354
+  },
+  "p_003785": {
+   "expected_kills": 2.2,
+   "flagged": false,
+   "kills": 2,
+   "n_matches": 3,
+   "player_id": "p_003785",
+   "rule_version": 1,
+   "score": -0.15075567228888181
+  },
+  "p_004057": {
+   "expected_kills": 4.0,
+   "flagged": false,
+   "kills": 4,
+   "n_matches": 3,
+   "player_id": "p_004057",
+   "rule_version": 1,
+   "score": 0.0
+  },
+  "p_004065": {
+   "expected_kills": 2.4,
+   "flagged": false,
+   "kills": 3,
+   "n_matches": 3,
+   "player_id": "p_004065",
+   "rule_version": 1,
+   "score": 0.4330127018922193
+  },
+  "p_004336": {
+   "expected_kills": 3.0,
+   "flagged": false,
+   "kills": 2,
+   "n_matches": 3,
+   "player_id": "p_004336",
+   "rule_version": 1,
+   "score": -0.6454972243679028
+  },
+  "p_004345": {
+   "expected_kills": 2.2,
+   "flagged": false,
+   "kills": 1,
+   "n_matches": 3,
+   "player_id": "p_004345",
+   "rule_version": 1,
+   "score": -0.9045340337332909
+  },
+  "p_900000": {
+   "expected_kills": 7.6,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 10,
+   "player_id": "p_900000",
+   "rule_version": 1,
+   "score": -0.24333213169614382
+  },
+  "p_900001": {
+   "expected_kills": 15.2,
+   "flagged": false,
+   "kills": 14,
+   "n_matches": 15,
+   "player_id": "p_900001",
+   "rule_version": 1,
+   "score": -0.34412360080584264
+  },
+  "p_900002": {
+   "expected_kills": 10.2,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 9,
+   "player_id": "p_900002",
+   "rule_version": 1,
+   "score": -0.42008402520840293
+  },
+  "p_900003": {
+   "expected_kills": 16.4,
+   "flagged": false,
+   "kills": 18,
+   "n_matches": 14,
+   "player_id": "p_900003",
+   "rule_version": 1,
+   "score": 0.4417261042993862
+  },
+  "p_900004": {
+   "expected_kills": 11.0,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 10,
+   "player_id": "p_900004",
+   "rule_version": 1,
+   "score": 0.674199862463242
+  },
+  "p_900005": {
+   "expected_kills": 8.0,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 10,
+   "player_id": "p_900005",
+   "rule_version": 1,
+   "score": -1.1858541225631423
+  },
+  "p_900006": {
+   "expected_kills": 12.8,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 13,
+   "player_id": "p_900006",
+   "rule_version": 1,
+   "score": -0.25
+  },
+  "p_900007": {
+   "expected_kills": 15.6,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 15,
+   "player_id": "p_900007",
+   "rule_version": 1,
+   "score": -1.0190493307301363
+  },
+  "p_900008": {
+   "expected_kills": 9.6,
+   "flagged": false,
+   "kills": 8,
+   "n_matches": 10,
+   "player_id": "p_900008",
+   "rule_version": 1,
+   "score": -0.5773502691896257
+  },
+  "p_900009": {
+   "expected_kills": 6.2,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 9,
+   "player_id": "p_900009",
+   "rule_version": 1,
+   "score": -0.08980265101338746
+  },
+  "p_900010": {
+   "expected_kills": 7.4,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 8,
+   "player_id": "p_900010",
+   "rule_version": 1,
+   "score": 2.301585822275002
+  },
+  "p_900011": {
+   "expected_kills": 9.2,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 9,
+   "player_id": "p_900011",
+   "rule_version": 1,
+   "score": 1.03209369308428
+  },
+  "p_900012": {
+   "expected_kills": 9.8,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 10,
+   "player_id": "p_900012",
+   "rule_version": 1,
+   "score": 1.1428571428571428
+  },
+  "p_900013": {
+   "expected_kills": 10.2,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 11,
+   "player_id": "p_900013",
+   "rule_version": 1,
+   "score": -1.8203641092364127
+  },
+  "p_900014": {
+   "expected_kills": 8.4,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 8,
+   "player_id": "p_900014",
+   "rule_version": 1,
+   "score": 0.6172133998483676
+  },
+  "p_900015": {
+   "expected_kills": 6.2,
+   "flagged": false,
+   "kills": 4,
+   "n_matches": 6,
+   "player_id": "p_900015",
+   "rule_version": 1,
+   "score": -0.9878291611472619
+  },
+  "p_900016": {
+   "expected_kills": 10.6,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 11,
+   "player_id": "p_900016",
+   "rule_version": 1,
+   "score": 0.4807619738204116
+  },
+  "p_900017": {
+   "expected_kills": 6.6,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 8,
+   "player_id": "p_900017",
+   "rule_version": 1,
+   "score": 1.4796600756234317
+  },
+  "p_900018": {
+   "expected_kills": 8.2,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 9,
+   "player_id": "p_900018",
+   "rule_version": 1,
+   "score": -1.2493900951088486
+  },
+  "p_900019": {
+   "expected_kills": 13.6,
+   "flagged": false,
+   "kills": 11,
+   "n_matches": 12,
+   "player_id": "p_900019",
+   "rule_version": 1,
+   "score": -0.7882407813680822
+  },
+  "p_900020": {
+   "expected_kills": 11.4,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 11,
+   "player_id": "p_900020",
+   "rule_version": 1,
+   "score": 0.5298129428260175
+  },
+  "p_900021": {
+   "expected_kills": 9.0,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 9,
+   "player_id": "p_900021",
+   "rule_version": 1,
+   "score": -0.7453559924999299
+  },
+  "p_900022": {
+   "expected_kills": 7.0,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 7,
+   "player_id": "p_900022",
+   "rule_version": 1,
+   "score": 1.267731382092775
+  },
+  "p_900023": {
+   "expected_kills": 11.8,
+   "flagged": false,
+   "kills": 8,
+   "n_matches": 10,
+   "player_id": "p_900023",
+   "rule_version": 1,
+   "score": -1.2367946543178268
+  },
+  "p_900024": {
+   "expected_kills": 6.6,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 9,
+   "player_id": "p_900024",
+   "rule_version": 1,
+   "score": -0.26111648393354675
+  },
+  "p_900025": {
+   "expected_kills": 9.0,
+   "flagged": true,
+   "kills": 26,
+   "n_matches": 9,
+   "player_id": "p_900025",
+   "rule_version": 1,
+   "score": 6.335525936249404
+  },
+  "p_900026": {
+   "expected_kills": 10.8,
+   "flagged": false,
+   "kills": 8,
+   "n_matches": 12,
+   "player_id": "p_900026",
+   "rule_version": 1,
+   "score": -0.9525793444156804
+  },
+  "p_900027": {
+   "expected_kills": 3.2,
+   "flagged": false,
+   "kills": 3,
+   "n_matches": 6,
+   "player_id": "p_900027",
+   "rule_version": 1,
+   "score": -0.125
+  },
+  "p_900028": {
+   "expected_kills": 8.0,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 7,
+   "player_id": "p_900028",
+   "rule_version": 1,
+   "score": 0.39528470752104744
+  },
+  "p_900029": {
+   "expected_kills": 12.2,
+   "flagged": false,
+   "kills": 11,
+   "n_matches": 12,
+   "player_id": "p_900029",
+   "rule_version": 1,
+   "score": -0.3841106397986879
+  },
+  "p_900030": {
+   "expected_kills": 8.8,
+   "flagged": false,
+   "kills": 8,
+   "n_matches": 11,
+   "player_id": "p_900030",
+   "rule_version": 1,
+   "score": -0.30151134457776363
+  },
+  "p_900031": {
+   "expected_kills": 6.6,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 7,
+   "player_id": "p_900031",
+   "rule_version": 1,
+   "score": -0.6963106238227914
+  },
+  "p_900032": {
+   "expected_kills": 10.4,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 12,
+   "player_id": "p_900032",
+   "rule_version": 1,
+   "score": -0.1386750490563073
+  },
+  "p_900033": {
+   "expected_kills": 8.8,
+   "flagged": false,
+   "kills": 11,
+   "n_matches": 8,
+   "player_id": "p_900033",
+   "rule_version": 1,
+   "score": 0.82915619758885
+  },
+  "p_900034": {
+   "expected_kills": 6.2,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 7,
+   "player_id": "p_900034",
+   "rule_version": 1,
+   "score": 1.2572371141874243
+  },
+  "p_900035": {
+   "expected_kills": 10.4,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 8,
+   "player_id": "p_900035",
+   "rule_version": 1,
+   "score": 0.5547001962252291
+  },
+  "p_900036": {
+   "expected_kills": 5.8,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 7,
+   "player_id": "p_900036",
+   "rule_version": 1,
+   "score": 0.09284766908852593
+  },
+  "p_900037": {
+   "expected_kills": 9.8,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 12,
+   "player_id": "p_900037",
+   "rule_version": 1,
+   "score": 1.1428571428571428
+  },
+  "p_900038": {
+   "expected_kills": 8.0,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 8,
+   "player_id": "p_900038",
+   "rule_version": 1,
+   "score": -1.1858541225631423
+  },
+  "p_900039": {
+   "expected_kills": 6.6,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 7,
+   "player_id": "p_900039",
+   "rule_version": 1,
+   "score": 0.17407765595569785
+  },
+  "p_900040": {
+   "expected_kills": 9.8,
+   "flagged": false,
+   "kills": 11,
+   "n_matches": 10,
+   "player_id": "p_900040",
+   "rule_version": 1,
+   "score": 0.42857142857142855
+  },
+  "p_900041": {
+   "expected_kills": 9.4,
+   "flagged": false,
+   "kills": 8,
+   "n_matches": 10,
+   "player_id": "p_900041",
+   "rule_version": 1,
+   "score": -0.5105274702426309
+  },
+  "p_900042": {
+   "expected_kills": 10.6,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 10,
+   "player_id": "p_900042",
+   "rule_version": 1,
+   "score": -0.5494422557947561
+  },
+  "p_900043": {
+   "expected_kills": 4.8,
+   "flagged": false,
+   "kills": 4,
+   "n_matches": 6,
+   "player_id": "p_900043",
+   "rule_version": 1,
+   "score": -0.408248290463863
+  },
+  "p_900044": {
+   "expected_kills": 5.6,
+   "flagged": false,
+   "kills": 4,
+   "n_matches": 6,
+   "player_id": "p_900044",
+   "rule_version": 1,
+   "score": -0.7559289460184545
+  },
+  "p_900045": {
+   "expected_kills": 7.4,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 8,
+   "player_id": "p_900045",
+   "rule_version": 1,
+   "score": -0.5753964555687505
+  },
+  "p_900046": {
+   "expected_kills": 15.6,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 15,
+   "player_id": "p_900046",
+   "rule_version": 1,
+   "score": -3.000534140483179
+  },
+  "p_900047": {
+   "expected_kills": 6.6,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 7,
+   "player_id": "p_900047",
+   "rule_version": 1,
+   "score": 2.7852424952911656
+  },
+  "p_900048": {
+   "expected_kills": 9.2,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 12,
+   "player_id": "p_900048",
+   "rule_version": 1,
+   "score": 0.29488391230979427
+  },
+  "p_900049": {
+   "expected_kills": 14.6,
+   "flagged": false,
+   "kills": 16,
+   "n_matches": 13,
+   "player_id": "p_900049",
+   "rule_version": 1,
+   "score": 0.409644015186457
+  },
+  "p_900050": {
+   "expected_kills": 8.8,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 10,
+   "player_id": "p_900050",
+   "rule_version": 1,
+   "score": 0.45226701686664544
+  },
+  "p_900051": {
+   "expected_kills": 11.4,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 10,
+   "player_id": "p_900051",
+   "rule_version": 1,
+   "score": -1.4569855927715483
+  },
+  "p_900052": {
+   "expected_kills": 8.2,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 6,
+   "player_id": "p_900052",
+   "rule_version": 1,
+   "score": 0.7027819284987273
+  },
+  "p_900053": {
+   "expected_kills": 4.6,
+   "flagged": false,
+   "kills": 4,
+   "n_matches": 6,
+   "player_id": "p_900053",
+   "rule_version": 1,
+   "score": -0.31277162108561213
+  },
+  "p_900054": {
+   "expected_kills": 12.4,
+   "flagged": true,
+   "kills": 25,
+   "n_matches": 15,
+   "player_id": "p_900054",
+   "rule_version": 1,
+   "score": 4.000504000506001
+  },
+  "p_900055": {
+   "expected_kills": 9.2,
+   "flagged": false,
+   "kills": 11,
+   "n_matches": 10,
+   "player_id": "p_900055",
+   "rule_version": 1,
+   "score": 0.6634888026970371
+  },
+  "p_900056": {
+   "expected_kills": 7.6,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 9,
+   "player_id": "p_900056",
+   "rule_version": 1,
+   "score": -1.0544392373499565
+  },
+  "p_900057": {
+   "expected_kills": 11.6,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 12,
+   "player_id": "p_900057",
+   "rule_version": 1,
+   "score": -0.5252257314388902
+  },
+  "p_900058": {
+   "expected_kills": 8.2,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 8,
+   "player_id": "p_900058",
+   "rule_version": 1,
+   "score": 0.31234752377721214
+  },
+  "p_900059": {
+   "expected_kills": 15.4,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 14,
+   "player_id": "p_900059",
+   "rule_version": 1,
+   "score": -1.5384677822051123
+  },
+  "p_900060": {
+   "expected_kills": 14.4,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 13,
+   "player_id": "p_900060",
+   "rule_version": 1,
+   "score": -0.4124789556921527
+  },
+  "p_900061": {
+   "expected_kills": 9.4,
+   "flagged": false,
+   "kills": 8,
+   "n_matches": 11,
+   "player_id": "p_900061",
+   "rule_version": 1,
+   "score": -0.5105274702426309
+  },
+  "p_900062": {
+   "expected_kills": 16.0,
+   "flagged": false,
+   "kills": 23,
+   "n_matches": 15,
+   "player_id": "p_900062",
+   "rule_version": 1,
+   "score": 1.956559480312316
+  },
+  "p_900063": {
+   "expected_kills": 6.0,
+   "flagged": false,
+   "kills": 4,
+   "n_matches": 6,
+   "player_id": "p_900063",
+   "rule_version": 1,
+   "score": -0.9128709291752769
+  },
+  "p_900064": {
+   "expected_kills": 8.4,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 7,
+   "player_id": "p_900064",
+   "rule_version": 1,
+   "score": -0.5400617248673217
+  },
+  "p_900065": {
+   "expected_kills": 8.6,
+   "flagged": false,
+   "kills": 16,
+   "n_matches": 8,
+   "player_id": "p_900065",
+   "rule_version": 1,
+   "score": 2.8212235511531865
+  },
+  "p_900066": {
+   "expected_kills": 7.4,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 8,
+   "player_id": "p_900066",
+   "rule_version": 1,
+   "score": -0.1643989873053573
+  },
+  "p_900067": {
+   "expected_kills": 8.4,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 10,
+   "player_id": "p_900067",
+   "rule_version": 1,
+   "score": -0.5400617248673217
+  },
+  "p_900068": {
+   "expected_kills": 9.8,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 12,
+   "player_id": "p_900068",
+   "rule_version": 1,
+   "score": -1.0
+  },
+  "p_900069": {
+   "expected_kills": 5.6,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 7,
+   "player_id": "p_900069",
+   "rule_version": 1,
+   "score": 2.0788046015507495
+  },
+  "p_900070": {
+   "expected_kills": 13.6,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 11,
+   "player_id": "p_900070",
+   "rule_version": 1,
+   "score": -0.18190171877724973
+  },
+  "p_900071": {
+   "expected_kills": 21.0,
+   "flagged": false,
+   "kills": 26,
+   "n_matches": 18,
+   "player_id": "p_900071",
+   "rule_version": 1,
+   "score": 1.2198750911856664
+  },
+  "p_900072": {
+   "expected_kills": 13.8,
+   "flagged": false,
+   "kills": 14,
+   "n_matches": 13,
+   "player_id": "p_900072",
+   "rule_version": 1,
+   "score": 0.0601929265428846
+  },
+  "p_900073": {
+   "expected_kills": 11.8,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 12,
+   "player_id": "p_900073",
+   "rule_version": 1,
+   "score": -0.9113223768657671
+  },
+  "p_900074": {
+   "expected_kills": 8.6,
+   "flagged": false,
+   "kills": 11,
+   "n_matches": 9,
+   "player_id": "p_900074",
+   "rule_version": 1,
+   "score": 0.914991421995628
+  },
+  "p_900075": {
+   "expected_kills": 11.2,
+   "flagged": false,
+   "kills": 16,
+   "n_matches": 10,
+   "player_id": "p_900075",
+   "rule_version": 1,
+   "score": 1.6035674514745464
+  },
+  "p_900076": {
+   "expected_kills": 15.0,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 14,
+   "player_id": "p_900076",
+   "rule_version": 1,
+   "score": -0.5773502691896257
+  },
+  "p_900077": {
+   "expected_kills": 14.0,
+   "flagged": false,
+   "kills": 14,
+   "n_matches": 14,
+   "player_id": "p_900077",
+   "rule_version": 1,
+   "score": 0.0
+  },
+  "p_900078": {
+   "expected_kills": 11.8,
+   "flagged": false,
+   "kills": 17,
+   "n_matches": 12,
+   "player_id": "p_900078",
+   "rule_version": 1,
+   "score": 1.6924558427507104
+  },
+  "p_900079": {
+   "expected_kills": 8.4,
+   "flagged": false,
+   "kills": 14,
+   "n_matches": 8,
+   "player_id": "p_900079",
+   "rule_version": 1,
+   "score": 2.160246899469287
+  },
+  "p_900080": {
+   "expected_kills": 8.0,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 8,
+   "player_id": "p_900080",
+   "rule_version": 1,
+   "score": -0.7905694150420949
+  },
+  "p_900081": {
+   "expected_kills": 9.8,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 9,
+   "player_id": "p_900081",
+   "rule_version": 1,
+   "score": 0.07142857142857142
+  },
+  "p_900082": {
+   "expected_kills": 11.4,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 12,
+   "player_id": "p_900082",
+   "rule_version": 1,
+   "score": -1.4569855927715483
+  },
+  "p_900083": {
+   "expected_kills": 17.0,
+   "flagged": false,
+   "kills": 18,
+   "n_matches": 15,
+   "player_id": "p_900083",
+   "rule_version": 1,
+   "score": 0.2711630722733202
+  },
+  "p_900084": {
+   "expected_kills": 11.4,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 12,
+   "player_id": "p_900084",
+   "rule_version": 1,
+   "score": -0.7947194142390263
+  },
+  "p_900085": {
+   "expected_kills": 10.4,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 10,
+   "player_id": "p_900085",
+   "rule_version": 1,
+   "score": -1.1787379169786119
+  },
+  "p_900086": {
+   "expected_kills": 16.0,
+   "flagged": false,
+   "kills": 11,
+   "n_matches": 15,
+   "player_id": "p_900086",
+   "rule_version": 1,
+   "score": -1.3975424859373686
+  },
+  "p_900087": {
+   "expected_kills": 5.8,
+   "flagged": false,
+   "kills": 3,
+   "n_matches": 5,
+   "player_id": "p_900087",
+   "rule_version": 1,
+   "score": -1.299867367239363
+  },
+  "p_900088": {
+   "expected_kills": 10.8,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 13,
+   "player_id": "p_900088",
+   "rule_version": 1,
+   "score": -0.2721655269759087
+  },
+  "p_900089": {
+   "expected_kills": 10.8,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 10,
+   "player_id": "p_900089",
+   "rule_version": 1,
+   "score": 0.408248290463863
+  },
+  "p_900090": {
+   "expected_kills": 8.8,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 7,
+   "player_id": "p_900090",
+   "rule_version": 1,
+   "score": -0.6784005252999682
+  },
+  "p_900091": {
+   "expected_kills": 13.6,
+   "flagged": false,
+   "kills": 15,
+   "n_matches": 14,
+   "player_id": "p_900091",
+   "rule_version": 1,
+   "score": 0.4244373438135827
+  },
+  "p_900092": {
+   "expected_kills": 9.2,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 10,
+   "player_id": "p_900092",
+   "rule_version": 1,
+   "score": -0.07372097807744857
+  },
+  "p_900093": {
+   "expected_kills": 7.8,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 8,
+   "player_id": "p_900093",
+   "rule_version": 1,
+   "score": -0.32025630761017426
+  },
+  "p_900094": {
+   "expected_kills": 9.4,
+   "flagged": false,
+   "kills": 8,
+   "n_matches": 8,
+   "player_id": "p_900094",
+   "rule_version": 1,
+   "score": -0.5105274702426309
+  },
+  "p_900095": {
+   "expected_kills": 8.4,
+   "flagged": false,
+   "kills": 8,
+   "n_matches": 11,
+   "player_id": "p_900095",
+   "rule_version": 1,
+   "score": -0.1543033499620919
+  },
+  "p_900096": {
+   "expected_kills": 7.6,
+   "flagged": false,
+   "kills": 2,
+   "n_matches": 7,
+   "player_id": "p_900096",
+   "rule_version": 1,
+   "score": -2.2710998958306754
+  },
+  "p_900097": {
+   "expected_kills": 11.2,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 13,
+   "player_id": "p_900097",
+   "rule_version": 1,
+   "score": 0.2672612419124244
+  },
+  "p_900098": {
+   "expected_kills": 14.4,
+   "flagged": false,
+   "kills": 15,
+   "n_matches": 14,
+   "player_id": "p_900098",
+   "rule_version": 1,
+   "score": 0.1767766952966369
+  },
+  "p_900099": {
+   "expected_kills": 5.6,
+   "flagged": false,
+   "kills": 4,
+   "n_matches": 7,
+   "player_id": "p_900099",
+   "rule_version": 1,
+   "score": -0.7559289460184545
+  },
+  "p_900100": {
+   "expected_kills": 9.0,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 9,
+   "player_id": "p_900100",
+   "rule_version": 1,
+   "score": 0.37267799624996495
+  },
+  "p_900101": {
+   "expected_kills": 10.6,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 10,
+   "player_id": "p_900101",
+   "rule_version": 1,
+   "score": 0.4807619738204116
+  },
+  "p_900102": {
+   "expected_kills": 8.4,
+   "flagged": false,
+   "kills": 8,
+   "n_matches": 11,
+   "player_id": "p_900102",
+   "rule_version": 1,
+   "score": -0.1543033499620919
+  },
+  "p_900103": {
+   "expected_kills": 5.8,
+   "flagged": false,
+   "kills": 14,
+   "n_matches": 5,
+   "player_id": "p_900103",
+   "rule_version": 1,
+   "score": 3.806754432629563
+  },
+  "p_900104": {
+   "expected_kills": 7.2,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 10,
+   "player_id": "p_900104",
+   "rule_version": 1,
+   "score": -0.9166666666666666
+  },
+  "p_900105": {
+   "expected_kills": 8.0,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 8,
+   "player_id": "p_900105",
+   "rule_version": 1,
+   "score": 0.39528470752104744
+  },
+  "p_900106": {
+   "expected_kills": 8.8,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 9,
+   "player_id": "p_900106",
+   "rule_version": 1,
+   "score": -1.0552897060221726
+  },
+  "p_900107": {
+   "expected_kills": 14.4,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 13,
+   "player_id": "p_900107",
+   "rule_version": 1,
+   "score": -0.4124789556921527
+  },
+  "p_900108": {
+   "expected_kills": 15.0,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 14,
+   "player_id": "p_900108",
+   "rule_version": 1,
+   "score": -0.5773502691896257
+  },
+  "p_900109": {
+   "expected_kills": 4.0,
+   "flagged": false,
+   "kills": 4,
+   "n_matches": 5,
+   "player_id": "p_900109",
+   "rule_version": 1,
+   "score": 0.0
+  },
+  "p_900110": {
+   "expected_kills": 9.6,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 8,
+   "player_id": "p_900110",
+   "rule_version": 1,
+   "score": -0.21650635094610965
+  },
+  "p_900111": {
+   "expected_kills": 9.2,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 8,
+   "player_id": "p_900111",
+   "rule_version": 1,
+   "score": -0.8109307588519342
+  },
+  "p_900112": {
+   "expected_kills": 8.0,
+   "flagged": false,
+   "kills": 8,
+   "n_matches": 9,
+   "player_id": "p_900112",
+   "rule_version": 1,
+   "score": 0.0
+  },
+  "p_900113": {
+   "expected_kills": 11.2,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 12,
+   "player_id": "p_900113",
+   "rule_version": 1,
+   "score": -0.734968415259167
+  },
+  "p_900114": {
+   "expected_kills": 7.6,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 9,
+   "player_id": "p_900114",
+   "rule_version": 1,
+   "score": 0.9733285267845753
+  },
+  "p_900115": {
+   "expected_kills": 11.6,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 12,
+   "player_id": "p_900115",
+   "rule_version": 1,
+   "score": 0.45957251500902896
+  },
+  "p_900116": {
+   "expected_kills": 12.2,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 10,
+   "player_id": "p_900116",
+   "rule_version": 1,
+   "score": -0.7042028396309279
+  },
+  "p_900117": {
+   "expected_kills": 10.2,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 13,
+   "player_id": "p_900117",
+   "rule_version": 1,
+   "score": -1.1202240672224077
+  },
+  "p_900118": {
+   "expected_kills": 6.2,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 7,
+   "player_id": "p_900118",
+   "rule_version": 1,
+   "score": -0.08980265101338746
+  },
+  "p_900119": {
+   "expected_kills": 12.0,
+   "flagged": false,
+   "kills": 11,
+   "n_matches": 12,
+   "player_id": "p_900119",
+   "rule_version": 1,
+   "score": -0.3227486121839514
+  },
+  "p_900120": {
+   "expected_kills": 11.6,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 10,
+   "player_id": "p_900120",
+   "rule_version": 1,
+   "score": 0.13130643285972254
+  },
+  "p_900121": {
+   "expected_kills": 16.8,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 16,
+   "player_id": "p_900121",
+   "rule_version": 1,
+   "score": -1.3093073414159544
+  },
+  "p_900122": {
+   "expected_kills": 13.8,
+   "flagged": false,
+   "kills": 15,
+   "n_matches": 12,
+   "player_id": "p_900122",
+   "rule_version": 1,
+   "score": 0.3611575592573076
+  },
+  "p_900123": {
+   "expected_kills": 6.6,
+   "flagged": false,
+   "kills": 3,
+   "n_matches": 9,
+   "player_id": "p_900123",
+   "rule_version": 1,
+   "score": -1.5666989036012806
+  },
+  "p_900124": {
+   "expected_kills": 10.8,
+   "flagged": false,
+   "kills": 11,
+   "n_matches": 11,
+   "player_id": "p_900124",
+   "rule_version": 1,
+   "score": 0.06804138174397717
+  },
+  "p_900125": {
+   "expected_kills": 9.0,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 8,
+   "player_id": "p_900125",
+   "rule_version": 1,
+   "score": 0.37267799624996495
+  },
+  "p_900126": {
+   "expected_kills": 7.8,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 8,
+   "player_id": "p_900126",
+   "rule_version": 1,
+   "score": 0.4803844614152614
+  },
+  "p_900127": {
+   "expected_kills": 4.2,
+   "flagged": false,
+   "kills": 3,
+   "n_matches": 6,
+   "player_id": "p_900127",
+   "rule_version": 1,
+   "score": -0.6546536707079772
+  },
+  "p_900128": {
+   "expected_kills": 9.0,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 9,
+   "player_id": "p_900128",
+   "rule_version": 1,
+   "score": 0.0
+  },
+  "p_900129": {
+   "expected_kills": 3.8,
+   "flagged": true,
+   "kills": 11,
+   "n_matches": 4,
+   "player_id": "p_900129",
+   "rule_version": 1,
+   "score": 4.129483209670112
+  },
+  "p_900130": {
+   "expected_kills": 7.4,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 9,
+   "player_id": "p_900130",
+   "rule_version": 1,
+   "score": -0.5753964555687505
+  },
+  "p_900131": {
+   "expected_kills": 2.4,
+   "flagged": false,
+   "kills": 2,
+   "n_matches": 4,
+   "player_id": "p_900131",
+   "rule_version": 1,
+   "score": -0.28867513459481287
+  },
+  "p_900132": {
+   "expected_kills": 8.8,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 8,
+   "player_id": "p_900132",
+   "rule_version": 1,
+   "score": 0.07537783614444091
+  },
+  "p_900133": {
+   "expected_kills": 10.2,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 11,
+   "player_id": "p_900133",
+   "rule_version": 1,
+   "score": 0.6301260378126045
+  },
+  "p_900134": {
+   "expected_kills": 11.0,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 10,
+   "player_id": "p_900134",
+   "rule_version": 1,
+   "score": -0.674199862463242
+  },
+  "p_900135": {
+   "expected_kills": 6.4,
+   "flagged": false,
+   "kills": 8,
+   "n_matches": 7,
+   "player_id": "p_900135",
+   "rule_version": 1,
+   "score": 0.7071067811865476
+  },
+  "p_900136": {
+   "expected_kills": 5.4,
+   "flagged": false,
+   "kills": 3,
+   "n_matches": 8,
+   "player_id": "p_900136",
+   "rule_version": 1,
+   "score": -1.1547005383792515
+  },
+  "p_900137": {
+   "expected_kills": 12.0,
+   "flagged": false,
+   "kills": 18,
+   "n_matches": 14,
+   "player_id": "p_900137",
+   "rule_version": 1,
+   "score": 1.9364916731037085
+  },
+  "p_900138": {
+   "expected_kills": 7.2,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 8,
+   "player_id": "p_900138",
+   "rule_version": 1,
+   "score": 0.75
+  },
+  "p_900139": {
+   "expected_kills": 8.8,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 10,
+   "player_id": "p_900139",
+   "rule_version": 1,
+   "score": -1.0552897060221726
+  },
+  "p_900140": {
+   "expected_kills": 13.6,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 13,
+   "player_id": "p_900140",
+   "rule_version": 1,
+   "score": -0.48507125007266594
+  },
+  "p_900141": {
+   "expected_kills": 9.8,
+   "flagged": false,
+   "kills": 8,
+   "n_matches": 10,
+   "player_id": "p_900141",
+   "rule_version": 1,
+   "score": -0.6428571428571429
+  },
+  "p_900142": {
+   "expected_kills": 7.6,
+   "flagged": false,
+   "kills": 11,
+   "n_matches": 8,
+   "player_id": "p_900142",
+   "rule_version": 1,
+   "score": 1.3788820796114816
+  },
+  "p_900143": {
+   "expected_kills": 16.0,
+   "flagged": false,
+   "kills": 24,
+   "n_matches": 15,
+   "player_id": "p_900143",
+   "rule_version": 1,
+   "score": 2.23606797749979
+  },
+  "p_900144": {
+   "expected_kills": 11.6,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 9,
+   "player_id": "p_900144",
+   "rule_version": 1,
+   "score": -0.8534918135881966
+  },
+  "p_900145": {
+   "expected_kills": 8.6,
+   "flagged": false,
+   "kills": 4,
+   "n_matches": 10,
+   "player_id": "p_900145",
+   "rule_version": 1,
+   "score": -1.7537335588249536
+  },
+  "p_900146": {
+   "expected_kills": 12.2,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 11,
+   "player_id": "p_900146",
+   "rule_version": 1,
+   "score": -1.0242950394631678
+  },
+  "p_900147": {
+   "expected_kills": 9.2,
+   "flagged": false,
+   "kills": 11,
+   "n_matches": 11,
+   "player_id": "p_900147",
+   "rule_version": 1,
+   "score": 0.6634888026970371
+  },
+  "p_900148": {
+   "expected_kills": 9.6,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 8,
+   "player_id": "p_900148",
+   "rule_version": 1,
+   "score": -1.6598820239201741
+  },
+  "p_900149": {
+   "expected_kills": 9.2,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 12,
+   "player_id": "p_900149",
+   "rule_version": 1,
+   "score": -1.179535649239177
+  },
+  "p_900150": {
+   "expected_kills": 14.4,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 12,
+   "player_id": "p_900150",
+   "rule_version": 1,
+   "score": -1.590990257669732
+  },
+  "p_900151": {
+   "expected_kills": 12.6,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 16,
+   "player_id": "p_900151",
+   "rule_version": 1,
+   "score": -1.1338934190276817
+  },
+  "p_900152": {
+   "expected_kills": 12.8,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 15,
+   "player_id": "p_900152",
+   "rule_version": 1,
+   "score": 0.0625
+  },
+  "p_900153": {
+   "expected_kills": 6.4,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 9,
+   "player_id": "p_900153",
+   "rule_version": 1,
+   "score": -0.1767766952966369
+  },
+  "p_900154": {
+   "expected_kills": 9.8,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 8,
+   "player_id": "p_900154",
+   "rule_version": 1,
+   "score": -1.3571428571428572
+  },
+  "p_900155": {
+   "expected_kills": 9.8,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 9,
+   "player_id": "p_900155",
+   "rule_version": 1,
+   "score": 1.1428571428571428
+  },
+  "p_900156": {
+   "expected_kills": 12.8,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 11,
+   "player_id": "p_900156",
+   "rule_version": 1,
+   "score": -0.25
+  },
+  "p_900157": {
+   "expected_kills": 19.4,
+   "flagged": false,
+   "kills": 24,
+   "n_matches": 16,
+   "player_id": "p_900157",
+   "rule_version": 1,
+   "score": 1.1676480899036619
+  },
+  "p_900158": {
+   "expected_kills": 12.0,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 13,
+   "player_id": "p_900158",
+   "rule_version": 1,
+   "score": -1.613743060919757
+  },
+  "p_900159": {
+   "expected_kills": 14.4,
+   "flagged": false,
+   "kills": 19,
+   "n_matches": 16,
+   "player_id": "p_900159",
+   "rule_version": 1,
+   "score": 1.355287997274216
+  },
+  "p_900160": {
+   "expected_kills": 8.4,
+   "flagged": false,
+   "kills": 14,
+   "n_matches": 9,
+   "player_id": "p_900160",
+   "rule_version": 1,
+   "score": 2.160246899469287
+  },
+  "p_900161": {
+   "expected_kills": 15.0,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 13,
+   "player_id": "p_900161",
+   "rule_version": 1,
+   "score": -1.4433756729740643
+  },
+  "p_900162": {
+   "expected_kills": 4.6,
+   "flagged": false,
+   "kills": 4,
+   "n_matches": 6,
+   "player_id": "p_900162",
+   "rule_version": 1,
+   "score": -0.31277162108561213
+  },
+  "p_900163": {
+   "expected_kills": 9.2,
+   "flagged": false,
+   "kills": 4,
+   "n_matches": 8,
+   "player_id": "p_900163",
+   "rule_version": 1,
+   "score": -1.9167454300136628
+  },
+  "p_900164": {
+   "expected_kills": 12.2,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 11,
+   "player_id": "p_900164",
+   "rule_version": 1,
+   "score": -0.7042028396309279
+  },
+  "p_900165": {
+   "expected_kills": 5.8,
+   "flagged": false,
+   "kills": 8,
+   "n_matches": 8,
+   "player_id": "p_900165",
+   "rule_version": 1,
+   "score": 1.0213243599737853
+  },
+  "p_900166": {
+   "expected_kills": 6.0,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 7,
+   "player_id": "p_900166",
+   "rule_version": 1,
+   "score": 0.0
+  },
+  "p_900167": {
+   "expected_kills": 5.6,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 5,
+   "player_id": "p_900167",
+   "rule_version": 1,
+   "score": 3.023715784073818
+  },
+  "p_900168": {
+   "expected_kills": 11.6,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 12,
+   "player_id": "p_900168",
+   "rule_version": 1,
+   "score": 0.45957251500902896
+  },
+  "p_900169": {
+   "expected_kills": 11.4,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 11,
+   "player_id": "p_900169",
+   "rule_version": 1,
+   "score": -0.4635863249727653
+  },
+  "p_900170": {
+   "expected_kills": 8.0,
+   "flagged": true,
+   "kills": 21,
+   "n_matches": 10,
+   "player_id": "p_900170",
+   "rule_version": 1,
+   "score": 5.138701197773616
+  },
+  "p_900171": {
+   "expected_kills": 11.8,
+   "flagged": false,
+   "kills": 8,
+   "n_matches": 13,
+   "player_id": "p_900171",
+   "rule_version": 1,
+   "score": -1.2367946543178268
+  },
+  "p_900172": {
+   "expected_kills": 7.8,
+   "flagged": false,
+   "kills": 3,
+   "n_matches": 8,
+   "player_id": "p_900172",
+   "rule_version": 1,
+   "score": -1.9215378456610457
+  },
+  "p_900173": {
+   "expected_kills": 8.6,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 9,
+   "player_id": "p_900173",
+   "rule_version": 1,
+   "score": -0.9912407071619304
+  },
+  "p_900174": {
+   "expected_kills": 2.6,
+   "flagged": false,
+   "kills": 3,
+   "n_matches": 4,
+   "player_id": "p_900174",
+   "rule_version": 1,
+   "score": 0.2773500981126146
+  },
+  "p_900175": {
+   "expected_kills": 6.0,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 6,
+   "player_id": "p_900175",
+   "rule_version": 1,
+   "score": -0.45643546458763845
+  },
+  "p_900176": {
+   "expected_kills": 11.0,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 10,
+   "player_id": "p_900176",
+   "rule_version": 1,
+   "score": -0.337099931231621
+  },
+  "p_900177": {
+   "expected_kills": 7.6,
+   "flagged": false,
+   "kills": 8,
+   "n_matches": 6,
+   "player_id": "p_900177",
+   "rule_version": 1,
+   "score": 0.16222142113076254
+  },
+  "p_900178": {
+   "expected_kills": 13.0,
+   "flagged": false,
+   "kills": 17,
+   "n_matches": 15,
+   "player_id": "p_900178",
+   "rule_version": 1,
+   "score": 1.2403473458920846
+  },
+  "p_900179": {
+   "expected_kills": 6.8,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 7,
+   "player_id": "p_900179",
+   "rule_version": 1,
+   "score": -0.3429971702850177
+  },
+  "p_900180": {
+   "expected_kills": 12.8,
+   "flagged": false,
+   "kills": 16,
+   "n_matches": 13,
+   "player_id": "p_900180",
+   "rule_version": 1,
+   "score": 1.0
+  },
+  "p_900181": {
+   "expected_kills": 10.0,
+   "flagged": false,
+   "kills": 9,
+   "n_matches": 13,
+   "player_id": "p_900181",
+   "rule_version": 1,
+   "score": -0.3535533905932738
+  },
+  "p_900182": {
+   "expected_kills": 14.2,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 14,
+   "player_id": "p_900182",
+   "rule_version": 1,
+   "score": -1.246120741103546
+  },
+  "p_900183": {
+   "expected_kills": 6.0,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 5,
+   "player_id": "p_900183",
+   "rule_version": 1,
+   "score": -0.45643546458763845
+  },
+  "p_900184": {
+   "expected_kills": 7.8,
+   "flagged": false,
+   "kills": 5,
+   "n_matches": 7,
+   "player_id": "p_900184",
+   "rule_version": 1,
+   "score": -1.12089707663561
+  },
+  "p_900185": {
+   "expected_kills": 10.2,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 11,
+   "player_id": "p_900185",
+   "rule_version": 1,
+   "score": 0.6301260378126045
+  },
+  "p_900186": {
+   "expected_kills": 11.4,
+   "flagged": false,
+   "kills": 13,
+   "n_matches": 10,
+   "player_id": "p_900186",
+   "rule_version": 1,
+   "score": 0.5298129428260175
+  },
+  "p_900187": {
+   "expected_kills": 13.6,
+   "flagged": false,
+   "kills": 12,
+   "n_matches": 14,
+   "player_id": "p_900187",
+   "rule_version": 1,
+   "score": -0.48507125007266594
+  },
+  "p_900188": {
+   "expected_kills": 9.8,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 11,
+   "player_id": "p_900188",
+   "rule_version": 1,
+   "score": -1.3571428571428572
+  },
+  "p_900189": {
+   "expected_kills": 6.2,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 7,
+   "player_id": "p_900189",
+   "rule_version": 1,
+   "score": -0.08980265101338746
+  },
+  "p_900190": {
+   "expected_kills": 12.4,
+   "flagged": true,
+   "kills": 25,
+   "n_matches": 12,
+   "player_id": "p_900190",
+   "rule_version": 1,
+   "score": 4.000504000506001
+  },
+  "p_900191": {
+   "expected_kills": 9.6,
+   "flagged": false,
+   "kills": 11,
+   "n_matches": 10,
+   "player_id": "p_900191",
+   "rule_version": 1,
+   "score": 0.5051814855409226
+  },
+  "p_900192": {
+   "expected_kills": 13.8,
+   "flagged": false,
+   "kills": 11,
+   "n_matches": 15,
+   "player_id": "p_900192",
+   "rule_version": 1,
+   "score": -0.8427009716003844
+  },
+  "p_900193": {
+   "expected_kills": 2.8,
+   "flagged": false,
+   "kills": 0,
+   "n_matches": 3,
+   "player_id": "p_900193",
+   "rule_version": 1,
+   "score": -1.8708286933869707
+  },
+  "p_900194": {
+   "expected_kills": 13.4,
+   "flagged": false,
+   "kills": 22,
+   "n_matches": 13,
+   "player_id": "p_900194",
+   "rule_version": 1,
+   "score": 2.6266430536605623
+  },
+  "p_900195": {
+   "expected_kills": 19.6,
+   "flagged": false,
+   "kills": 23,
+   "n_matches": 18,
+   "player_id": "p_900195",
+   "rule_version": 1,
+   "score": 0.8586296628693791
+  },
+  "p_900196": {
+   "expected_kills": 8.2,
+   "flagged": false,
+   "kills": 6,
+   "n_matches": 7,
+   "player_id": "p_900196",
+   "rule_version": 1,
+   "score": -0.8589556903873333
+  },
+  "p_900197": {
+   "expected_kills": 5.2,
+   "flagged": false,
+   "kills": 1,
+   "n_matches": 5,
+   "player_id": "p_900197",
+   "rule_version": 1,
+   "score": -2.0592194189509323
+  },
+  "p_900198": {
+   "expected_kills": 8.0,
+   "flagged": false,
+   "kills": 10,
+   "n_matches": 7,
+   "player_id": "p_900198",
+   "rule_version": 1,
+   "score": 0.7905694150420949
+  },
+  "p_900199": {
+   "expected_kills": 11.4,
+   "flagged": false,
+   "kills": 7,
+   "n_matches": 10,
+   "player_id": "p_900199",
+   "rule_version": 1,
+   "score": -1.4569855927715483
+  }
+ },
+ "players": [
+  "p_900000",
+  "p_900001",
+  "p_900002",
+  "p_900003",
+  "p_900004",
+  "p_900005",
+  "p_900006",
+  "p_900007",
+  "p_900008",
+  "p_900009",
+  "p_900010",
+  "p_900011",
+  "p_900012",
+  "p_900013",
+  "p_900014",
+  "p_900015",
+  "p_900016",
+  "p_900017",
+  "p_900018",
+  "p_900019",
+  "p_900020",
+  "p_900021",
+  "p_900022",
+  "p_900023",
+  "p_900024",
+  "p_900025",
+  "p_900026",
+  "p_900027",
+  "p_900028",
+  "p_900029",
+  "p_900030",
+  "p_900031",
+  "p_900032",
+  "p_900033",
+  "p_900034",
+  "p_900035",
+  "p_900036",
+  "p_900037",
+  "p_900038",
+  "p_900039",
+  "p_900040",
+  "p_900041",
+  "p_900042",
+  "p_900043",
+  "p_900044",
+  "p_900045",
+  "p_900046",
+  "p_900047",
+  "p_900048",
+  "p_900049",
+  "p_900050",
+  "p_900051",
+  "p_900052",
+  "p_900053",
+  "p_900054",
+  "p_900055",
+  "p_900056",
+  "p_900057",
+  "p_900058",
+  "p_900059",
+  "p_900060",
+  "p_900061",
+  "p_900062",
+  "p_900063",
+  "p_900064",
+  "p_900065",
+  "p_900066",
+  "p_900067",
+  "p_900068",
+  "p_900069",
+  "p_900070",
+  "p_900071",
+  "p_900072",
+  "p_900073",
+  "p_900074",
+  "p_900075",
+  "p_900076",
+  "p_900077",
+  "p_900078",
+  "p_900079",
+  "p_900080",
+  "p_900081",
+  "p_900082",
+  "p_900083",
+  "p_900084",
+  "p_900085",
+  "p_900086",
+  "p_900087",
+  "p_900088",
+  "p_900089",
+  "p_900090",
+  "p_900091",
+  "p_900092",
+  "p_900093",
+  "p_900094",
+  "p_900095",
+  "p_900096",
+  "p_900097",
+  "p_900098",
+  "p_900099",
+  "p_900100",
+  "p_900101",
+  "p_900102",
+  "p_900103",
+  "p_900104",
+  "p_900105",
+  "p_900106",
+  "p_900107",
+  "p_900108",
+  "p_900109",
+  "p_900110",
+  "p_900111",
+  "p_900112",
+  "p_900113",
+  "p_900114",
+  "p_900115",
+  "p_900116",
+  "p_900117",
+  "p_900118",
+  "p_900119",
+  "p_900120",
+  "p_900121",
+  "p_900122",
+  "p_900123",
+  "p_900124",
+  "p_900125",
+  "p_900126",
+  "p_900127",
+  "p_900128",
+  "p_900129",
+  "p_900130",
+  "p_900131",
+  "p_900132",
+  "p_900133",
+  "p_900134",
+  "p_900135",
+  "p_900136",
+  "p_900137",
+  "p_900138",
+  "p_900139",
+  "p_900140",
+  "p_900141",
+  "p_900142",
+  "p_900143",
+  "p_900144",
+  "p_900145",
+  "p_900146",
+  "p_900147",
+  "p_900148",
+  "p_900149",
+  "p_900150",
+  "p_900151",
+  "p_900152",
+  "p_900153",
+  "p_900154",
+  "p_900155",
+  "p_900156",
+  "p_900157",
+  "p_900158",
+  "p_900159",
+  "p_900160",
+  "p_900161",
+  "p_900162",
+  "p_900163",
+  "p_900164",
+  "p_900165",
+  "p_900166",
+  "p_900167",
+  "p_900168",
+  "p_900169",
+  "p_900170",
+  "p_900171",
+  "p_900172",
+  "p_900173",
+  "p_900174",
+  "p_900175",
+  "p_900176",
+  "p_900177",
+  "p_900178",
+  "p_900179",
+  "p_900180",
+  "p_900181",
+  "p_900182",
+  "p_900183",
+  "p_900184",
+  "p_900185",
+  "p_900186",
+  "p_900187",
+  "p_900188",
+  "p_900189",
+  "p_900190",
+  "p_900191",
+  "p_900192",
+  "p_900193",
+  "p_900194",
+  "p_900195",
+  "p_900196",
+  "p_900197",
+  "p_900198",
+  "p_900199"
+ ],
+ "seed": 611,
+ "written_at": "2026-12-24T14:46:40+00:00"
+}

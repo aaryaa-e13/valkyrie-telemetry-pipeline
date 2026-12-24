@@ -4231,4 +4231,37 @@ On `7d6e1b1`. The measurement came last, after everything else was green, and ra
 - **"0 of 1,880" does not mean "never".** With 0 cases in 1,880, up to about 0.16 % would still fit (the "rule of three": 3 divided by 1,880).
 - **What this proves:** that the measuring works, from the simulator through the real SQL. Our cheaters and our honest players are invented by the same author, so
   it says nothing about how the rule would do in a real game.
-- **Not done yet:** a run through Kafka, Spark and gold (6b.5). It needs a new Spark image, and the Spark suite green on GitHub first.
+- **What was missing then:** a run through Kafka, Spark and gold. It is D6b.5.
+
+### D6b.5 Slice 6b.5: one live run, with every row written down before it (2026-12-24)
+- **The question:** do the flags come out the same when the events go through Kafka, Spark, Delta and gold? So far they were tested in scratch databases only.
+- **The forecast came first** (14:46:40 UTC; the first message was sent at 14:47:20): the run's own events, put next to the live lake's events in a scratch database, and
+  the real dbt models over both. Its checksum was noted before sending: `aac7a7bc42175d58`...
+- **Why the forecast can be exact:** seed 611 gives the same matches, players and kills at any time; only the clock times differ, and the score does not use them. The run
+  was sent while the job was stopped. So it was one batch, and no event of it could be late.
+
+| | Before | Forecast | Found |
+|---|---|---|---|
+| Kafka, all messages ever sent; bronze | 18,134 | 23,506 | 23,506 |
+| Silver | 15,446 | 20,818 | 20,818 |
+| Late events; dead letters | 1,697; 1,059 | the same | the same |
+| `gold.match_results`, `marts.fct_match` | 749 | 949 | 949 |
+| `marts.fct_player_match` | 3,357 | 5,357 | 5,357 |
+| `marts.player_flags` | 0 | 228 | 228, no row different |
+| `ops.flag_changes` | 0 | 5 | 5 |
+
+- **Against the manifest:** 5 of 8 cheaters flagged, 0 of 192 honest players. That is less than the 75.8 % of the measurement, and with 8 cheaters it says little: the
+  three who were missed scored 2.8, 3.0 and 3.8, and the limit is 4. The limit stays.
+- **"Before: 0" for `player_flags`:** the live warehouse was built by Phase 6's code, which has no such table. 28 of the 228 rows belong to older players; none is flagged.
+- **`make verify LAYER=all VERIFY_ARGS=--gold` with Postgres stopped: PASS.** 5,372 of 5,372 ids found, 0 twice, 0 late; every rule green but R15, which is about bad copies, and this run sent
+  none. The lake was backed up before (16,273 files, every checksum compared).
+- **What this does not show:** the forecast uses the same SQL as the live run. A rule that is calculated wrongly would be wrong in both. That side is covered by D6b.2 and D6b.4.
+
+**The final gate, at `94abaaf`:**
+
+| Check | Result |
+|---|---|
+| Lint; unit tests in UTC and in Kolkata time | ok; 1618 passed in both |
+| `make test-warehouse` | 140 passed |
+| `make test-warehouse-kills` | 13 of 13 healed |
+| Planted faults | 20 of 20 red (flags, history, measuring, clean-up), 7 of 7 red (simulator, manifest) |

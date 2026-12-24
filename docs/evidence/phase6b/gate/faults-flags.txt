@@ -1,0 +1,20 @@
+A share 1 in 4 instead of 1 in 5 | RED | 1 failed, 4 deselected in 13.75s | test_the_hand_written_scores
+B incomplete matches count too | RED | 1 failed, 4 deselected in 13.83s | test_the_hand_written_scores
+C unknown blue players count too | RED | 1 failed, 4 deselected in 13.85s | test_the_hand_written_scores
+c unknown red players count too | RED | 1 failed, 4 deselected in 13.84s | test_the_hand_written_scores
+2 a sixth unknown pick does not matter | RED | 1 failed, 4 deselected in 14.21s | test_the_hand_written_scores
+D built incrementally, forgets changed matches | RED | 2 deselected, 3 errors in 54.99s | test_after_each_load_as_from_nothing[1], test_after_each_load_as_from_nothing[2], test_after_each_load_as_from_nothing[3]
+E a score of exactly 4 is no flag | RED | 1 failed, 4 deselected in 13.45s | test_the_hand_written_scores
+F two matches are enough | RED | 1 failed, 4 deselected in 13.49s | test_the_hand_written_scores
+G the model knows the manifest's word | RED | 1 failed, 4 deselected in 0.14s | test_the_dbt_project_knows_nothing_of_the_manifest
+H release without the history | RED | 1 failed, 3 deselected in 14.14s | test_a_flag_comes_goes_and_comes_back_with_a_kill_in_between
+I the history is not in the release's transaction | RED | 1 failed, 3 deselected in 27.14s | test_a_flag_comes_goes_and_comes_back_with_a_kill_in_between
+J released flags are not remembered | RED | 1 failed, 3 deselected in 13.79s | test_a_flag_comes_goes_and_comes_back_with_a_kill_in_between
+K a rebuild forgets the history | RED | 1 failed, 3 deselected in 12.39s | test_a_rebuild_keeps_the_history
+k a rebuild forgets the released flags | RED | 1 failed, 3 deselected in 12.33s | test_a_rebuild_keeps_the_history
+L nobody cheats, and that is called reached | RED | 3 failed, 3 passed, 3 deselected in 9.66s | test_the_two_fixed_numbers[cheaters3-honest3-2-nothing, test_the_two_fixed_numbers[cheaters4-honest4-2-nothing, test_without_cheaters_there_is_nothing_to_measure
+M a player without a row counts as found | RED | 1 failed, 8 deselected in 9.91s | test_who_plays_too_seldom_is_not_found_through_the_whole_script
+O leftovers stay | RED | 1 failed, 1 passed in 4.24s | test_a_killed_runs_database_goes_and_a_living_ones_stays
+P leftovers: living processes too | RED | 1 failed, 1 passed in 2.08s | test_a_killed_runs_database_goes_and_a_living_ones_stays
+Q leftovers: every wh_test_ name | RED | 1 failed, 1 passed in 1.93s | test_another_kind_of_name_stays
+N the reader gets no right on new tables | RED | 1 failed, 23 deselected in 21.90s | test_the_reader_reads_marts_and_ops_after_the_second_build

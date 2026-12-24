@@ -1,0 +1,22 @@
+commit 7d6e1b1, 2026-12-24T05:07:42Z
+
+Seeds 101-110, about 10 matches per player, 53,799 events
+
+| Score at least | Cheaters found | Honest players flagged | Better players flagged | Of all flags, right |
+|---|---|---|---|---|
+| 2 | 116 of 120 (96.67%) | 35 of 1880 (1.86%) | - | 77% |
+| 3 | 111 of 120 (92.50%) | 2 of 1880 (0.11%) | - | 98% |
+| 4 | 91 of 120 (75.83%) | 0 of 1880 (0.00%) | - | 100% |
+| 5 | 63 of 120 (52.50%) | 0 of 1880 (0.00%) | - | 100% |
+
+The same seeds, 1 in 10 honest players is better, about 20 matches per player, 107,847 events
+
+| Score at least | Cheaters found | Honest players flagged | Better players flagged | Of all flags, right |
+|---|---|---|---|---|
+| 2 | 120 of 120 (100.00%) | 10 of 1697 (0.59%) | 34 of 183 (18.58%) | 73% |
+| 3 | 120 of 120 (100.00%) | 1 of 1697 (0.06%) | 12 of 183 (6.56%) | 90% |
+| 4 | 119 of 120 (99.17%) | 0 of 1697 (0.00%) | 3 of 183 (1.64%) | 98% |
+| 5 | 112 of 120 (93.33%) | 0 of 1697 (0.00%) | 1 of 183 (0.55%) | 99% |
+
+REACHED: found 91 of 120 cheaters (75.8%, wanted at least 65%); flagged 0 of 1880 honest players (0.00%, allowed 0.2%)
+seconds: 37

@@ -1,0 +1,24 @@
+14:47:26
+mkdir -p data data/status data/lake/gold manifests
+ Image valkyrie-spark:dev Building 
+ Image valkyrie-spark:dev Built 
+docker compose --profile spark up -d spark
+ Container valkyrie-kafka Running 
+ Container valkyrie-spark Recreate 
+ Container valkyrie-spark Recreated 
+ Container valkyrie-kafka Waiting 
+ Container valkyrie-kafka Healthy 
+ Container valkyrie-spark Starting 
+ Container valkyrie-spark Started 
+spark-up exit 0
+{"read_after_s": 81, "bronze": {"batch_id": 593, "num_input_rows": 5372, "trigger_ms": 5508}, "silver": {"batch_id": 492, "num_input_rows": 5372, "trigger_ms": 20647}}
+wait exit 0
+valkyrie-spark 1.797GiB / 3GiB
+valkyrie-postgres 49.41MiB / 512MiB
+valkyrie-kafka 617.3MiB / 1GiB
+docker compose --profile spark stop spark
+ Container valkyrie-spark Stopping 
+ Container valkyrie-spark Stopped 
+spark-stop exit 0
+job: exited, exit 0, OOMKilled false
+14:48:55
