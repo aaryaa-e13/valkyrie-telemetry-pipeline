@@ -892,12 +892,15 @@ At `f42a811`, 24 December 2026 (`docs/evidence/phase8/gate/`):
 | DAG tests; real DAG runs, one of them against the real `make verify` | 14 passed; 9 passed |
 | Warehouse tests, with the exporter's login that is refused on every planted write | 167 passed |
 | The Spark suite and the 18 kills of Phase 7 | not run again: nothing under `streaming/`, `common/`, `warehouse/` or `airflow/` and nothing in the Spark image has changed since |
+| A fresh clone at `961498e`, with the commands of this README only | exit 0 at every step; 1793 tests passed; monitoring and dashboards up and down again. The Python packages came from this laptop's cache |
 
 ### Known limits (Phase 8)
 
 - **15 seconds of sight.** A fault that is shorter than one look can be missed.
 - **"Oldest waiting message" is up to 15 s too low,** and starts again when the exporter does.
 - **One laptop, one small lake.** Two hours are no month: the SLOs say how this run went.
+- **Start the monitoring from one folder only.** A second copy of the project uses the same containers and the same history. After the fresh clone `DeadLetters` fired for 1,216 old messages (D8.6).
+- **`make monitor-status` can show an alert that is over** for up to 5 minutes after a restart of the monitoring.
 
 ## Real-data check (research, not part of the pipeline)
 

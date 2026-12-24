@@ -1294,3 +1294,11 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Why:** the first kill came after batch 567 had written its 3 rows into silver and before it had written its note. The next try read the same 3, found them there and inserted none, as designed in Phase 2 (D2.3). Silver grew by exactly 1,568.
 - **Fix: none needed.** But my first draft of D8.5 named a cause that I had not looked up ("read twice from Kafka"). It was wrong, and the batch's own note showed it.
 - **Lesson:** a difference of 3 in 1,568 deserves a look, also when verify is green. And look first, then write the reason.
+
+### The fresh clone caused a false alarm in the real monitoring
+- **What happened:** after the fresh clone I started the monitoring from the real folder again, and `DeadLetters` fired: "about 1.251k messages were refused in the last 10 minutes". Nobody had sent anything.
+- **Why:** the clone uses the same containers and the same volume as the real folder. For 75 seconds Prometheus noted the clone's empty lake: 0 refused messages, after 1,216. Back in the real folder the number was 1,216 again, and that
+  looked like new ones.
+- **Checked:** I wrote down when the alarm had to end if this was the reason (10 minutes after the step, 23:56:10 UTC). It ended at 23:55:20. The reason holds, my time was 50 s wrong: what counts is the clone's last "0", noted at 23:45:20, and not the step after it.
+- **Fix: none in the code;** it is a limit in the README (D8.6).
+- **Lesson:** a test in a new folder is not a test in a new world. What has a fixed name is shared.

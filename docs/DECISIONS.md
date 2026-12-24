@@ -4592,3 +4592,12 @@ its own evidence, it fired within its waiting time plus 60 s, it cleared after t
 - **`JobMemoryHigh` fired three times, on a real high for once** (22:04, 22:22 and 22:45 UTC), and each time cleared by itself or by the kill. It was not a planned fault, so it is no proof in the sense of D8.4, but it is not only
   planted numbers any more. No other alert fired; `JobDown` waits 60 s and the job was back in 4 s.
 - **Not done about it here:** more memory or a smaller heap would change what was measured. It comes first in the next phase, because Phase 5 adds a module to this same job.
+### D8.6 Slice 8.6: the final gate, and what the fresh clone did to the monitoring (2026-12-24)
+- **Gate at `f42a811`: green** (README, "The final gate (Phase 8)"). The Spark suite and the 18 kills of Phase 7 did not run again, because nothing that they use has changed. The nine tests with real DAG runs did: one of them calls
+  the real `make verify`, and Phase 8 changed that command.
+- **The fresh clone at `961498e`: green,** with the commands of the README only. `make monitor-status` said "source job: SILENT" there, and `MonitoringBlind` fired. Right: a new folder has no job.
+- **But the clone wrote into the real history.** Containers and volumes have fixed names, so that there is only one Kafka and one Postgres on this laptop, whatever the folder. Prometheus is one of them. For 75 seconds it noted the clone's
+  empty lake: refused messages 1,216, 0, 1,216. When the real folder was back, `DeadLetters` took the last step for 1,216 new ones: a false alarm.
+- **Checked by a prediction:** if that is the reason, it clears by itself 10 minutes after the last step, at 23:56:10 UTC. It ended at 23:55:20. The reason holds, my time was 50 s wrong: what counts is the clone's last "0", noted at 23:45:20, and not the step after it.
+- **Not changed.** Only somebody who starts the monitoring from a second folder sees this. A name of its own per folder would allow two Prometheus on the same port. It stands in the README's limits.
+- **`make monitor-status` can show an alert that is over,** for up to 5 minutes after a restart of Prometheus, because it reads the last known value.

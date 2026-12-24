@@ -59,3 +59,12 @@ By design an alert fires after its rule's time; then come up to 60 s for scrape,
 - **Clean, Released:** as expected; "Released" says "met" and means nothing.
 - Kafka, bronze and silver grew by 1,568 each. The dashboard says 1,565 on time and 3 seen before: the first kill came after batch 567 had written its 3 rows and before its note, so the next try found them there. I had not thought of this.
 - Verify passed.
+
+# Two alerts after the fresh clone, written 23:49 UTC, while they fire
+- The fresh clone used the same containers and the same Prometheus history as the real folder, with an empty lake. So the number of refused messages went 1,216, 0, 1,216, and `DeadLetters` takes the last step for 1,216 new ones.
+- **If that is the reason,** it clears by itself about 10 minutes after the last step, at 23:56:10, give or take half a minute.
+- `MonitoringBlind` was right in the clone (there is no job). Here Prometheus' own list of rules does not have it any more; `make monitor-status` shows it for up to 5 minutes after the stop of 23:45:31, so until about 23:50:30.
+
+## Afterwards (23:56 UTC)
+- `MonitoringBlind` left the list at 23:50:27, as written down.
+- `DeadLetters` cleared by itself at 23:55:20, 50 s before my time and outside my half minute. I had counted from the step up. The rule looks back 10 minutes, so what counts is the clone's last "0", noted at 23:45:20.174. That fits to the second.
