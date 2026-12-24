@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
@@ -30,7 +32,7 @@ from tests.warehouse.pipelines import (
     without_load_ids,
 )
 from tests.warehouse.test_loader_refusals import LATE, SILVER, another_id
-from warehouse.pipeline import PIPELINE_LOCK
+from warehouse.pipeline import PIPELINE_LOCK, Run
 
 
 @pytest.fixture(scope="module")
@@ -232,6 +234,26 @@ def test_a_reader_of_a_mart_ends_the_run_with_advice(names: tuple[str, ...], sto
     assert (r.code, r.last["status"]) == (0, "released"), r
 
 
+def test_the_advice_names_only_sessions_that_somebody_can_close(at2: dict[str, Any]) -> None:
+    """Postgres' own processes have transactions too: autovacuum was named once, without a user
+    or a name. Here it is the helper of a parallel query, because that one comes when called."""
+    app = "a forgotten window"
+    helper = "-c max_parallel_workers_per_gather=1 -c debug_parallel_query=on"
+    with (ThreadPoolExecutor(1) as pool, psycopg.connect(**at2, autocommit=True) as conn,
+          psycopg.connect(**at2, autocommit=True, application_name=app, options=helper) as reader):
+        reading = pool.submit(reader.execute, "select pg_sleep(30) from marts.dim_patch limit 1")
+        until, seen = time.monotonic() + 10, 0
+        while seen != 2 and time.monotonic() < until:
+            seen = len(conn.execute("select from pg_stat_activity where datname = "
+                                    "current_database() and application_name = %s "
+                                    "and xact_start is not null", (app,)).fetchall())
+        named = Run(conn, at2, Path()).blocked().more["open_transactions"]
+        reader.cancel()
+        with pytest.raises(psycopg.errors.QueryCanceled):
+            reading.result()
+    assert (seen, [x["application_name"] for x in named]) == (2, [app])
+
+
 def test_the_sql_files_run_again_if_one_changed_or_a_schema_is_gone(
         at2: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     files = tmp_path / "sql"
@@ -308,7 +330,9 @@ def as_reader(db: dict[str, Any], statement: str) -> str:
 
 
 def test_the_reader_reads_marts_and_ops_after_the_second_build(newer: dict[str, Any]) -> None:
-    names = [f"marts.{t}" for t in TABLES] + ["ops.status", "ops.releases", "ops.builds"]
+    names = [f"marts.{t}" for t in TABLES] + ["ops.status", "ops.releases", "ops.builds",
+                                              "ops.flag_changes", "ops.released_flags"]
+    assert "marts.player_flags" in names
     assert {n: as_reader(newer, f"select * from {n}") for n in names} == dict.fromkeys(
         names, "allowed")
 
@@ -321,6 +345,8 @@ def test_the_reader_reads_no_events_and_writes_nowhere(newer: dict[str, Any]) ->
         "create temporary table x (n int)", "create schema x",
         "insert into marts.dim_patch values ('1.1', null, null)",
         "update marts.fct_match set n_events = 0", "delete from ops.releases",
+        "update marts.player_flags set flagged = false", "delete from ops.flag_changes",
+        "insert into ops.released_flags values ('p', 1, 1, true, 1)",
         "truncate marts.fct_match", "drop table marts.dim_patch"]
     assert {s: as_reader(newer, s) for s in statements} == dict.fromkeys(statements, "denied")
 

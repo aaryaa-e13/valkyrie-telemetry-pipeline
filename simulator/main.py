@@ -40,7 +40,7 @@ from common.logging_setup import setup_logging
 from simulator import corrupt
 from simulator.config import PACE_REALTIME, PACES, SimulatorConfig, load_config
 from simulator.events import GameEvent
-from simulator.generator import generate_events
+from simulator.generator import generate_events, planted_cheating
 from simulator.manifest import build_manifest, find_manifests_for_seed, write_manifest
 from simulator.producer import EventProducer
 from simulator.schedule import (
@@ -364,6 +364,7 @@ def run(
         copies_delivered=tracker.copies_delivered,
         bad_copies=copies if cfg.bad_copy_fraction > 0 else None,
         bad_copy_offsets=tracker.copy_offsets,
+        cheating=planted_cheating(cfg, events),
     )
     path = write_manifest(manifest, cfg.manifest_dir)
 

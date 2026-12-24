@@ -142,7 +142,7 @@ def test_manifest_writes_offsets_with_string_partition_keys() -> None:
         partitions_by_match=tracker.partitions_by_match,
         offsets_by_partition=tracker.offsets_by_partition,
     )
-    assert m["manifest_version"] == 6   # v6 since slice 8b (v5: copies null when off)
+    assert m["manifest_version"] == 7   # v7 since Phase 6b (v5: copies null when off)
     assert (m["duplicates"], m["shuffle"], m["bad_copies"]) == (None, None, None)
     assert set(m["kafka_offsets"]) == {"0", "1"}
     assert sum(o["count"] for o in m["kafka_offsets"].values()) == len(events)
@@ -180,7 +180,7 @@ def _v3(
 def test_v3_pacing_section_records_settings_bands_and_measurements() -> None:
     m, plan = _v3(pace="realtime", time_scale=10.0, late_too_late_share=0.5,
                   assumed_watermark_s=20.0)
-    assert m["manifest_version"] == 6
+    assert m["manifest_version"] == 7
     assert m["pacing"] == {
         "mode": "realtime",
         "time_scale": 10.0,

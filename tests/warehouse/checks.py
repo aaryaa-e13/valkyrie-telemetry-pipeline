@@ -1,4 +1,5 @@
-"""E1 and E2 of the Phase 6 plan (section 11). They share no code with the loader (D6.1).
+"""E1 and E2 of the Phase 6 plan (section 11). They share only
+common/delta_log.py with the loader (D6.1).
 
 E1: raw.events holds exactly the rows that are live in the lake at the last load's cut, every
     column. The files are listed from the whole log (adds minus removes, common/delta_log.py),

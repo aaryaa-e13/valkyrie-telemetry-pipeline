@@ -1,0 +1,91 @@
+"""Slice 6b.5: what the live run must give, written down before it, and compared afterwards. Reads the live lake, Kafka and the live
+warehouse; writes only its own JSON file and a scratch database (dropped at the end).
+    .venv/bin/python live_run.py forecast FORECAST.json                 before a message is sent
+    .venv/bin/python live_run.py check FORECAST.json manifests/run_X.json     after make warehouse
+The run is sent while the job is stopped: then it is one batch, and no event of it can be late (late means older than the newest event of EARLIER batches minus 60 s).
+Run it in the folder of the repo that has the live lake. Exit 0: all equal, 1: a difference."""
+import json, os, sys, tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+sys.path.insert(0, os.getcwd())
+import psycopg
+from confluent_kafka import Consumer, TopicPartition
+from e2e.faults_check import table_state
+from simulator.config import load_config
+from simulator.generator import planted_cheating
+from simulator.main import prepare_run
+from tests.warehouse.builds import build, snapshot
+from tests.warehouse.conftest import scratch_database
+from tests.warehouse.pipelines import pipeline, query
+from tests.warehouse.random_matches import event, load_rows
+from warehouse.config import WarehouseConfig
+from warehouse.dbt_run import PROJECT
+LAKE, TOPIC = Path("data/lake"), "game-events"
+TABLES = {"bronze": "bronze/game_events", "silver": "silver/game_events", "late": "silver/late_events", "dead_letter": "silver/dead_letter",
+          "gold.match_results": "gold/match_results", "gold.champion_patch_stats": "gold/champion_patch_stats"}
+MARTS = ("fct_match", "fct_player_match", "champion_patch_stats", "dim_champion", "dim_patch", "dim_player", "player_flags")
+OPS = ("raw.events", "raw.loads", "ops.builds", "ops.releases", "ops.flag_changes")
+
+def count(db, table):
+    there = query(db, f"select to_regclass('{table}') is not null as t")[0]["t"]
+    return query(db, f"select count(*) as n from {table}")[0]["n"] if there else 0
+
+def counts(live):
+    c = Consumer({"bootstrap.servers": "localhost:9092", "group.id": "live-run-only-looks", "enable.auto.commit": False})
+    parts = c.list_topics(TOPIC, timeout=10).topics[TOPIC].partitions
+    high = {p: c.get_watermark_offsets(TopicPartition(TOPIC, p), timeout=10) for p in parts}; c.close()
+    return {"kafka": sum(hi for _, hi in high.values()),          # end offsets: Kafka deletes old messages after some days
+             **{n: table_state(LAKE / p).as_dict()["rows"] for n, p in TABLES.items()},
+            **{f"marts.{t}": count(live, f"marts.{t}") for t in MARTS}, **{t: count(live, t) for t in OPS}}
+
+def plain(rows): return json.loads(json.dumps(rows, default=str))
+
+def flags(db): return {r["player_id"]: r for r in plain(snapshot(db, "", {"player_flags": "player_id"})["player_flags"])}
+
+def forecast(out):
+    live = WarehouseConfig.load().connect_args()
+    before = counts(live)
+    ends = json.loads(Path("data/status/bronze.json").read_text())["last_batch"]["end_offset"]
+    assert sum(ends["game-events"].values() if "game-events" in ends else ends.values()) == before["kafka"], "Kafka holds messages that bronze has not read"
+    cfg = load_config(Path("simulator/config.cheat.yaml"), env={})
+    _, plan = prepare_run(cfg, now=datetime.now(UTC)); events = [p.event for p in plan if p.copy is None]; planted = planted_cheating(cfg, events)
+    n = len(plan); assert n == len(events) == len({e.event_id for e in events})
+    cols = ("player_id", "champion_id", "team", "victim_id", "item_id", "gold", "winning_team", "duration_s")
+    rows = [event(str(e.event_type.value), e.match_id, e.event_time, e.patch_version, e.region, event_id=e.event_id, match_seq=e.match_seq,
+                  **{c: getattr(e, c) for c in cols}) for e in events]
+    with scratch_database() as db, tempfile.TemporaryDirectory() as tmp:
+        r = pipeline(db, LAKE, Path(tmp) / "p", "load", seeds=PROJECT / "seeds"); assert r.code == 0, r
+        now_in_lake = count(db, "raw.events"); assert now_in_lake == before["silver"] + before["late"], "gold's newest cut is not all of silver and late"
+        with psycopg.connect(**db, autocommit=True) as conn: load_rows(conn, 2, rows); conn.execute("analyze raw.events")
+        assert build(db, Path(tmp) / "d", seeds=PROJECT / "seeds") == {}
+        marts = {f"marts.{t}": count(db, f"marts.{t}") for t in MARTS}; all_flags = flags(db)
+    old = {r["player_id"] for r in query(live, "select player_id from ops.released_flags where flagged")} if count(live, "ops.released_flags") else set()
+    flagged = {p for p, r in all_flags.items() if r["flagged"]}
+    players = sorted({e.player_id for e in events if e.event_type.value == "champion_pick"})
+    after = {"kafka": before["kafka"] + n, "bronze": before["bronze"] + n, "silver": before["silver"] + n, "late": before["late"],
+             "dead_letter": before["dead_letter"], "gold.match_results": marts["marts.fct_match"], "gold.champion_patch_stats": marts["marts.champion_patch_stats"],
+             **marts, "raw.events": before["silver"] + before["late"] + n, "raw.loads": before["raw.loads"] + 1, "ops.builds": before["ops.builds"] + 1,
+             "ops.releases": before["ops.releases"] + 1, "ops.flag_changes": before["ops.flag_changes"] + len(flagged ^ old)}
+    Path(out).write_text(json.dumps({"written_at": datetime.now(UTC).isoformat(timespec="seconds"), "seed": cfg.seed, "messages": n, "matches": cfg.num_matches,
+        "players": players, "cheaters": sorted(planted.cheaters), "kills_changed": len(planted.changed), "flagged_of_the_200": sorted(flagged & set(players)),
+        "flagged_others": sorted(flagged - set(players)), "before": before, "after": after, "player_flags": all_flags}, indent=1, sort_keys=True))
+    print(json.dumps({"messages": n, "players": len(players), "cheaters": len(planted.cheaters), "kills_changed": len(planted.changed),
+        "flagged of the 200": len(flagged & set(players)), "of them cheaters": len(flagged & planted.cheaters), "flagged others": len(flagged - set(players)),
+        "changes": {k: [before[k], after[k]] for k in after}}, indent=1)); return 0
+
+def check(file, manifest):
+    f, live = json.loads(Path(file).read_text()), WarehouseConfig.load().connect_args(); m = json.loads(Path(manifest).read_text())["cheating"]; bad = []
+    now, got = counts(live), flags(live)
+    for k, want in f["after"].items():
+        print(f"{k:28} before {f['before'][k]:>8} forecast {want:>8} found {now[k]:>8} {'ok' if now[k] == want else 'DIFFERENT'}"); bad += [k] * (now[k] != want)
+    wrong = [p for p in f["player_flags"].keys() | got.keys() if f["player_flags"].get(p) != got.get(p)]
+    print(f"player_flags: {len(got)} rows, {len(wrong)} different from the forecast {wrong[:5]}"); bad += wrong
+    for what, a, b in (("cheaters in the manifest", sorted(m["cheaters"]), f["cheaters"]), ("kills changed", m["kills_changed"], f["kills_changed"])):
+        print(f"{what}: {'ok' if a == b else 'DIFFERENT'} ({len(a) if isinstance(a, list) else a})"); bad += [what] * (a != b)
+    changes = {(r["player_id"], r["flagged"]) for r in query(live, "select player_id, flagged from ops.flag_changes where build_id = (select max(build_id) from ops.releases)")}
+    want = {(p, True) for p in f["flagged_of_the_200"] + f["flagged_others"]}; print("flag_changes of this release:", "ok" if changes == want else f"DIFFERENT {changes ^ want}"); bad += [1] * (changes != want)
+    flagged, cheat, ours = {p for p, r in got.items() if r["flagged"]}, set(m["cheaters"]), set(f["players"])
+    print(f"against the manifest: {len(flagged & cheat)} of {len(cheat)} cheaters flagged, {len(flagged & ours - cheat)} of {len(ours - cheat)} honest players of this run flagged; missed: {sorted(cheat - flagged)}")
+    return 1 if bad else 0
+
+sys.exit({"forecast": forecast, "check": check}[sys.argv[1]](*sys.argv[2:]))

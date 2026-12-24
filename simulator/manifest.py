@@ -48,6 +48,9 @@ Versions:
        it was created, read before the first message was sent, in Kafka's own spelling
        (common/topic_id.py). Always written: a v6 file without one is refused by readers,
        and the catch-up guard compares it with the job's status file.
+    7  adds `cheating` (Phase 6b, DECISIONS D6b.1): null when off, else the settings, the
+       cheaters' player ids and how many delivered kills got another player. The key is always
+       written, and readers refuse a v7 file without it: "nobody cheated" must be said.
 Readers must accept all versions (see common/manifest_reader.py).
 """
 
@@ -64,6 +67,7 @@ from pathlib import Path
 from typing import Any
 
 from common.topic_id import canonical_topic_id
+from simulator.cheating import Planted
 from simulator.corrupt import KINDS, RULES_VERSION_EXPECTED, BadEvent, check_kinds
 from simulator.events import GameEvent
 from simulator.schedule import (
@@ -82,7 +86,7 @@ from simulator.schedule import (
 )
 from simulator.sender import SendStats
 
-MANIFEST_VERSION = 6
+MANIFEST_VERSION = 7
 # Above this many late events the per-event list is left out (about 20 MB of JSON).
 MAX_LATE_EVENTS_LISTED = 100_000
 MAX_BAD_EVENTS_LISTED = 100_000
@@ -316,6 +320,7 @@ def build_manifest(
     copies_delivered: Mapping[str, Sequence[str]] | None = None,
     bad_copies: Mapping[str, BadEvent] | None = None,
     bad_copy_offsets: Mapping[str, tuple[int, int]] | None = None,
+    cheating: Planted | None = None,
 ) -> dict[str, Any]:
     """Assemble the manifest dict.
 
@@ -344,7 +349,13 @@ def build_manifest(
         bad_copies: The run's bad copies (simulator.corrupt.bad_copy_run); None = off.
         bad_copy_offsets: event_id -> (partition, offset) of each acknowledged bad copy
             (DeliveryTracker.copy_offsets).
+        cheating: Who cheated (simulator.generator.planted_cheating); None = off.
+
+    Raises:
+        ValueError: the settings say that players cheat, and `cheating` is None.
     """
+    if cheating is None and float(config.get("cheater_fraction", 0.0) or 0.0) > 0:
+        raise ValueError("cheater_fraction is over 0, but nothing says who cheated")
     delivered_list = list(delivered_ids)
     delivered = set(delivered_list)
     failed = sorted(set(failed_ids))
@@ -400,6 +411,12 @@ def build_manifest(
                                  config),
         **_copy_sections(config, planned, delivered, copies, bad_copies,
                          bad_copy_offsets or {}, include_event_ids),
+        "cheating": None if cheating is None else {
+            "cheater_fraction": float(config["cheater_fraction"]),
+            "cheat_strength": float(config["cheat_strength"]),
+            "cheaters": sorted(cheating.cheaters),
+            "kills_changed": len(cheating.changed & delivered),
+        },
         "matches": matches,
         "failed_event_ids": failed,
     }
