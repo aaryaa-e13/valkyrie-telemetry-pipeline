@@ -9,20 +9,28 @@ every failed command, and then "failed" and "refused" look the same.
     another code, a signal, too slow: may heal              -> Failed
 
 The command dies with its task: `setpriv --pdeathsig KILL`. Otherwise a killed task would leave a
-running command behind, and the next try would meet it."""
+running command behind, and the next try would meet it. If the task is not killed but ended, by its
+time limit or by Airflow, everything that the command started ends too (`end_group`, D7.2c)."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import queue
+import signal
 import subprocess
 import threading
-from collections.abc import Callable, Sequence
+import time
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
 REPO = Path(__file__).resolve().parents[2]
 EXIT_REFUSED = 2
+GRACE_S = 30                              # between SIGTERM and SIGKILL
+LAST_LINES_S = 2                          # a child may keep the output open after the command's end
+LIMIT = "the limit"
 
 
 class Refused(Exception):
@@ -74,38 +82,121 @@ def clean_environment() -> dict[str, str]:
 
 
 def run_command(command: Sequence[str], timeout_s: float, say: Callable[[str], None] = print,
-                cwd: Path = REPO) -> list[str]:
-    """Runs it, copies each line of its output to the task's log, and translates its exit code."""
+                cwd: Path = REPO, grace_s: float = GRACE_S) -> list[str]:
+    """Runs it, copies each line of its output to the task's log, and translates its exit code.
+
+    The command and everything it starts are one process group. At the limit, or if Airflow ends
+    the task early, SIGTERM goes to all of them, and SIGKILL to what is left after `grace_s`
+    (`end_group`)."""
     say(f"$ {' '.join(command)}")
     lines: list[str] = []
-    p = subprocess.Popen(["setpriv", "--pdeathsig", "KILL", *command], cwd=cwd, text=True,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=clean_environment())
-    late = threading.Event()
+    output: queue.SimpleQueue[str | None] = queue.SimpleQueue()
 
-    def stop() -> None:
-        late.set()
-        p.kill()
+    def take(line: str) -> None:
+        lines.append(line.rstrip("\n"))
+        say(lines[-1])
 
-    clock = threading.Timer(timeout_s, stop)
-    clock.start()
-    try:
-        assert p.stdout
-        for line in p.stdout:
-            lines.append(line.rstrip("\n"))
-            say(lines[-1])
-        code = p.wait()
-    finally:                                   # also if Airflow ends the task in the middle
-        clock.cancel()
-        p.kill()
-        p.wait()
+    with sigterm_noted() as told:
+        p = subprocess.Popen(["setpriv", "--pdeathsig", "KILL", *command], cwd=cwd, text=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             env=clean_environment(), process_group=0)
+        threading.Thread(target=read_lines, args=(p.stdout, output), daemon=True).start()
+        try:
+            why = follow(p, output, take, time.monotonic() + timeout_s, told)
+        finally:                               # also if Airflow's own limit ends the task here
+            end_group(p, grace_s)
+    with contextlib.suppress(queue.Empty):     # what it said while it ended
+        while (line := output.get(timeout=0.5)) is not None:
+            take(line)
     last = next((x for x in reversed(lines) if x.strip()), "no output")
-    if late.is_set():
+    if why == LIMIT:
         raise Failed(f"stopped after {timeout_s:.0f} s: {last}")
-    if code == EXIT_REFUSED:
+    if why:
+        raise Failed(f"{why}: {last}")
+    if p.returncode == EXIT_REFUSED:
         raise Refused(last)
-    if code != 0:
-        raise Failed(f"exit {code}: {last}", last)
+    if p.returncode != 0:
+        raise Failed(f"exit {p.returncode}: {last}", last)
     return lines
+
+
+@contextlib.contextmanager
+def sigterm_noted() -> Iterator[threading.Event]:
+    """Airflow ends a task with SIGTERM to the task's own process group. The command is not in it,
+    so the task has to pass it on. Airflow's own answer to the signal would do nothing here."""
+    told = threading.Event()
+    before = signal.signal(signal.SIGTERM, lambda *_: told.set())
+    try:
+        yield told
+    finally:
+        signal.signal(signal.SIGTERM, before or signal.SIG_DFL)
+
+
+def read_lines(pipe: Iterable[str], output: queue.SimpleQueue[str | None]) -> None:
+    """In a thread of its own: a child that keeps the output open must not hold up the limit."""
+    for line in pipe:
+        output.put(line)
+    output.put(None)
+
+
+def follow(p: subprocess.Popen[str], output: queue.SimpleQueue[str | None],
+           take: Callable[[str], None], end: float, told: threading.Event) -> str | None:
+    """Copies the output until the command has ended (None), or says why it must be stopped."""
+    more, ended = True, 0.0
+    while True:
+        now = time.monotonic()
+        if p.poll() is not None:
+            ended = ended or now
+            if not more or now - ended > LAST_LINES_S:
+                return None
+        if told.is_set():
+            return "Airflow ended the task early"
+        if now >= end:
+            return LIMIT
+        if not more:
+            time.sleep(0.05)
+            continue
+        with contextlib.suppress(queue.Empty):
+            line = output.get(timeout=0.1)
+            more = line is not None
+            if line is not None:
+                take(line)
+
+
+def end_group(p: subprocess.Popen[str], grace_s: float) -> None:
+    """Returns when no process of the group is left. After a normal end that is at once.
+
+    SIGTERM goes from the bottom up: to a process only when none of its children runs any more. If
+    all get it at once, `docker` cuts off its own child `docker compose run` before that one can
+    tell the container, and the container works on (seen with Docker 29.9 and Compose 5.7)."""
+    end, told = time.monotonic() + grace_s, set[int]()
+    while group := running_group(p.pid):
+        if time.monotonic() < end:
+            which, whom = signal.SIGTERM, set(group) - set(group.values()) - told
+        elif time.monotonic() < end + 5:
+            which, whom = signal.SIGKILL, set(group)
+        else:
+            break
+        for pid in whom:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, which)
+        told |= whom
+        time.sleep(0.05)
+        p.poll()                               # otherwise its entry stays for ever
+    p.poll()
+
+
+def running_group(group: int) -> dict[int, int]:
+    """Every process of this process group that has not ended -> its parent."""
+    found = {}
+    for folder in Path("/proc").iterdir():
+        if folder.name.isdigit():
+            with contextlib.suppress(OSError):
+                state, parent, its_group = (folder / "stat").read_text().rsplit(")", 1)[1].split(
+                    )[:3]
+                if int(its_group) == group and state not in "ZX":
+                    found[int(folder.name)] = int(parent)
+    return found
 
 
 def said(lines: Sequence[str], step: str) -> dict[str, Any]:

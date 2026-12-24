@@ -331,8 +331,8 @@ test-airflow: ## The DAG file: loads, five steps in the right order, right tries
 
 # Real runs on the fixture lake, in a scratch database, with an Airflow of their own (D7.2). Your own
 # Airflow must be stopped, because both use the same three services.
-test-airflow-runs: warehouse-up ## Real DAG runs: an old build is refused once, a wrong table is never released (about 3 min)
-	@$(PY) -m pytest -q tests/airflow/runs.py
+test-airflow-runs: warehouse-up ## Real DAG runs: an old build is refused once, a wrong table is never released; and gold's container ends with its task (about 3 min)
+	@$(PY) -m pytest -q tests/airflow/gold_container.py tests/airflow/runs.py
 
 # --- End-to-end (laptop orchestrator, see e2e/orchestrator.py) -----------------
 # Exit codes of the orchestrator: 0 pass, 1 verify failed, 2 setup problem,

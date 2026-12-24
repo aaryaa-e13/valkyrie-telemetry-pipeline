@@ -1134,3 +1134,17 @@ The mentor (Claude, on a second machine) read slices 6.4 to 6.6. Details and fix
 - **Fix, twice:** the test lets the DAG "drain", so only its own runs go on. And gold itself refuses when the other steps are set to another lake.
 - **Test:** `test_gold_is_refused_next_to_another_lake`.
 - **Lesson:** a test that must not touch something needs a lock in the code, not only care in the test.
+
+### A busy lock cost a whole run
+- **What happened:** a human's run held the warehouse for 20 s when the DAG's load started. Load ended with 2, "refused", was never tried again, and the whole run was lost (found by
+  the mentor, with a real Airflow).
+- **Why:** 2 means "trying again cannot help". For a lock that somebody holds for 20 s that is not true. The command line did not show it: there a human simply tries again.
+- **Fix:** exit 1 and status "busy" (D7.2b). **Tests:** `test_one_run_at_a_time_and_never_next_to_a_killed_runs_dbt`, `test_gold_run.py`, and P12 of the kill tests.
+- **Lesson:** an exit code is a promise to a program. Ask of each one what the program will do with it.
+
+### The time limit left gold's container at work
+- **What happened:** the limit killed the command, but not the container that it had started. The next try found the lease held (found by the mentor, with a stand-in container).
+- **The first fix did not work here:** SIGTERM to the whole process group. `docker` got the signal too, and cut off its own child before that one could tell the container. With real
+  containers the test was red; a test with plain processes was green.
+- **Fix:** SIGTERM from the bottom up (D7.2c). **Test:** `tests/airflow/gold_container.py`.
+- **Lesson:** a container is no child process. Whoever wants to end it must reach the one who can tell it. And test that with a real container.

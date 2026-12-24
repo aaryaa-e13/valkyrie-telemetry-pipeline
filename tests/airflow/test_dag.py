@@ -43,10 +43,12 @@ def test_every_step_waits_until_all_before_it_were_successful(dag: Any) -> None:
 
 def test_tries_and_limits(dag: Any) -> None:
     assert {t: dag.task_dict[t].retries for t in ORDER} == {
-        "gold": 1, "load": 2, "build": 2, "compare": 2, "release": 2}
+        "gold": 2, "load": 2, "build": 2, "compare": 2, "release": 2}
     for t in dag.tasks:
         assert t.retry_delay >= timedelta(seconds=60)
-        assert t.execution_timeout > timedelta(seconds=module.LIMITS[t.task_id])
+        # Airflow's limit must leave time for SIGTERM, 30 s and SIGKILL.
+        assert t.execution_timeout >= timedelta(
+            seconds=module.LIMITS[t.task_id] + commands.GRACE_S + 20)
 
 
 def test_one_run_at_a_time_nothing_made_up_for_and_paused_at_first(dag: Any) -> None:

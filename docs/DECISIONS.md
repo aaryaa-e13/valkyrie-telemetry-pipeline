@@ -4162,7 +4162,7 @@ Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No
   commands with what the make targets run.
 - **One helper runs them all** (`airflow/dags/commands.py`) and translates the exit code: 0 is done; 2 is a refusal and never tried again, because the
   answer would be the same; everything else may heal and is tried again.
-- **Tries:** gold 1 more, load, build and release 2 more, compare none: the same tables against the same gold give the same answer. (Compare: changed in D7.2b.)
+- **Tries:** gold 1 more (since D7.2c: 2), load, build and release 2 more, compare none: the same tables against the same gold give the same answer. (Compare: changed in D7.2b.)
 - **A command dies with its task** (`setpriv --pdeathsig KILL`). Otherwise the next try would meet the one before.
 - **Release waits for compare,** and if somebody starts release alone, our own command refuses. Two locks, and the second one is ours.
 - **The day of a run has no meaning for the data.** A run always takes the newest cut, because late events change old matches. The DAG's page says so.
@@ -4188,3 +4188,16 @@ Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No
 - **Compare may be tried again now (2 more), but never after a difference.** With no second try, a human at work at that moment would still have cost the whole run.
 - **Not covered:** a run that is busy for longer than all three tries (over 2 minutes for the warehouse's steps) still loses the DAG's run. The next one heals it.
 
+### D7.2c A task that ends early ends everything it started (2026-12-24)
+- **What the mentor found:** the time limit killed only the command. With gold its container went on working, the next try found the lease held, and nobody stopped the container.
+- **The command and all it starts are one process group.** At the limit, or when Airflow ends the task early: SIGTERM to all of them, SIGKILL to what is left after 30 s. Airflow
+  signals only the task's own group, so the task passes the signal on. Airflow's own limit is 60 s later than ours, which leaves time for the 30 s.
+- **From the bottom up, not all at once.** Measured with Docker 29.9.3 and Compose 5.7.0: if `docker` and its child `docker compose run` get SIGTERM together, `docker` cuts off the
+  child, and the container works on. If only the child gets it, the container is gone after 0.4 s. So a process gets SIGTERM when none of its children runs any more.
+- **A child that keeps the output open delays nothing.** The output is read in a thread of its own. Before, a limit of 2 s came after 12 s.
+- **Gold gets 2 more tries instead of 1,** because the first one after a kill may only find that the old container is still at work.
+- **Not solved: SIGKILL of the task.** Nobody is left to tell the container. It works to its end, the next try is "busy" (D7.2b), and the one after that takes the lease over. The same
+  holds for `make airflow-stop` during gold: systemd signals all processes at once (tried: the container worked on). A cleaner place would be `e2e/gold_run.py`, which knows its container's name.
+- **"Not healthy" says what goes on:** when `make airflow-up` gives up waiting, systemd still starts each service again every 5 s. The message now says so, and names `make airflow-stop`.
+- **Tests:** the group without Docker, and three with the real wrapper, the real leases and a real container that only sleeps (`tests/airflow/gold_container.py`, part of
+  `make test-airflow-runs`). **Planted faults, all 14 red** (with those of D7.2b), among them: SIGTERM to all at once; no group; the signal not passed on; no SIGKILL.

@@ -22,7 +22,7 @@ from airflow.sdk.exceptions import AirflowFailException
 from commands import Failed, Refused, gold_command, run_command, said, warehouse_command
 
 MINUTE = 60
-# The command's own limit. Airflow's is a minute longer, for the case that the command's fails.
+# The command's own limit. Airflow's is a minute longer: 30 s of them are for the command's end.
 LIMITS = {"gold": 15 * MINUTE, "load": 10 * MINUTE, "build": 10 * MINUTE,
           "compare": 5 * MINUTE, "release": 1 * MINUTE}
 
@@ -49,7 +49,7 @@ def run(name: str, *arguments: Any) -> list[str]:
      start_date=pendulum.datetime(2026, 12, 1, tz="UTC"), is_paused_upon_creation=True,
      tags=["valkyrie"], doc_md=__doc__)
 def gold_warehouse() -> None:
-    @task(**settings("gold", retries=1, wait_s=120))
+    @task(**settings("gold", retries=2, wait_s=120))
     def gold() -> None:
         run("gold")
 

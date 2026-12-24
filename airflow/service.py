@@ -202,7 +202,9 @@ def wait_until_healthy(limit_s: float = 120) -> None:
             pass
         time.sleep(1)
     raise RuntimeError(f"not healthy within {limit_s:.0f} s ({parts or 'the page is silent'}); "
-                       f"journalctl --user -u '{unit('*')}' says why")
+                       f"journalctl --user -u '{unit('*')}' says why. The services are still "
+                       "there, and systemd starts each one that ends again every 5 s, until you "
+                       "run: make airflow-stop")
 
 
 def stop() -> None:

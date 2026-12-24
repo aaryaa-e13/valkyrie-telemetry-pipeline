@@ -127,8 +127,10 @@ def test_up_waits_for_the_scheduler_and_not_only_for_the_page(home: Path,
               "dag_processor": {"status": "healthy"}}
     monkeypatch.setattr(service.urllib.request, "urlopen",
                         lambda *_, **__: io.BytesIO(json.dumps(health).encode()))
-    with pytest.raises(RuntimeError, match="'scheduler': None"):
+    with pytest.raises(RuntimeError, match="'scheduler': None") as said:
         service.wait_until_healthy(0.5)
+    # It gave up waiting, but the services did not: Restart=always. And how to end that.
+    assert "again every 5 s" in str(said.value) and "make airflow-stop" in str(said.value)
     health["scheduler"]["status"] = "healthy"
     service.wait_until_healthy(0.5)
 

@@ -78,6 +78,103 @@ def test_the_command_dies_with_its_task(tmp_path: Path) -> None:
     assert not Path(f"/proc/{pid}").exists()
 
 
+# --- the command and everything it starts (D7.2c) ----------------------------------------------
+# A command with one child. The child notes its pid, and each SIGTERM that it gets.
+CHILD = """
+import os, pathlib, signal, sys, time
+notes = pathlib.Path(sys.argv[1])
+def told(*_):
+    notes.open("a").write("told ")
+    if sys.argv[2] == "obeys":
+        os._exit(0)
+signal.signal(signal.SIGTERM, told)
+notes.write_text(f"{os.getpid()} ")
+time.sleep(12)
+"""
+
+
+def with_child(notes: Path, kind: str = "obeys", then: str = "time.sleep(60)",
+               session: bool = False) -> list[str]:
+    return py(f"""
+        import pathlib, subprocess, sys, time
+        subprocess.Popen([sys.executable, "-c", {CHILD!r}, {str(notes)!r}, {kind!r}],
+                         start_new_session={session})
+        while not (pathlib.Path({str(notes)!r}).exists()
+                   and pathlib.Path({str(notes)!r}).read_text()):
+            time.sleep(0.02)
+        print("at work", flush=True)
+        {then}
+        """)
+
+
+def child_of(notes: Path) -> tuple[int, int]:
+    """The child's pid, and how often it got SIGTERM."""
+    pid, *told = notes.read_text().split()
+    return int(pid), len(told)
+
+
+@pytest.mark.parametrize("kind, grace_s, longest_s", [("obeys", 30, 3), ("ignores it", 1, 4.5)])
+def test_at_the_limit_everything_that_the_command_started_ends(
+        kind: str, grace_s: float, longest_s: float, tmp_path: Path) -> None:
+    """The child keeps the output open. Before, the limit of 2 s came after 12 s (the mentor)."""
+    log: list[str] = []
+    t0 = time.monotonic()
+    with pytest.raises(commands.Failed, match="stopped after 2 s: at work"):
+        commands.run_command(with_child(tmp_path / "n", kind), 2, log.append, grace_s=grace_s)
+    assert 2 <= time.monotonic() - t0 < longest_s and log[-1] == "at work"
+    pid, told = child_of(tmp_path / "n")
+    assert told == 1 and not Path(f"/proc/{pid}").exists()
+
+
+def test_a_child_outside_the_group_cannot_hold_up_the_limit(tmp_path: Path) -> None:
+    t0 = time.monotonic()
+    try:
+        with pytest.raises(commands.Failed, match="stopped after 1 s"):
+            commands.run_command(with_child(tmp_path / "n", session=True), 1)
+        assert time.monotonic() - t0 < 4
+    finally:
+        os.kill(child_of(tmp_path / "n")[0], signal.SIGKILL)
+
+
+def test_a_command_that_ended_well_leaves_no_child(tmp_path: Path) -> None:
+    t0 = time.monotonic()
+    assert commands.run_command(with_child(tmp_path / "n", then="pass"), 60) == ["at work"]
+    pid, told = child_of(tmp_path / "n")
+    assert time.monotonic() - t0 < 6 and told == 1 and not Path(f"/proc/{pid}").exists()
+
+
+def test_when_airflow_ends_the_task_the_whole_group_ends(tmp_path: Path) -> None:
+    """Airflow sends SIGTERM to the task's own process group. The command has another one."""
+    notes = tmp_path / "n"
+    task = subprocess.Popen(py(f"""
+        import sys
+        sys.path.insert(0, {str(ROOT / 'airflow/dags')!r})
+        from commands import Failed, run_command
+        try:
+            run_command({with_child(notes)!r}, 60)
+        except Failed as why:
+            print("FAILED", why)
+        """), stdout=subprocess.PIPE, text=True, process_group=0)
+    end = time.monotonic() + 15
+    while not (notes.exists() and notes.read_text()):
+        assert time.monotonic() < end
+        time.sleep(0.02)
+    os.killpg(task.pid, signal.SIGTERM)
+    try:
+        out, _ = task.communicate(timeout=10)
+    finally:
+        task.kill()
+    pid, told = child_of(notes)
+    assert "FAILED Airflow ended the task early" in out and told == 1
+    assert not Path(f"/proc/{pid}").exists()
+
+
+def test_airflows_own_answer_to_the_signal_comes_back() -> None:
+    before = signal.getsignal(signal.SIGTERM)
+    commands.run_command(py("pass"), 20)
+    assert signal.getsignal(signal.SIGTERM) is before
+
+
 def test_the_steps_own_line() -> None:
     lines = ["noise", 'LOAD {"load_id": 6}', "LOAD of work", 'LOAD {"load_id": 7}', ""]
     assert commands.said(lines, "load") == {"load_id": 7}
