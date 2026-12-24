@@ -4162,3 +4162,17 @@ and after the second review (D6.6b) again on `d11e09a`, everything but verify.
   *The blue side was a hole first:* the test had such a match for red only, so half of the rule could be taken out and nothing turned red.
 - **Changed test:** E4 in `test_facts.py` wanted a row in every table. On the fixture lake nobody has three matches that count, so it now says that exactly
   `player_flags` is empty there. The same check with rows is in `test_player_flags.py`.
+
+### D6b.3 Slice 6b.3: the history of flags (2026-12-24)
+- **Why:** the flags are worked out again in every build. One can come, go and come back when an old match changes, and a human may have seen it in between.
+  `ops.flag_changes` keeps one line for every change: load, player, on or off, score and matches before and after, rule version.
+- **Written by the release step, in its own transaction,** together with the row in `ops.releases`. A build that is never released leaves no trace. A kill
+  before the commit leaves neither line nor release. The same release again finds nothing that differs and adds nothing.
+- **`ops.released_flags`** holds what the newest release said about every player. Without it "before" would be unknown: the table in `marts` is
+  replaced in every build. Both stand in `ops`, so a rebuild keeps them.
+- **The end of a player's row is a change too.** If a late second match end makes a match incomplete, a flagged player can fall under three
+  matches. The flag then goes away, with an empty "after".
+- **Tests:** a flag that comes with load 1, goes with late kills in load 2 and comes back with a replayed match end in load 3, with a SIGKILL inside
+  the release of load 2; the reader role on the new tables after the second build. Planted faults, all red: a release without the history; the history outside the release's transaction; the
+  released flags are not remembered; a rebuild that empties one of the two tables; no rights for the reader on new tables.
+  *The rebuild was a hole first:* the test dropped the schemas itself instead of calling the real rebuild.
