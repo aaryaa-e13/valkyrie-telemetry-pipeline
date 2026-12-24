@@ -4134,3 +4134,13 @@ and after the second review (D6.6b) again on `d11e09a`, everything but verify.
 - **Changed tests:** thirteen lines in seven files hold a version number. Eleven mean the writer's version and say 7 now; two mean a version that no reader
   knows yet and say 8. Nothing else in them changed. `tests/fixtures/bad_run.json` was written again with its own command: five lines, no event.
 - **`streaming/` did not change.** The manifest reader is part of the Spark image, so the Spark suite must be green on GitHub before a live run (6b.5).
+
+### D6b.1b A killed test run no longer leaves databases behind (2026-12-24)
+- **Found:** three scratch databases in Postgres, all with the number of one process. By their contents and times they came from a run of
+  `test_pipeline.py` that ended hard. A killed process cannot run its own clean-up.
+- **Now the next run cleans up.** The name of a scratch database holds its process number. Before a test process makes its first one, it drops those
+  whose process is gone.
+- **What stays:** the databases of living processes, because `make test-warehouse` runs three at a time, and every name that is not exactly of this kind.
+  If a number was given to a new process meanwhile, the database stays until a later run: the safe mistake.
+- **Tests** (`test_leftovers.py`): a real process that is killed. Red with three planted faults: nothing is dropped; living processes' databases too;
+  every name that begins with `wh_test_`.
