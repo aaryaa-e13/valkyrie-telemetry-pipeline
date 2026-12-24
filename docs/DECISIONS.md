@@ -4116,3 +4116,39 @@ and after the second review (D6.6b) again on `d11e09a`, everything but verify.
 - **What the reviews and the live runs changed after the plan:** the five fixes of D6.3b, the four of D6.6b, and K10 (a rebuild that is killed).
 - **Still open:** values that Postgres cannot store should be stopped by the quality gate, rules version 3 (Phase 5, D6.3b).
 - **Actions without a known player, on the final lake:** 117 kills, 120 deaths, 254 purchases. All traced to planted bad data again, 0 left over.
+
+## Phase 7: Airflow runs the batch steps
+
+### D7.0 The questions before Airflow (2026-12-24)
+Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No answer changed one of the plan's seven decisions.
+
+| Question | Answer |
+|---|---|
+| Where does it run? | In a Python environment of its own (`.venv-airflow`), as dbt does. In containers it would need the Docker socket to start our commands, and who has that socket is root on the laptop |
+| Memory of the three processes | 581 MiB idle, 703 MiB while a small task runs. The limit is 1.5 GiB, so all parts together may take 8.0 GiB of WSL's 10.7 |
+| Does the memory limit kill? | Only with `MemorySwapMax=0`. Without that line a process that takes 2 GB moves to disk and lives on |
+| A task's command takes too much | It is killed and the task fails. By default systemd then starts the whole scheduler again; with `OOMPolicy=continue` only the command dies |
+| The scheduler gets SIGKILL | The running command is gone within 1.5 s (`setpriv --pdeathsig`), the scheduler is back after 5 s, and the task is tried again |
+| Postgres is killed | Scheduler and Dag processor end and are started again; all healthy without help |
+| Connections to Postgres | 3 idle, 4 during a task; at most 15 |
+| Does it contact anybody? | Nothing seen in one look at the open connections during a task, with the usage statistics switched off |
+
+- **Honest sentence:** for one pipeline on one laptop a systemd timer would be enough. Airflow is here because a team with many pipelines needs one place to
+  see them, and because a killed run then shows which step it was.
+
+### D7.1 Slice 7.1: Airflow starts and stops (2026-12-24)
+- **Three services of the user's own systemd, in one slice** (`airflow/service.py`): scheduler, Dag processor, API server with the page. A scope was the
+  other way: there one process over the limit ends all of it, and nothing starts it again. A service comes back by itself.
+- **The limits stand on the slice,** so they cover the three services and every task's command together: `MemoryMax=1536M`, `MemorySwapMax=0`.
+- **It runs while WSL has an open session of yours.** When the last one ends, systemd may end the services too. "Linger" would change that, and
+  it stays off: nothing should run on this laptop that nobody started. The next `make airflow-up` goes on where it stopped.
+- **The page answers on 127.0.0.1 only,** with one login. Airflow makes a password on its first start and prints it into its log, so the script makes it
+  before. All secrets are in a folder outside the repo, for the owner only (mode 600), and on no command line.
+- **The metadata database is `airflow` in our Postgres,** with a login of its own that nobody gave a right in the warehouse. `max_connections` goes from 20 to 40.
+- **141 packages, pinned with checksums.** The installer refuses a package whose content differs from the one that was tried here.
+- **The script runs as `python -m airflow.service` with the repo's `.venv`.** Our folder has the same name as the package. That works because the package is
+  in `.venv-airflow` only, and because our folder has no `__init__.py`; a test holds that.
+- **Checked for real, up and down twice** (18 s to start, 2 s to stop): the page listens on 127.0.0.1 only, and the laptop's other address is refused; the limits stand;
+  no secret is in a command line or in the journal; Airflow's login can read no table of the warehouse; the second start keeps all secrets; `up` while it is up
+  changes nothing; after `stop` no process is left. 565 MiB idle, 3 connections.
+- **Planted faults, all red:** the page open to the network; no swap limit; a password on a command line; no page password made before the first start.

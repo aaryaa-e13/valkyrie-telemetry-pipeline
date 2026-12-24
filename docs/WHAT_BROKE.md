@@ -1115,3 +1115,13 @@ The mentor (Claude, on a second machine) read slices 6.4 to 6.6. Details and fix
 - **A test was red because another one was running.** *Lesson:* "nothing is left" must say where it looks.
 - **Ten of 39 broken SQL rules were not noticed.** The hand-made matches were too tidy. *Lesson:* break your own rules one by one and count.
   Random data with a second, independent answer finds what nobody thought of.
+
+## Phase 7: Airflow
+
+### Airflow started once and never again
+- **What happened:** the first `make airflow-up` worked. The second one ended with "role airflow already exists".
+- **Why:** the script asked "is the login there?" with `select from pg_roles where ...`. Postgres allows a select without columns. The answer is a row with nothing in
+  it, and Python takes an empty row for "no". So the script always made the login, and the second time that is an error.
+- **How it was found:** the gate says "up and down **twice**". Six unit tests were green, because they replace the database.
+- **Fix:** `select 1`. **Test:** `test_the_second_start_finds_the_login_and_the_database`, with a real Postgres.
+- **Lesson:** a start-up that makes things has two cases: nothing is there, and everything is there. Test both.

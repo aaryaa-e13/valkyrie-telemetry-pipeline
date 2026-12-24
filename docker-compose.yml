@@ -318,7 +318,7 @@ services:
       - -c
       - shared_buffers=128MB
       - -c
-      - max_connections=20
+      - max_connections=40         # Airflow's database is here too: up to 15 for its processes (D7.1)
       # No parallel workers: they need more shared memory than Docker gives (64 MB), and more RAM.
       - -c
       - max_parallel_workers_per_gather=0

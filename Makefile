@@ -37,7 +37,8 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes smoke-mixed smoke-validcopy e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop smoke-recreate chaos chaos-broker chaos-gate faults-config-check replay replay-unlock smoke-replay \
 	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
 	delta-compat jars-lock warehouse-up warehouse-stop test-warehouse test-warehouse-kills warehouse warehouse-load \
-	warehouse-build warehouse-compare warehouse-release warehouse-rebuild
+	warehouse-build warehouse-compare warehouse-release warehouse-rebuild venv-airflow airflow-up \
+	airflow-stop airflow-status
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -87,6 +88,14 @@ venv-dbt: ## Create .venv-dbt (Python 3.11 via uv): dbt and its 60 pinned packag
 	fi
 	$(UV) venv --python 3.11 .venv-dbt
 	$(UV) pip install --python .venv-dbt/bin/python -r requirements/dbt.txt
+
+venv-airflow: ## Create .venv-airflow (Python 3.11 via uv): Airflow and its 141 pinned packages, with checksums
+	@if [ -z "$(UV)" ]; then \
+		echo "uv not found on PATH. Install it (https://docs.astral.sh/uv/) or pass UV=/path/to/uv." >&2; \
+		exit 1; \
+	fi
+	$(UV) venv --python 3.11 .venv-airflow
+	$(UV) pip install --python .venv-airflow/bin/python --require-hashes -r requirements/airflow.txt
 
 sim-dry: ## Print tiny-run events without Kafka (SEED=42)
 	$(PY) -m simulator.main --config simulator/config.tiny.yaml --seed $(SEED) --dry-run
@@ -289,8 +298,8 @@ warehouse-build warehouse-compare warehouse-release: warehouse-up ## One later s
 warehouse-rebuild: warehouse-up ## Drop raw, staging and marts and do everything again from the lake (needs CONFIRM=1)
 	@$(WAREHOUSE) rebuild --confirm "$(CONFIRM)" --lake $(LAKE)
 
-# Three test files at a time (Postgres allows 20 connections). xargs exits with an error if any
-# file fails, and every file runs to its end.
+# Three test files at a time (Postgres allows 40 connections, 15 of them for Airflow). xargs exits
+# with an error if any file fails, and every file runs to its end.
 test-warehouse: warehouse-up ## Warehouse tests on the fixture lake, in scratch databases (needs Postgres and .venv-dbt)
 	@test -x .venv-dbt/bin/dbt || (echo "dbt is not installed: run make venv-dbt first" >&2 && exit 2)
 	@ls tests/warehouse/test_*.py | xargs -P 3 -n 1 $(PY) -m pytest -q
@@ -302,6 +311,19 @@ test-warehouse-kills: warehouse-up ## SIGKILL loader, dbt, wrapper and Postgres 
 	@printf '%s\n' loader dbt wrapper | KILL_LAKE=$(KILL_LAKE) xargs -P 3 -I{} \
 		$(PY) -m pytest -q tests/warehouse/kill_points.py -k test_{}
 	@KILL_LAKE=$(KILL_LAKE) $(PY) -m pytest -q tests/warehouse/kill_points.py -k test_postgres
+
+# --- Airflow (Phase 7, D7.x) ----------------------------------------------------
+# Three services of your own systemd, together at most 1.5 GiB. The DAG calls the commands behind
+# the targets above, not make: make exits 2 for "failed" and for "refused".
+
+airflow-up: warehouse-up ## Start Airflow on http://127.0.0.1:8080; its DAG stays paused until you start it
+	@$(PY) -m airflow.service up
+
+airflow-stop: ## Stop Airflow and its tasks (keeps its database and its folder)
+	@$(PY) -m airflow.service stop
+
+airflow-status: ## Is Airflow running, and how much memory does it use?
+	@$(PY) -m airflow.service status
 
 # --- End-to-end (laptop orchestrator, see e2e/orchestrator.py) -----------------
 # Exit codes of the orchestrator: 0 pass, 1 verify failed, 2 setup problem,
