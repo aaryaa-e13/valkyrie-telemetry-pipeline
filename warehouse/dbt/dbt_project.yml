@@ -11,6 +11,13 @@ on-run-start: "{{ refuse_wrong_load() }}"
 flags:
   send_anonymous_usage_stats: false
 
+# The rule of marts.player_flags (D6b.2). Whoever changes one of these raises flag_rule_version.
+vars:
+  flag_limit: 4                 # score, in standard deviations
+  flag_min_matches: 3           # fewer matches say nothing
+  flag_team_size: 5
+  flag_rule_version: 1
+
 models:
   valkyrie:
     staging:

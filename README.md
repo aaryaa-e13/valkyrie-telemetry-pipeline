@@ -539,8 +539,9 @@ graph LR
     stg_picks --> dim_player
     dim_patch --> fct_match & fct_player_match
     champion_on_patch --> fct_player_match
-    fct_match --> fct_player_match & champion_patch_stats
-    fct_player_match --> champion_patch_stats
+    fct_match --> fct_player_match & champion_patch_stats & scored_picks
+    fct_player_match --> champion_patch_stats & scored_picks
+    scored_picks --> player_flags
 ```
 
 A test compares this graph with dbt's own `manifest.json`. dbt's page with every column and test is

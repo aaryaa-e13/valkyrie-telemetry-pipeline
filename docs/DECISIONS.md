@@ -4144,3 +4144,21 @@ and after the second review (D6.6b) again on `d11e09a`, everything but verify.
   If a number was given to a new process meanwhile, the database stays until a later run: the safe mistake.
 - **Tests** (`test_leftovers.py`): a real process that is killed. Red with three planted faults: nothing is dropped; living processes' databases too;
   every name that begins with `wh_test_`.
+
+### D6b.2 Slice 6b.2: `marts.player_flags`, a hint and not a verdict (2026-12-24)
+- **The rule:** by chance each of five players gets one fifth of the team's kills. Over all matches of a player: score = (kills - expected) / standard
+  deviation. A score of 4 or more is a flag. The limit is 4 and not 3, because a flag points at a person (6b plan, decision 1).
+- **It cannot tell a cheater from a very good player.** So the table says `flagged` and `score`, and nothing in this project acts on it.
+- **Only complete matches with ten known players count** (`staging.scored_picks`). If a pick is missing, that player's kills belong to nobody, and
+  the share of the four others looks too high. Every build reports how many matches were left out.
+- **Built new each time,** from all matches. A late kill or a replayed match end moves the score of all who played, and no old flag can stay by accident.
+  Incremental would be faster and one more thing that can be wrong.
+- **Exact numbers:** kills are added up as integers, and the formula runs in `numeric`. With floating point a score of exactly 4 could be 3.9999.
+- **The limit, the least number of matches and the rule's version** stand in `dbt_project.yml`. Whoever changes the rule raises the version.
+- **dbt knows nothing of the manifest.** A test searches the dbt project for its words.
+- **Tests:** scores worked out by hand, three kinds of matches that must not count, a score of exactly 4, a player with two matches, and flags after
+  three loads against a build from nothing. Planted faults, all red: a share of 1 in 4; incomplete matches count; an unknown player on the blue side, or on the red one, counts; built
+  incrementally; more than 4 instead of 4 or more; two matches are enough; a word of the manifest in the SQL.
+  *The blue side was a hole first:* the test had such a match for red only, so half of the rule could be taken out and nothing turned red.
+- **Changed test:** E4 in `test_facts.py` wanted a row in every table. On the fixture lake nobody has three matches that count, so it now says that exactly
+  `player_flags` is empty there. The same check with rows is in `test_player_flags.py`.

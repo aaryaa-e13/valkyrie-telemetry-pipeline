@@ -56,7 +56,11 @@ REPORTED = {
     "kills_without_player":
         "select coalesce(sum(kills_without_player), 0)::bigint from marts.fct_match",
     "purchases_without_player":
-        "select coalesce(sum(purchases_without_player), 0)::bigint from marts.fct_match"}
+        "select coalesce(sum(purchases_without_player), 0)::bigint from marts.fct_match",
+    "players_flagged": "select count(*) from marts.player_flags where flagged",
+    "matches_not_scored":                                 # incomplete, or not ten known players
+        "select count(*) from marts.fct_match as m where not exists "
+        "(select from staging.scored_picks as s where s.match_id = m.match_id)"}
 
 
 class StepFailed(Exception):
