@@ -1205,3 +1205,20 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Fix:** one case for each setting, where nothing else can help: only the task hangs (P10b); only the scheduler's service is killed (P11b). P10 allows both orders now, and looks into the log
   that the extra try was "busy".
 - **Lesson:** a green test shows that it healed, not what healed it. Take each protection away once and look. And a test that is red by a guard in the test itself is not red.
+
+### After a power cut one try was lost before it began
+- **What happened:** twice the power-cut case healed in two tries, the third time it needed three, and three is all there are.
+- **Why:** Airflow's scheduler is ready before its API server. The task asked that server five times, got no answer, and gave up. Our command never started.
+- **Fix:** ten requests instead of five, and a case in which the server is always late (D7.3b).
+- **Lesson:** a test that is green twice can still depend on luck. Write into the test how it should heal, not only that it heals; that is why the third run was red.
+
+### A lease believed a stranger (found by the mentor)
+- **What happened:** a lease named its owner by the process number only. After a power cut a new process can have that number, and gold said "busy" to every night's run.
+- **Fix:** the lease also says in which boot and when its owner started (D7.4c).
+- **Lesson:** a process number is a seat, not a name. Somebody else can sit there tomorrow.
+
+### Tests that were green only on my laptop (found by the mentor)
+- **What happened:** six tests asked whether `/proc/<pid>` was gone. An ended process stays there as a zombie until its parent, or the system's first process, asks how it ended. On my laptop that
+  happens at once. On the mentor's machine nobody does it, and four of the six were red.
+- **Fix:** one function for all tests, `gone()` in `tests/processes.py`, that knows a zombie when it sees one. Shown in a process space without a cleaner: 6 red before, all green after.
+- **Lesson:** the right function was in the project already, 200 lines away in another test file. Look for it before you write the short version.

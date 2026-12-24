@@ -108,6 +108,10 @@ def settings(password: str, cfg: WarehouseConfig) -> dict[str, str]:
         # tasks of the same one). By default it comes every 300 s, and the first look, at the start,
         # finds nothing if the old scheduler was alive less than 30 s ago (D7.3).
         "AIRFLOW__SCHEDULER__ORPHANED_TASKS_CHECK_INTERVAL": "30",
+        # A task asks the API server before it starts our command, and that server is ready last. If
+        # the port is still closed, a task gives up after 5 to 12 s with the default of 5 requests,
+        # and its try is lost. With 10 it goes on asking for 85 s or more (D7.3b).
+        "AIRFLOW__WORKERS__EXECUTION_API_RETRIES": "10",
         "AIRFLOW__USAGE_DATA_COLLECTION__ENABLED": "False"}
 
 

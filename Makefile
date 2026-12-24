@@ -347,7 +347,7 @@ test-airflow-runs: warehouse-up ## Real DAG runs: an old build is refused once, 
 # Kills every level of a running task, the scheduler, Postgres, and all at once; puts everything to
 # sleep; and lets a human work in between (D7.3). It stops and kills valkyrie-postgres, so nothing
 # else may use it now. On battery Windows puts the laptop to sleep in the middle. KILLS="-k p1".
-test-airflow-kills: warehouse-up ## SIGKILL, sleep and power cut in the middle of real DAG runs, then heal (about 28 min, mains power)
+test-airflow-kills: warehouse-up ## SIGKILL, sleep and power cut in the middle of real DAG runs, then heal (about 31 min, mains power)
 	@$(PY) -m pytest -q tests/airflow/kills.py $(KILLS)
 
 # --- End-to-end (laptop orchestrator, see e2e/orchestrator.py) -----------------

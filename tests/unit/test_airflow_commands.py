@@ -15,6 +15,8 @@ from types import ModuleType
 
 import pytest
 
+from tests.processes import gone
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -73,9 +75,9 @@ def test_the_command_dies_with_its_task(tmp_path: Path) -> None:
     pid = int(pid_file.read_text())
     os.kill(task.pid, signal.SIGKILL)
     task.wait()
-    while Path(f"/proc/{pid}").exists() and time.monotonic() < end:
+    while not gone(pid) and time.monotonic() < end:
         time.sleep(0.05)
-    assert not Path(f"/proc/{pid}").exists()
+    assert gone(pid)
 
 
 # --- the command and everything it starts (D7.2c) ----------------------------------------------
@@ -123,7 +125,7 @@ def test_at_the_limit_everything_that_the_command_started_ends(
         commands.run_command(with_child(tmp_path / "n", kind), 2, log.append, grace_s=grace_s)
     assert 2 <= time.monotonic() - t0 < longest_s and log[-1] == "at work"
     pid, told = child_of(tmp_path / "n")
-    assert told == 1 and not Path(f"/proc/{pid}").exists()
+    assert told == 1 and gone(pid)
 
 
 def test_a_child_outside_the_group_cannot_hold_up_the_limit(tmp_path: Path) -> None:
@@ -140,7 +142,7 @@ def test_a_command_that_ended_well_leaves_no_child(tmp_path: Path) -> None:
     t0 = time.monotonic()
     assert commands.run_command(with_child(tmp_path / "n", then="pass"), 60) == ["at work"]
     pid, told = child_of(tmp_path / "n")
-    assert time.monotonic() - t0 < 6 and told == 1 and not Path(f"/proc/{pid}").exists()
+    assert time.monotonic() - t0 < 6 and told == 1 and gone(pid)
 
 
 def test_when_airflow_ends_the_task_the_whole_group_ends(tmp_path: Path) -> None:
@@ -166,7 +168,7 @@ def test_when_airflow_ends_the_task_the_whole_group_ends(tmp_path: Path) -> None
         task.kill()
     pid, told = child_of(notes)
     assert "FAILED Airflow ended the task early" in out and told == 1
-    assert not Path(f"/proc/{pid}").exists()
+    assert gone(pid)
 
 
 def test_airflows_own_answer_to_the_signal_comes_back() -> None:
@@ -197,7 +199,7 @@ def test_the_task_and_its_command_die_with_airflows_process(tmp_path: Path) -> N
     os.kill(watches.pid, signal.SIGKILL)
     watches.wait()
     end = time.monotonic() + 5
-    while left := [p for p in pids.read_text().split() if Path(f"/proc/{p}").exists()]:
+    while left := [p for p in pids.read_text().split() if not gone(int(p))]:
         assert time.monotonic() < end, left
         time.sleep(0.05)
 

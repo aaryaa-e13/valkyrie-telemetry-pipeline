@@ -1,7 +1,7 @@
 """Kills of a real Airflow in the middle of real DAG runs, on the fixture lake and in scratch
 databases (D7.3). Not a test_*.py file: it stops and kills valkyrie-postgres.
 
-    make airflow-stop && make test-airflow-kills          about 28 min; mains power, or it sleeps
+    make airflow-stop && make test-airflow-kills          about 31 min; mains power, or it sleeps
 
 Each case starts with load 1 released and one newer cut in the lake. The DAG loads it, and at a
 moment that pg_stat_activity proves (a trigger makes that statement take 25 s) something is killed.
@@ -35,10 +35,11 @@ import pytest
 
 from airflow import service
 from tests.airflow.runs import AGAIN, DAG, Airflow, airflow, db, make  # noqa: F401  (fixtures)
+from tests.processes import gone
 from tests.warehouse.builds import build, snapshot
 from tests.warehouse.checks import e1_problems, e2_problems, gold_table, rows, table_problems
 from tests.warehouse.conftest import scratch_database
-from tests.warehouse.kill_points import CONTAINER, gone, kill_postgres, session, start_postgres
+from tests.warehouse.kill_points import CONTAINER, kill_postgres, session, start_postgres
 from tests.warehouse.lakes import FIXTURE, RUNS, lake_at
 from tests.warehouse.pipelines import (
     OUR_ADVISORY_LOCKS,
@@ -498,6 +499,46 @@ def test_p11_the_power_goes_off(airflow: Airflow, db: dict[str, Any], lake: Path
     how = healed(airflow, db, lake, tmp_path, watcher, "p11", up)
     assert how["tries"] == ["failed", "success"]
     say(start_commands_took_s=round(up - killed, 1), counted_from="Airflow is up again", **how)
+
+
+def test_p11c_the_api_server_is_ready_last(airflow: Airflow, db: dict[str, Any],  # noqa: F811
+                                            lake: Path, tmp_path: Path, watcher: Watcher,
+                                            say: Any) -> None:
+    """After a start the scheduler finds the lost task at once, and the task asks the API server
+    before it does anything. In run 3 of P11 that server was not ready yet, and the try was lost.
+    Here its port stays closed for 25 s after the scheduler is there (it is stopped before it can
+    open it), so the task always meets a closed port."""
+    building(airflow, db, "p11c")
+    group, killed = cgroup(), time.time()
+    (group / "cgroup.kill").write_text("1")
+    for name in service.SERVICES:
+        service.systemctl("stop", service.unit(name), check=False)
+    service.systemctl("stop", service.SLICE, check=False)
+    assert dbt_builds() == [] and scheduler() == 0
+    make_quick(db)
+    # The old scheduler has to count as dead, so that the new one's first look finds the task.
+    time.sleep(max(0.0, killed + 35 - time.time()))
+    starts = threading.Thread(target=make, args=("up", airflow.env))
+    starts.start()
+    try:
+        api = int(soon("the API server's process is there", lambda: (p := service.systemctl(
+            "show", service.unit("api-server"), "-P", "MainPID")) not in ("", "0") and p, 60, 0.02))
+        os.kill(api, signal.SIGSTOP)
+        try:
+            soon("the scheduler is at work", scheduler)
+            time.sleep(25)
+        finally:
+            os.kill(api, signal.SIGCONT)
+        opened = time.time()
+    finally:
+        starts.join(150)
+    assert not starts.is_alive()
+    how = healed(airflow, db, lake, tmp_path, watcher, "p11c", opened)
+    again = tries(airflow, "p11c", "build")[-1]
+    say(counted_from="the API server may start", **how)
+    assert how["tries"] == ["failed", "success"]
+    # It was a try that had to wait: Airflow gave it to a worker while the port was closed.
+    assert seconds(again["queued_when"]) < opened
 
 
 # --- P4 and P8: twice, and two at once ----------------------------------------------------------

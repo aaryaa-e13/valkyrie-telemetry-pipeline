@@ -29,6 +29,7 @@ import pytest
 
 import warehouse.loader.load as loader
 import warehouse.pipeline
+from tests.processes import gone
 from tests.warehouse.builds import SEEDS, build, snapshot
 from tests.warehouse.checks import e1_problems, e2_problems, gold_table, rows, table_problems
 from tests.warehouse.conftest import scratch_database
@@ -142,13 +143,6 @@ def waiting_dbt(db: dict[str, Any], event_type: str, event: str) -> str:
     return str(until(f"dbt waits for {event}", lambda: [
         s["query"] for s in session(db, "dbt")
         if (s["wait_event_type"], s["wait_event"]) == (event_type, event)])[0])
-
-
-def gone(pid: int) -> bool:
-    try:
-        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
-    except (FileNotFoundError, ProcessLookupError):
-        return True
 
 
 def kill_postgres() -> None:
