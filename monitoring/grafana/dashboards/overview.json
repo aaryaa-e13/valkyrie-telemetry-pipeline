@@ -1,0 +1,1003 @@
+{
+ "uid": "valkyrie-overview",
+ "title": "VALKYRIE 1 Overview",
+ "editable": false,
+ "schemaVersion": 41,
+ "tags": [
+  "valkyrie"
+ ],
+ "timezone": "browser",
+ "refresh": "15s",
+ "time": {
+  "from": "now-1h",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "stat",
+   "title": "Streaming job",
+   "description": "Stopped: somebody ran make spark-stop. DOWN: it ended by itself.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_up{what=\"job\"} + on (what) 2 * valkyrie_expected{what=\"job\"}",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "background_solid",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "Stopped",
+         "color": "#9c9c9c",
+         "index": 0
+        },
+        "1": {
+         "text": "Runs",
+         "color": "#0aac23",
+         "index": 1
+        },
+        "2": {
+         "text": "DOWN",
+         "color": "#dc3c3d",
+         "index": 2
+        },
+        "3": {
+         "text": "Runs",
+         "color": "#0aac23",
+         "index": 3
+        }
+       }
+      }
+     ],
+     "noValue": "not known",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#9c9c9c",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   }
+  },
+  {
+   "id": 2,
+   "type": "stat",
+   "title": "Kafka",
+   "description": "Does the broker say how many messages it has?",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_source_up{source=\"kafka\"}",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "background_solid",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "SILENT",
+         "color": "#dc3c3d",
+         "index": 0
+        },
+        "1": {
+         "text": "Answers",
+         "color": "#0aac23",
+         "index": 1
+        }
+       }
+      }
+     ],
+     "noValue": "not known",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#9c9c9c",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   }
+  },
+  {
+   "id": 3,
+   "type": "stat",
+   "title": "Warehouse",
+   "description": "Stopped is normal: verify runs without it.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_up{what=\"postgres\"} + on (what) 2 * valkyrie_expected{what=\"postgres\"}",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "background_solid",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "Stopped",
+         "color": "#9c9c9c",
+         "index": 0
+        },
+        "1": {
+         "text": "Runs",
+         "color": "#0aac23",
+         "index": 1
+        },
+        "2": {
+         "text": "DOWN",
+         "color": "#dc3c3d",
+         "index": 2
+        },
+        "3": {
+         "text": "Runs",
+         "color": "#0aac23",
+         "index": 3
+        }
+       }
+      }
+     ],
+     "noValue": "not known",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#9c9c9c",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   }
+  },
+  {
+   "id": 4,
+   "type": "stat",
+   "title": "Airflow",
+   "description": "Runs: its page says healthy for all three parts.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_up{what=\"airflow\"} + on (what) 2 * valkyrie_expected{what=\"airflow\"}",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "background_solid",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "Stopped",
+         "color": "#9c9c9c",
+         "index": 0
+        },
+        "1": {
+         "text": "Runs",
+         "color": "#0aac23",
+         "index": 1
+        },
+        "2": {
+         "text": "DOWN",
+         "color": "#dc3c3d",
+         "index": 2
+        },
+        "3": {
+         "text": "Runs",
+         "color": "#0aac23",
+         "index": 3
+        }
+       }
+      }
+     ],
+     "noValue": "not known",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#9c9c9c",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   }
+  },
+  {
+   "id": 5,
+   "type": "stat",
+   "title": "Fresh: promise 99 %",
+   "description": "Share of the time in which no message waited over 120 s, while the job should run. A moment without a number counts as bad.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "avg_over_time(valkyrie:fresh[$__range])",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "noValue": "no number",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#dc3c3d",
+        "value": null
+       },
+       {
+        "color": "#0aac23",
+        "value": 0.99
+       }
+      ]
+     },
+     "decimals": 2
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 5,
+    "h": 4
+   }
+  },
+  {
+   "id": 6,
+   "type": "stat",
+   "title": "Within memory: promise 100 %",
+   "description": "Share of the time in which the job used under 2.8 GiB.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "avg_over_time(valkyrie:job_memory_ok[$__range])",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "noValue": "no number",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#dc3c3d",
+        "value": null
+       },
+       {
+        "color": "#0aac23",
+        "value": 1
+       }
+      ]
+     },
+     "decimals": 2
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 5,
+    "y": 4,
+    "w": 5,
+    "h": 4
+   }
+  },
+  {
+   "id": 7,
+   "type": "stat",
+   "title": "Released: promise 100 %",
+   "description": "Share of the time in which no finished gold run waited over 30 minutes for its release.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "avg_over_time(valkyrie:released[$__range])",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "noValue": "no number",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#dc3c3d",
+        "value": null
+       },
+       {
+        "color": "#0aac23",
+        "value": 1
+       }
+      ]
+     },
+     "decimals": 2
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 10,
+    "y": 4,
+    "w": 5,
+    "h": 4
+   }
+  },
+  {
+   "id": 8,
+   "type": "stat",
+   "title": "Clean: refused messages",
+   "description": "On valid data the promise is 0. Here: in the time shown.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "increase(valkyrie_rows_total{outcome=\"rejected\"}[$__range])",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "noValue": "no number",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#0aac23",
+        "value": null
+       },
+       {
+        "color": "#fbb315",
+        "value": 0.5
+       }
+      ]
+     },
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 15,
+    "y": 4,
+    "w": 4,
+    "h": 4
+   }
+  },
+  {
+   "id": 9,
+   "type": "stat",
+   "title": "Correct: last verify",
+   "description": "Only make verify can say this: every id exactly once. Prometheus shows its last word and does not replace it.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_verify_passed",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "background_solid",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "FAILED",
+         "color": "#dc3c3d",
+         "index": 0
+        },
+        "1": {
+         "text": "Passed",
+         "color": "#0aac23",
+         "index": 1
+        }
+       }
+      }
+     ],
+     "noValue": "not known",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#9c9c9c",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 19,
+    "y": 4,
+    "w": 5,
+    "h": 4
+   }
+  },
+  {
+   "id": 10,
+   "type": "timeseries",
+   "title": "How long the oldest message waits",
+   "description": "Until silver has read it. Dashed: the promise, 120 s. Up to 15 s too low, and it starts again with the exporter.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_oldest_waiting_seconds",
+     "legendFormat": "waits",
+     "instant": false,
+     "range": true,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "legend": {
+     "showLegend": false,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "thresholdsStyle": {
+       "mode": "dashed"
+      }
+     },
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#338ced"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "transparent",
+        "value": null
+       },
+       {
+        "color": "#dc3c3d",
+        "value": 120
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   }
+  },
+  {
+   "id": 11,
+   "type": "state-timeline",
+   "title": "Alerts",
+   "description": "Which alert fired when. Empty: none did.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max by (alertname) (ALERTS{alertstate=\"firing\"})",
+     "legendFormat": "{{alertname}}",
+     "instant": false,
+     "range": true,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "showValue": "always",
+    "legend": {
+     "showLegend": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "1": {
+         "text": "fires",
+         "color": "#dc3c3d"
+        }
+       }
+      }
+     ],
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#9c9c9c",
+        "value": null
+       }
+      ]
+     },
+     "noValue": "no alert"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   }
+  },
+  {
+   "id": 12,
+   "type": "stat",
+   "title": "Age of that verify",
+   "description": "A verdict says nothing about what came later.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_verify_age_seconds",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "noValue": "no number",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "text",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 6,
+    "h": 4
+   }
+  },
+  {
+   "id": 13,
+   "type": "stat",
+   "title": "Messages in Kafka",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(valkyrie_kafka_end_offset)",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "locale",
+     "noValue": "no number",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "text",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 16,
+    "w": 6,
+    "h": 4
+   }
+  },
+  {
+   "id": 14,
+   "type": "stat",
+   "title": "Events in silver and late",
+   "description": "Each accepted event once.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(valkyrie_table_rows{table=~\"silver|late\"})",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "locale",
+     "noValue": "no number",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "text",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 16,
+    "w": 6,
+    "h": 4
+   }
+  },
+  {
+   "id": 15,
+   "type": "stat",
+   "title": "Open dead letters",
+   "description": "Refused, and no replay has settled them.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_dlq_open_rows",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "locale",
+     "noValue": "no number",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "text",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 16,
+    "w": 6,
+    "h": 4
+   }
+  }
+ ],
+ "links": [
+  {
+   "type": "dashboards",
+   "tags": [
+    "valkyrie"
+   ],
+   "asDropdown": false,
+   "title": "",
+   "includeVars": false,
+   "keepTime": true
+  }
+ ]
+}

@@ -4507,3 +4507,10 @@ written down; a fresh clone with the README's commands only (its Python packages
 - **`DeadLetters` watches the increase, not the sum:** the 1,059 old dead letters would fire for ever.
 - **For the SLO "Fresh" a minute without a number is a bad minute.** Otherwise a dead exporter would make the number better.
 - **Planted faults:** 26 broken rules, each turns its own cases red. One fault broke the file itself at first, so everything was red and it proved nothing; it was corrected.
+
+### D8.3 Slice 8.3: four dashboards (2026-12-24)
+- **Grafana 12.4.18,** support until 2027-05-24. The newest patch of 13.0 would have ended on 2027-01-09. It has a compose profile of its own (`make grafana-up`), because the alerts do not need it.
+- **No login and no admin:** everybody who can open the page, so only this laptop, may look, and nobody can change anything.
+- **The files are made by a short program** (`monitoring/grafana/make_dashboards.py`), because Grafana's own files are 60 kB and cannot be reviewed. A unit test fails if somebody changed only one of
+  the two, or if a panel asks for a number that nothing gives.
+- **A colour never stands alone:** states are words on a colour, and lines have fixed colours that colour-blind readers can tell apart.
