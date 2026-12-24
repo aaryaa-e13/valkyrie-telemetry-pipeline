@@ -51,13 +51,18 @@ def rows_of_one_load() -> list[Row]:
     rows = []
     for i in (1, 2, 3):
         rows += match(f"m{i}", A, B, {"a1": 8, "a2": 2, **dict.fromkeys(B, 1)})
-    # Four matches that do not count, though a1 has every kill of the team in them.
+    # Five matches that do not count, though a1 has every kill of the team in them.
     rows += match("no-end", A, B, {"a1": 10}, end=False)
     rows += match("four", A[:4], B[:4], {"a1": 10})
     for pick in (5, 10):                                                    # a5's, b5's
         placeholder = match(f"placeholder-{pick}", A, B, {"a1": 10})
         placeholder[pick].update(player_id="0", quality_flags=[SENTINEL])
         rows += placeholder
+    # Five known players and a sixth pick with a placeholder on each side: whose kills are missing?
+    six = match("six", [*A, "a6"], [*B, "b6"], {"a1": 10})
+    for pick in (6, 12):
+        six[pick].update(player_id="0", quality_flags=[SENTINEL])
+    rows += six
     # The limit itself: 13 of 25 is a score of exactly 4, 12 of 25 is 3.5. Team D never kills, and
     # d5 is there twice only, e5 once.
     rows += match("l1", C, D, {"c1": 5, "c2": 4})

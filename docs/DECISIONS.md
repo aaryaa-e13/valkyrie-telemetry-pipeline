@@ -4168,6 +4168,8 @@ and after the second review (D6.6b) again on `d11e09a`, everything but verify.
   *The blue side was a hole first:* the test had such a match for red only, so half of the rule could be taken out and nothing turned red.
 - **Changed test:** E4 in `test_facts.py` wanted a row in every table. On the fixture lake nobody has three matches that count, so it now says that exactly
   `player_flags` is empty there. The same check with rows is in `test_player_flags.py`.
+- **A sixth pick on each side** (2026-12-24): a complete match with five known players and one placeholder per team does not count either, because somebody's kills
+  are missing. The rule was there (`count(*) = 2 * flag_team_size`), but no test noticed when the mentor took it out. Now the hand-written matches have such a match.
 
 ### D6b.3 Slice 6b.3: the history of flags (2026-12-24)
 - **Why:** the flags are worked out again in every build. One can come, go and come back when an old match changes, and a human may have seen it in between.
