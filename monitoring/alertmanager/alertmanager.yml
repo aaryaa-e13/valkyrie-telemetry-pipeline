@@ -1,0 +1,13 @@
+# Every alert goes to one place: a file on this laptop (monitoring/alert_log.py). No mail, no chat:
+# that would need somebody's address and password in here (Phase 8, slice 8.2).
+route:
+  receiver: file
+  group_by: [alertname]
+  group_wait: 5s          # the first message; Prometheus has waited for the rule's `for` already
+  group_interval: 15s     # a change of a group, "resolved" too
+  repeat_interval: 12h
+receivers:
+  - name: file
+    webhook_configs:
+      - url: http://alert-log:9109/
+        send_resolved: true

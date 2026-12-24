@@ -343,6 +343,156 @@ services:
     stop_grace_period: 30s
     restart: "no"
 
+  # ---------------------------------------------------------------------------
+  # Monitoring (profile: monitoring; Phase 8, D8.1). Started by `make monitor-up`, with the sampler,
+  # which runs on the laptop itself (monitoring/sampler.py).
+  #   - Every port is open on this laptop only (127.0.0.1).
+  #   - Nothing here may write into the lake: ./data is mounted read-only, and the login in Postgres
+  #     may read marts and ops only.
+  #   - Nothing depends on Kafka, Spark or Postgres: it has to run when they do not.
+  #   - Limits together: 0.6 GiB, and 0.44 for Grafana, which runs only while you look.
+  # ---------------------------------------------------------------------------
+  exporter:
+    profiles: ["monitoring"]
+    build:
+      context: .
+      dockerfile: docker/exporter/Dockerfile
+    image: valkyrie-exporter:dev
+    container_name: valkyrie-exporter
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      TOPIC_NAME: ${TOPIC_NAME:-game-events}
+      EXPORTER_PG_DB: ${WAREHOUSE_DB:-valkyrie}
+    volumes:
+      - type: bind
+        source: ./data
+        target: /data
+        read_only: true
+        bind:
+          create_host_path: false
+      # What the sampler writes; read-only here.
+      - type: bind
+        source: ${VALKYRIE_STATE:-~/.local/state/valkyrie}/monitoring
+        target: /host
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets: [exporter_pg]
+    ports:
+      - "127.0.0.1:${EXPORTER_PORT:-9108}:9108"
+    mem_limit: 192m
+    read_only: true
+    init: true
+    healthcheck:
+      # Only the port: a whole scrape every 10 s would be work for nothing.
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 9108), 3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: "no"
+
+  alert-log:
+    profiles: ["monitoring"]
+    image: valkyrie-exporter:dev                # one image for both; this one needs no library
+    container_name: valkyrie-alert-log
+    depends_on: [exporter]                      # only so that the image is built first
+    entrypoint: ["python", "-m", "monitoring.alert_log"]
+    volumes:
+      - type: bind
+        source: ${VALKYRIE_STATE:-~/.local/state/valkyrie}/monitoring/alerts
+        target: /state
+        bind:
+          create_host_path: false
+    mem_limit: 48m
+    read_only: true
+    init: true
+    restart: "no"
+
+  prometheus:
+    profiles: ["monitoring"]
+    # 3.13.7, long-term support until 2027-07-31.
+    image: prom/prometheus@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9
+    container_name: valkyrie-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - ${VALKYRIE_STATE:-~/.local/state/valkyrie}/monitoring/targets:/targets:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    mem_limit: 320m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: "no"
+
+  alertmanager:
+    profiles: ["monitoring"]
+    # 0.35.1
+    image: prom/alertmanager@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    container_name: valkyrie-alertmanager
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=            # one alone: no port for others of its kind
+    volumes:
+      - ./monitoring/alertmanager:/etc/alertmanager:ro
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9093/-/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: "no"
+
+  grafana:
+    # A profile of its own: it runs only while you look (`make grafana-up`), the alerts do not need it.
+    profiles: ["grafana"]
+    # 12.4.18, the last 12: support until 2027-05-24 (endoflife.date). 13.0's ends 2027-01-09.
+    image: grafana/grafana@sha256:89a5cff883122647a8e6bedd628d747264cc657c0bdedc04e9e281388bff8dcc
+    container_name: valkyrie-grafana
+    environment:
+      # Everybody who can open the page (only this laptop) may look, nobody may change anything:
+      # no login, no admin, no password. The dashboards are the files in monitoring/grafana.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /dashboards/overview.json
+      GF_USERS_DEFAULT_THEME: dark
+      # It asks nobody outside: no statistics, no look for updates, no plugins from the network.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_LOG_LEVEL: warn
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    mem_limit: 448m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    restart: "no"
+
+secrets:
+  exporter_pg:
+    file: ${VALKYRIE_STATE:-~/.local/state/valkyrie}/secrets/exporter_pg
+
 volumes:
   kafka-data:
   warehouse-data:
+  prometheus-data:

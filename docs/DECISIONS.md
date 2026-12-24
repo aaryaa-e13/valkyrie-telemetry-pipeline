@@ -4495,3 +4495,15 @@ written down; a fresh clone with the README's commands only (its Python packages
   every planted write in the tests does that first. Its password is in a file with mode 0600 and reaches the container as a file, because `docker inspect` shows every variable.
 - **No player's id leaves the database.** Flags are only counted (decision 7A).
 - **Planted faults:** 24 of 24 red. Two stayed green at first (a broker that falls silent after an answer; a gold run that has begun and is not finished). Both have a test now.
+
+### D8.2 Slice 8.2: 13 alerts (2026-12-24)
+- **Prometheus 3.13.7** (long-term support until 2027-07-31), Alertmanager 0.35.1, both pinned by digest. Every port is open on this laptop only.
+- **Alerts go into a file,** one line per alert and change (`monitoring/alert_log.py`). Mail or chat would need somebody's address and password in the repo. The receiver is a container of its own:
+  inside the exporter it could never report that the exporter is down.
+- **Each rule has three cases with planted numbers** (`make test-alerts`, and in CI): it fires and not too early, it stays quiet, it clears. A case always asks for ALL alerts, so it also shows that
+  no other one fires.
+- **What a rule may not do:** fire because somebody stopped a service on purpose. Postgres is stopped for every verify, so its silence is no alert, but a Postgres that answers and refuses the
+  exporter is (`MonitoringBlind`).
+- **`DeadLetters` watches the increase, not the sum:** the 1,059 old dead letters would fire for ever.
+- **For the SLO "Fresh" a minute without a number is a bad minute.** Otherwise a dead exporter would make the number better.
+- **Planted faults:** 26 broken rules, each turns its own cases red. One fault broke the file itself at first, so everything was red and it proved nothing; it was corrected.
