@@ -88,6 +88,15 @@ def test_a_difference_is_never_compared_again_but_a_busy_lock_is_no_answer(
         module.run("compare", 7)
 
 
+def test_a_task_ties_itself_to_airflows_process_before_it_starts_the_command(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    order: list[str] = []
+    monkeypatch.setattr(module, "die_with_parent", lambda: order.append("tied"))
+    monkeypatch.setattr(module, "run_command", lambda *_: order.append("command"))
+    module.run("build", 7)
+    assert order == ["tied", "command"]
+
+
 def test_gold_is_refused_next_to_another_lake(monkeypatch: pytest.MonkeyPatch) -> None:
     """A test on the fixture lake once started a real gold step (WHAT_BROKE)."""
     ran: list[Any] = []

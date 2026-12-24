@@ -38,7 +38,7 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
 	delta-compat jars-lock warehouse-up warehouse-stop test-warehouse test-warehouse-kills warehouse warehouse-load \
 	warehouse-build warehouse-compare warehouse-release warehouse-rebuild venv-airflow airflow-up \
-	airflow-stop airflow-status test-airflow test-airflow-runs
+	airflow-stop airflow-status test-airflow test-airflow-runs test-airflow-kills
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -333,6 +333,12 @@ test-airflow: ## The DAG file: loads, five steps in the right order, right tries
 # Airflow must be stopped, because both use the same three services.
 test-airflow-runs: warehouse-up ## Real DAG runs: an old build is refused once, a wrong table is never released; and gold's container ends with its task (about 3 min)
 	@$(PY) -m pytest -q tests/airflow/gold_container.py tests/airflow/runs.py
+
+# Kills every level of a running task, the scheduler, Postgres, and all at once; puts everything to
+# sleep; and lets a human work in between (D7.3). It stops and kills valkyrie-postgres, so nothing
+# else may use it now. On battery Windows puts the laptop to sleep in the middle. KILLS="-k p1".
+test-airflow-kills: warehouse-up ## SIGKILL, sleep and power cut in the middle of real DAG runs, then heal (about 28 min, mains power)
+	@$(PY) -m pytest -q tests/airflow/kills.py $(KILLS)
 
 # --- End-to-end (laptop orchestrator, see e2e/orchestrator.py) -----------------
 # Exit codes of the orchestrator: 0 pass, 1 verify failed, 2 setup problem,

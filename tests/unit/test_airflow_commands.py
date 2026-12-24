@@ -175,6 +175,33 @@ def test_airflows_own_answer_to_the_signal_comes_back() -> None:
     assert signal.getsignal(signal.SIGTERM) is before
 
 
+def test_the_task_and_its_command_die_with_airflows_process(tmp_path: Path) -> None:
+    """Three processes, as in Airflow: one that watches, the task, the command."""
+    pids = tmp_path / "pids"
+    note = f"import os; open({str(pids)!r}, 'a').write(str(os.getpid()) + chr(10))"
+    task = textwrap.dedent(f"""
+        import sys
+        {note}
+        sys.path.insert(0, {str(ROOT / 'airflow/dags')!r})
+        from commands import die_with_parent, run_command
+        die_with_parent()
+        run_command([sys.executable, "-c", {note + "; import time; time.sleep(60)"!r}], 60)
+        """)
+    watches = subprocess.Popen(py(f"import subprocess, sys; "
+                                  f"subprocess.run([sys.executable, '-c', {task!r}])"),
+                               stdout=subprocess.DEVNULL)
+    end = time.monotonic() + 15
+    while not pids.exists() or len(pids.read_text().split()) < 2:
+        assert time.monotonic() < end
+        time.sleep(0.05)
+    os.kill(watches.pid, signal.SIGKILL)
+    watches.wait()
+    end = time.monotonic() + 5
+    while left := [p for p in pids.read_text().split() if Path(f"/proc/{p}").exists()]:
+        assert time.monotonic() < end, left
+        time.sleep(0.05)
+
+
 def test_the_steps_own_line() -> None:
     lines = ["noise", 'LOAD {"load_id": 6}', "LOAD of work", 'LOAD {"load_id": 7}', ""]
     assert commands.said(lines, "load") == {"load_id": 7}

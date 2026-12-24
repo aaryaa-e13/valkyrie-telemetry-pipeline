@@ -4201,3 +4201,48 @@ Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No
 - **"Not healthy" says what goes on:** when `make airflow-up` gives up waiting, systemd still starts each service again every 5 s. The message now says so, and names `make airflow-stop`.
 - **Tests:** the group without Docker, and three with the real wrapper, the real leases and a real container that only sleeps (`tests/airflow/gold_container.py`, part of
   `make test-airflow-runs`). **Planted faults, all 14 red** (with those of D7.2b), among them: SIGTERM to all at once; no group; the signal not passed on; no SIGKILL.
+
+### D7.3 Slice 7.3: the kills, on a real Airflow (2026-12-24)
+- **`make test-airflow-kills`:** 17 cases, about 28 min, on the test lake with a warehouse and an Airflow of its own. After each one: the marts equal the ones of an undisturbed build, row by
+  row; one row per load; `ops.status` says "released" for the right build, and said "not released" in between; and a watcher that looked every 0.1 s never saw two builds at once.
+- **Nothing had to be repaired by hand.** What was killed, and how long until the run had ended well:
+
+| What is killed, in the middle of a build | What is left of the try | Tries | Healed after |
+|---|---|---|---|
+| Airflow's supervisor of the task | nothing after 0.1 s | 2 | 70.9 s |
+| the task's process | nothing after 0.1 s | 2 | 71.5 s |
+| our command | nothing after 0.6 s | 2 | 72.1 s |
+| dbt | nothing after 0.6 s | 2 | 72.0 s |
+| the scheduler, during the load | nothing after 0.1 s; a new scheduler after 20 s | 2 | 74.7 s |
+| Postgres, away for 43 s | nothing | 2 | 11.7 s |
+| sleep for 90 s, all wake together | the old build ends, then the next try starts | 2 | 12.6 s |
+| sleep for 90 s, the task wakes later | Airflow has given the try up; nothing 0.9 s after it woke | 2 | 72.0 s |
+| everything at once (power cut), then the start commands: 29 s | nothing | 2 | 42.3 s |
+
+  60 s of each "72 s" are our pause between two tries. There is no pause when the try could not report its own end (Postgres, sleep, power cut): then Airflow finds the lost task and starts
+  it again at once. It counts as lost when its scheduler has been silent for 30 s, and Airflow looks every 30 s. So a power cut takes up to 30 s longer.
+
+- **Two gaps in Airflow, closed by us:**
+  - *Nothing ties a task to the process that watches over it.* When the watcher ("supervisor") is killed, the task and our build work on, unseen, next to the next try. Our lock would turn that
+    one away. Now the task asks the kernel to be killed with its parent (`die_with_parent`), as our commands already do with `setpriv`.
+  - *A new scheduler finds the tasks of a dead one only through one check, and that comes every 300 s.* Its first look, at its start, finds nothing if the old scheduler was alive less than
+    30 s ago. That is so when only the scheduler dies and systemd starts it after 5 s. `ORPHANED_TASKS_CHECK_INTERVAL` is 30 now. (After a real power cut the start takes longer, and the first
+    look finds them.)
+- **One gap between Airflow and systemd:** Airflow's idle workers ignore SIGTERM. After a kill of the scheduler alone, systemd waited its default 90 s for them before it started a new one.
+  `TimeoutStopSec=15` now.
+- **Two checks of Airflow, two jobs.** The heartbeat limit (60 s here, 300 by default) finds a task that hangs, but only one of the same scheduler. The check for lost tasks finds those of a
+  dead scheduler. **After sleep both fire in the same second,** because the scheduler was silent too and calls itself dead. If the second one comes first, the next try starts next to the old
+  build. Our lock turns it away as "busy", and the third try heals. So sleep can use up all three tries of a step (seen twice). Before D7.2b, "busy" would have cost the run here.
+- **P12, a human in between.** `make warehouse` by hand next to a DAG run:
+
+| The human runs load to release | Who is turned away | Exit code | What the page shows |
+|---|---|---|---|
+| while a step runs | the human | 1, busy | the run succeeds, nothing to see |
+| between two steps, no newer gold run | nobody | 0 | the run succeeds; the same load is released twice |
+| between two steps, with a newer gold run | the DAG's build, one try | 2, refused | build failed, compare and release "upstream failed". Right: the human's newer release stays |
+| and is still at work when the next step starts | the DAG's step | 1, busy | "up for retry", then success after 60 s |
+
+- **What it does not show:** gold's step is not killed here, because it needs Spark and the live lake (its container: D7.2c). And "sleep" is SIGSTOP and `docker pause`: the clocks go on, as they do
+  for a program on a laptop that slept, but it is no real standby.
+- **Planted faults, all 7 red:** no `setpriv`; `max_active_runs=2`; exit 2 treated like exit 1; the heartbeat limit back at Airflow's default; and three that show Airflow without what we
+  closed here: the task not tied to its supervisor, 300 s between two looks for lost tasks, systemd's 90 s.

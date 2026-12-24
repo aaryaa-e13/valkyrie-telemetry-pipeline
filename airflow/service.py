@@ -4,6 +4,8 @@ Three processes (scheduler, Dag processor, API server with the page) run as serv
 own systemd, in one slice:
 
     a killed service starts again after 5 s, and so does one that ended because Postgres was away
+    TimeoutStopSec=15: what is left of a killed scheduler gets SIGTERM first, but Airflow's idle
+    workers ignore that; by default systemd then waits 90 s before it starts a new one (D7.3)
     MemoryMax for all of them and their tasks together, and no swap: without the swap line a
     process over the limit is moved to disk and lives on (tried in 7.0)
     OOMPolicy=continue: if a task's command takes too much, only that command is killed, and not
@@ -101,6 +103,10 @@ def settings(password: str, cfg: WarehouseConfig) -> dict[str, str]:
         "AIRFLOW__API__WORKERS": "1",
         "AIRFLOW__API__BASE_URL": page,
         "AIRFLOW__SCHEDULER__TASK_INSTANCE_HEARTBEAT_TIMEOUT": "60",
+        # Only this check finds the tasks of a scheduler that died (the limit above is for the
+        # tasks of the same one). By default it comes every 300 s, and the first look, at the start,
+        # finds nothing if the old scheduler was alive less than 30 s ago (D7.3).
+        "AIRFLOW__SCHEDULER__ORPHANED_TASKS_CHECK_INTERVAL": "30",
         "AIRFLOW__USAGE_DATA_COLLECTION__ENABLED": "False"}
 
 
@@ -178,6 +184,7 @@ def up() -> None:
         subprocess.run(["systemd-run", "--user", "--quiet", f"--unit={unit(name)}",
                         f"--slice={SLICE}", "--collect", "-p", "Restart=always",
                         "-p", "RestartSec=5", "-p", "StartLimitIntervalSec=0",
+                        "-p", "TimeoutStopSec=15",
                         "-p", "OOMPolicy=continue", "-p", f"WorkingDirectory={home()}",
                         "-p", f"EnvironmentFile={home() / 'airflow.env'}", str(AIRFLOW), *args],
                        check=True)

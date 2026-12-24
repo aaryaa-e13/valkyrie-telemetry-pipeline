@@ -1148,3 +1148,32 @@ The mentor (Claude, on a second machine) read slices 6.4 to 6.6. Details and fix
   containers the test was red; a test with plain processes was green.
 - **Fix:** SIGTERM from the bottom up (D7.2c). **Test:** `tests/airflow/gold_container.py`.
 - **Lesson:** a container is no child process. Whoever wants to end it must reach the one who can tell it. And test that with a real container.
+
+### Killing the scheduler alone was worse than killing everything
+- **What happened:** after SIGKILL of the scheduler, a new one came only after 95 s. After a power cut that killed everything, the start commands had it back after 30 s.
+- **Why:** systemd first sends SIGTERM to what is left of the service, and waits up to 90 s. Airflow's idle worker processes inherit the scheduler's signal handler, and that one does nothing in a
+  child. So they sat there until systemd's limit.
+- **How it was found:** I had written down "starts again after 5 s" before the run, and the test waited 60 s for it.
+- **Fix:** `TimeoutStopSec=15` (D7.3). **Test:** P2 of `make test-airflow-kills`; it was red without that line.
+- **Lesson:** write the expectation down first. "It heals" was true all the time; only the number showed that something was wrong.
+
+### A green test hid a failed try
+- **What happened:** after the kill of Postgres the run healed, but in three tries instead of two. The second one had failed with `duplicate key ... builds_pkey`.
+- **Why:** the test's database is a copy of another one (`create database ... template`). Postgres writes a sequence's number to its log only now and then, and a fresh copy believes that this has
+  been done. After a crash the copy gives out the same number again. Tried with a Postgres of its own: the copy repeated a number, the original did not (it skipped to 35).
+- **Does it touch the real warehouse?** No, that database is no copy. **Fix:** the test makes a checkpoint after each copy, and P3 and P11 now demand exactly two tries.
+- **Lesson:** "it ended well" is not enough. Count the tries.
+
+### A task outlived the one who watched over it
+- **What happened:** kill Airflow's supervisor of a task, and the task, our command and dbt work on. Airflow calls the try failed and starts the next one after 60 s, next to the old one.
+- **How it was found:** by reading Airflow's source before the kills, and shown by a run without the fix.
+- **Fix:** the task asks the kernel to be killed when its parent dies, and checks once whether that has happened already (`die_with_parent`). **Test:** P1 "supervisor".
+- **Lesson:** a chain of processes is only as good as each link. Kill every level once, not only the lowest.
+
+### Two protections that my kill tests did not test
+- **What happened:** all 15 kill cases were green. Then I put two settings back to Airflow's defaults, and the cases that should have caught it healed as before.
+- **Why:** after sleep, another check of Airflow does the same job a moment earlier or later. And after the power cut the start commands took over 30 s, so the first look for lost tasks was
+  late enough by luck; in an earlier run they took 29 s, and it was not.
+- **Fix:** one case for each setting, where nothing else can help: only the task hangs (P10b); only the scheduler's service is killed (P11b). P10 allows both orders now, and looks into the log
+  that the extra try was "busy".
+- **Lesson:** a green test shows that it healed, not what healed it. Take each protection away once and look. And a test that is red by a guard in the test itself is not red.

@@ -42,8 +42,9 @@ AGAIN = "up_for_retry"
 class Airflow:
     """Its web interface, as the page uses it."""
 
-    def __init__(self, port: int, password: str) -> None:
+    def __init__(self, port: int, password: str, env: dict[str, str]) -> None:
         self.base = f"http://127.0.0.1:{port}"
+        self.env = env                                  # what `make("up", ...)` needs
         self.token = ""
         self.token = self.call("POST", "/auth/token", {"username": "admin", "password": password}
                                )["access_token"]
@@ -68,14 +69,18 @@ class Airflow:
     def scheduling(self, state: str) -> None:
         self.call("PATCH", f"/api/v2/dags/{DAG}", {"scheduling_state": state})
 
-    def start(self, run: str) -> None:
-        """A new run whose gold step counts as done. "Draining": only this run goes on. A DAG that
-        is simply switched on starts its last missed 03:00 as well, and that run's gold step."""
+    def create(self, run: str) -> None:
+        """A new run whose gold step counts as done. The DAG is paused, so nothing starts yet."""
         self.scheduling("paused")
         self.call("POST", f"/api/v2/dags/{DAG}/dagRuns", {"dag_run_id": run, "logical_date": None})
         until(f"{run} has its tasks", lambda: "gold" in self.tasks(run))
         self.call("PATCH", f"/api/v2/dags/{DAG}/dagRuns/{run}/taskInstances/gold",
                   {"new_state": "success"})
+
+    def start(self, run: str) -> None:
+        """"Draining": only the runs that are there go on. A DAG that is simply switched on starts
+        its last missed 03:00 as well, and that run's gold step."""
+        self.create(run)
         self.scheduling("draining")
 
     def wait(self, run: str, task: str) -> str:
@@ -89,6 +94,11 @@ class Airflow:
     def tries(self, run: str, task: str) -> list[str]:
         found = self.call("GET", f"/api/v2/dags/{DAG}/dagRuns/{run}/taskInstances/{task}/tries")
         return [t["state"] for t in found["task_instances"]]
+
+    def log(self, run: str, task: str, number: int) -> str:
+        """What the page shows of one try."""
+        path = f"/api/v2/dags/{DAG}/dagRuns/{run}/taskInstances/{task}/logs/{number}"
+        return json.dumps(self.call("GET", f"{path}?full_content=true"), ensure_ascii=False)
 
 
 def until(what: str, ready: Any, limit_s: float = 150) -> Any:
@@ -136,7 +146,7 @@ def airflow(db: dict[str, Any], lake: Path, tmp_path_factory: pytest.TempPathFac
     try:
         make("up", env)
         password = json.loads((home / service.page_password_file().name).read_text())["admin"]
-        a = Airflow(8081, password)
+        a = Airflow(8081, password, env)
         until("Airflow has read the DAG", lambda: any(
             d["dag_id"] == DAG for d in a.call("GET", "/api/v2/dags")["dags"]))
         yield a

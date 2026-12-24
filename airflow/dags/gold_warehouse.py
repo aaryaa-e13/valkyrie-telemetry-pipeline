@@ -19,7 +19,15 @@ from typing import Any
 import pendulum
 from airflow.sdk import dag, task
 from airflow.sdk.exceptions import AirflowFailException
-from commands import Failed, Refused, gold_command, run_command, said, warehouse_command
+from commands import (
+    Failed,
+    Refused,
+    die_with_parent,
+    gold_command,
+    run_command,
+    said,
+    warehouse_command,
+)
 
 MINUTE = 60
 # The command's own limit. Airflow's is a minute longer: 30 s of them are for the command's end.
@@ -34,6 +42,7 @@ def settings(name: str, retries: int, wait_s: int = 60) -> dict[str, Any]:
 
 
 def run(name: str, *arguments: Any) -> list[str]:
+    die_with_parent()
     try:
         command = gold_command() if name == "gold" else warehouse_command(name, *arguments)
         return run_command(command, LIMITS[name])

@@ -8,13 +8,15 @@ every failed command, and then "failed" and "refused" look the same.
     1   failed, or somebody else is at work ("busy")        -> Failed
     another code, a signal, too slow: may heal              -> Failed
 
-The command dies with its task: `setpriv --pdeathsig KILL`. Otherwise a killed task would leave a
-running command behind, and the next try would meet it. If the task is not killed but ended, by its
-time limit or by Airflow, everything that the command started ends too (`end_group`, D7.2c)."""
+The command dies with its task: `setpriv --pdeathsig KILL`. And the task dies with the process of
+Airflow that watches it: `die_with_parent`. Otherwise a kill would leave a running command behind,
+and the next try would meet it (D7.3). If the task is not killed but ended, by its time limit or by
+Airflow, everything that the command started ends too (`end_group`, D7.2c)."""
 
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import json
 import os
 import queue
@@ -31,6 +33,7 @@ EXIT_REFUSED = 2
 GRACE_S = 30                              # between SIGTERM and SIGKILL
 LAST_LINES_S = 2                          # a child may keep the output open after the command's end
 LIMIT = "the limit"
+PR_SET_PDEATHSIG = 1                      # from <linux/prctl.h>; what setpriv uses too
 
 
 class Refused(Exception):
@@ -81,7 +84,20 @@ def clean_environment() -> dict[str, str]:
                                 "VIRTUAL_ENV"))}
 
 
-def run_command(command: Sequence[str], timeout_s: float, say: Callable[[str], None] = print,
+def die_with_parent() -> None:
+    """From now on this process gets SIGKILL when the one that started it ends. Airflow does not do
+    that: if it loses the process that watches a task, it calls the try failed and starts the next
+    one, and the first one works on. If the parent is gone already, the next print fails, because
+    it goes to the parent: that is why run_command prints before it starts anything."""
+    if ctypes.CDLL(None, use_errno=True).prctl(PR_SET_PDEATHSIG, signal.SIGKILL, 0, 0, 0) != 0:
+        raise Failed(f"prctl: {os.strerror(ctypes.get_errno())}")
+
+
+def say_now(line: str) -> None:
+    print(line, flush=True)
+
+
+def run_command(command: Sequence[str], timeout_s: float, say: Callable[[str], None] = say_now,
                 cwd: Path = REPO, grace_s: float = GRACE_S) -> list[str]:
     """Runs it, copies each line of its output to the task's log, and translates its exit code.
 

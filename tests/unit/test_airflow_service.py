@@ -103,6 +103,7 @@ def test_three_services_in_one_limited_slice_and_no_secret_on_a_command_line(
     assert [c[-1] for c in started] == ["scheduler", "dag-processor", "api-server"]
     for c in started:
         assert {"--user", "--slice=valkyrie-airflow.slice", "Restart=always", "OOMPolicy=continue",
+                "TimeoutStopSec=15",
                 f"EnvironmentFile={home / 'airflow.env'}"} <= set(c)
     # The limit stands before the first service starts.
     assert laptop.commands.index(limits) < laptop.commands.index(started[0])
