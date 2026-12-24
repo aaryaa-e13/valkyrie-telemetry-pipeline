@@ -69,7 +69,7 @@ groups:
       - record: panel_resources_1_B
         expr: "valkyrie_container_memory_bytes{name=\"valkyrie-spark\",kind=\"limit\"}"
       - record: panel_resources_2_A
-        expr: "sum(valkyrie_container_memory_bytes{kind=\"used\"}) + (valkyrie_airflow_memory_bytes or on () vector(0))"
+        expr: "sum(valkyrie_container_memory_bytes{kind=\"used\"}) + (sum(valkyrie_airflow_memory_bytes) or vector(0))"
       - record: panel_resources_2_B
         expr: "sum(valkyrie_container_memory_bytes{kind=\"limit\"})"
       - record: panel_resources_3_A

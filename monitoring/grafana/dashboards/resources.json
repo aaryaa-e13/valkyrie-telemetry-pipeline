@@ -126,7 +126,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "sum(valkyrie_container_memory_bytes{kind=\"used\"}) + (valkyrie_airflow_memory_bytes or on () vector(0))",
+     "expr": "sum(valkyrie_container_memory_bytes{kind=\"used\"}) + (sum(valkyrie_airflow_memory_bytes) or vector(0))",
      "legendFormat": "used",
      "instant": false,
      "range": true,

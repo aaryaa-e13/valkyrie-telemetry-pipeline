@@ -184,7 +184,7 @@ RESOURCES = [
           limit=2.8 * 1024**3),
     lines("Memory of everything together", "All containers and Airflow. WSL has 10.7 GiB.",
           ('sum(valkyrie_container_memory_bytes{kind="used"}) + '
-           "(valkyrie_airflow_memory_bytes or on () vector(0))", "used"),
+           "(sum(valkyrie_airflow_memory_bytes) or vector(0))", "used"),
           ('sum(valkyrie_container_memory_bytes{kind="limit"})', "limit"), unit="bytes"),
     bars("How full each container is", "Used memory, of its own limit.",
          'sort_desc(valkyrie_container_memory_bytes{kind="used"} / ignoring (kind) '

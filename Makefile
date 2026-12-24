@@ -390,6 +390,7 @@ test-alerts: ## Each alert rule on planted numbers: it fires, stays quiet and cl
 	$(PROMTOOL) check config prometheus.yml
 	$(PROMTOOL) test rules rules_test.yml
 	$(PROMTOOL) check rules panels.yml
+	$(PROMTOOL) test rules panels_test.yml
 
 smoke-alerts: ## One alert against a real fault: fires, is written down, clears (POINT=JobDown; the monitoring runs since 10 min; D8.4)
 	@test -n "$(POINT)" || (echo "usage: make smoke-alerts POINT=JobDown" >&2 && exit 2)

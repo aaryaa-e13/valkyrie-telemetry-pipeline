@@ -4480,6 +4480,14 @@ written down; a fresh clone with the README's commands only (its Python packages
 
 ## Phase 8: monitoring, SLOs and alerts
 
+### D8.0 Slice 8.0: the questions before, answered on the running system (2026-12-24)
+- **Memory:** 325 MiB at most over 10 minutes for all five containers, 210 without Grafana. The limit was 1.1 GiB.
+- **Can Prometheus reach everything?** Yes: our exporter, and Spark's own page while the job runs. The number for the heap is called `metrics_executor_JVMHeapMemory_bytes`.
+- **Do the numbers agree with other readers?** 17 of 17, against Kafka's own tool, the Delta logs read a second way, `ops.status` and `make verify`. Open dead letters: 565, counted once more by hand.
+- **Does it write anything?** In 13 minutes none of 153,229 files under `data/` and none of 16 tables changed. The comparison finds one planted file and one planted row.
+- **The quiet run:** 20 minutes with everything at once (Kafka, the job, Postgres, Airflow, one DAG run with new events). No alert fired. 4.41 GiB were used at the peak; the limits add up to 8.6 GiB, the
+  approved line. No message waited longer than 30 s. Gold took 150 s next to the job, and 45 s alone.
+
 ### D8.1 Slice 8.1: the exporter, the sampler and the login (2026-12-24)
 - **One question behind all of it: does a number say what it seems to say?** So a number that is not known is left out, never written as 0. Without Kafka there is no lag, instead of "lag 0".
 - **The exporter** (`monitoring/exporter`) turns our own files and tables into numbers when Prometheus asks, every 15 s. Six sources: Kafka's end offsets, the job's status files, the Delta logs,
@@ -4517,5 +4525,7 @@ written down; a fresh clone with the README's commands only (its Python packages
   the two, or if a panel asks for a number that nothing gives.
 - **Every question of every panel is read by Prometheus' own tool** (`panels.yml`, in `make test-alerts` and in CI). The first look at the running dashboards showed why: one panel used a function that
   Prometheus has switched off, and the test had only checked the names of the numbers.
+- **A valid question can still have no answer.** "Memory of everything together" was empty whenever Airflow ran: one half had labels, the other had none, so they never met. Panels that combine several
+  numbers are now calculated on planted ones (`panels_test.yml`), and that one is red with the old question.
 - **Grey is for "nothing to say":** a promise about a job that was stopped all the time is not missed.
 - **A colour never stands alone:** states are words on a colour, and lines have fixed colours that colour-blind readers can tell apart.
