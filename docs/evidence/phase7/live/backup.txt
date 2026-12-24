@@ -1,0 +1,6 @@
+mkdir -p data data/status data/lake/gold manifests
+.venv/bin/python -m e2e.maintenance_run --op backup --backup pre-dag-live
+MAINTENANCE {"backup": {"bytes": 119729987, "files": 16329, "path": "data/backup/20261224T163239Z-pre-dag-live"}, "checks": {}, "exit_code": 0, "job": [], "job_exit": null, "lake": "data/lake", "leases": "released", "op": "backup", "preconditions": {"bronze": {"consumed": 595, "newest": 595}, "cuts": {"control": [454, 132, 27, 20], "gold": [28, [454, 132, 27, 20]], "newest": [454, 132, 27, 20], "replay": ["rp-20261223T172456Z_seed1798046693373", [453, 132, 27, 20]]}, "data_commits_after_cut": {"dlq": [], "late": [], "resolutions": [], "silver": []}, "incomplete": {"gold_runs": [], "replays": []}, "state": {"committed": 492, "planned": 492, "query_id": "667ca428-1dfa-4d72-8d6e-211c69b2ec94", "txn": 492, "txn_known": true}}, "problems": [], "refused": null, "saved": null, "tables": [], "takeovers": [], "token": "mt-backup-20261224T163237Z-67343"}
+lake: every file equal (15106)
+checkpoints: every file equal (1215)
+status: every file equal (8)

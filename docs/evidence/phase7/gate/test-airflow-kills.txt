@@ -1,0 +1,40 @@
+docker compose --profile warehouse up -d --wait postgres
+Postgres accepts the password from .env
+
+KILL {"case": "p1_build_killed[supervisor]", "gone_after_s": 0.1, "tries": ["failed", "success"], "healed_after_s": 72.4, "next_try_after_s": 61.0}
+.
+KILL {"case": "p1_build_killed[task]", "gone_after_s": 0.1, "tries": ["failed", "success"], "healed_after_s": 71.6, "next_try_after_s": 60.7}
+.
+KILL {"case": "p1_build_killed[command]", "gone_after_s": 0.6, "tries": ["failed", "success"], "healed_after_s": 73.5, "next_try_after_s": 61.1}
+.
+KILL {"case": "p1_build_killed[dbt]", "gone_after_s": 0.6, "tries": ["failed", "success"], "healed_after_s": 72.2, "next_try_after_s": 60.9}
+.
+KILL {"case": "p2_scheduler_killed_during_the_load", "gone_after_s": 0.1, "scheduler_back_after_s": 20.2, "tries": ["failed", "success"], "healed_after_s": 75.8, "next_try_after_s": 61.3}
+.
+KILL {"case": "p11b_the_whole_scheduler_service_killed", "gone_after_s": 0.1, "scheduler_back_after_s": 5.2, "tries": ["failed", "success"], "healed_after_s": 50.6, "next_try_after_s": 39.8}
+.
+KILL {"case": "p3_postgres_killed", "postgres_away_s": 45.6, "counted_from": "Postgres is back", "tries": ["failed", "success"], "healed_after_s": 28.9, "next_try_after_s": 17.0}
+.
+KILL {"case": "p10_the_laptop_sleeps[together]", "counted_from": "everything is awake", "tries": ["failed", "success"], "healed_after_s": 12.4, "next_try_after_s": 1.7}
+.
+KILL {"case": "p10_the_laptop_sleeps[task_last]", "counted_from": "everything is awake", "tries": ["failed", "success"], "healed_after_s": 72.0, "next_try_after_s": 60.3, "dead_try_gone_after_s": 1.2}
+.
+KILL {"case": "p10b_only_the_task_hangs", "called_dead_after_s": 67.6, "counted_from": "it was called dead", "tries": ["failed", "success"], "healed_after_s": 71.7, "next_try_after_s": 60.2}
+.
+KILL {"case": "p11_the_power_goes_off", "start_commands_took_s": 38.6, "counted_from": "Airflow is up again", "tries": ["failed", "success"], "healed_after_s": 13.7, "next_try_after_s": -13.4}
+.
+KILL {"case": "p11c_the_api_server_is_ready_last", "counted_from": "the API server may start", "tries": ["failed", "success"], "healed_after_s": 88.0, "next_try_after_s": -19.3}
+.
+KILL {"case": "p4_the_same_day_twice", "second_run_s": 14.9}
+.
+KILL {"case": "p8_two_runs_together", "second_waited": ["queued", "running"], "both_done_after_s": 55.3}
+.
+KILL {"case": "p12_human_while_a_step_runs", "turned_away": "human, busy", "exit": 1, "page": {"load": "success", "gold": "success", "build": "success", "compare": "success", "release": "success"}}
+.
+KILL {"case": "p12_human_between_two_steps[same]", "turned_away": "nobody", "exit": 0, "page": {"load": "success", "gold": "success", "build": "success", "compare": "success", "release": "success"}}
+.
+KILL {"case": "p12_human_between_two_steps[newer]", "turned_away": "DAG, refused", "exit": 2, "page": {"load": "success", "gold": "success", "build": "failed", "compare": "upstream_failed", "release": "upstream_failed"}}
+.
+KILL {"case": "p12_human_still_at_work_when_a_step_starts", "turned_away": "DAG, busy", "exit": 1, "page_meanwhile": {"load": "success", "gold": "success", "compare": null, "release": null, "build": "up_for_retry"}, "page": {"load": "success", "gold": "success", "compare": "success", "release": "success", "build": "success"}, "tries": ["failed", "success"], "healed_after_s": 73.9, "next_try_after_s": 61.4}
+.                                                       [100%]
+18 passed in 1736.76s (0:28:56)

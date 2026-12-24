@@ -4450,3 +4450,30 @@ Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No
 - **Not changed:** an owner that has ended, but whose parent never asked how (a zombie), still counts as alive, because all three facts fit. On this laptop systemd clears such entries away at once.
 - **Changed expectation:** one test lists the exact content of the lease file. It has two more entries now.
 - **Planted faults, all 11 red.** One stayed green at first: the lease of a crashed replay had no test with a stranger. It has one now.
+
+### D7.5 Slices 7.4 and 7.5: the DAG on the live lake (2026-12-24)
+- **The question:** do the five steps do under Airflow on the real data what they did on the test lake? Expected numbers were written down before each run, from silver and late themselves.
+- **Before:** Airflow off, a backup of the lake (16,329 files, every checksum compared twice).
+
+| Run | What happened | Tries | Every number as written down |
+|---|---|---|---|
+| 1. The DAG is switched on | one run started at once, for the last 03:00 UTC; gold had nothing new | one each | yes; build 14 released |
+| 2. By hand | the same again | one each | yes; build 15 released |
+| 3. By hand, SIGKILL for gold's task 25 s into gold's work | see below | gold two, the others one | yes; gold run 31, load 11, build 16 released |
+
+- **After each run:** every live event of the lake is in the warehouse, one row per load, both tables equal gold in every column, the marts equal a build from nothing in another database, and no
+  session or lock is left (E1 to E5).
+- **Between 2 and 3** ran `make smoke-gold` and `make smoke-faults --point replay_after_start`, once each, both PASS. They use the changed lease (D7.4c), and they brought the new events that gave
+  run 3 something to do. That is why they came before it and not after it: without new events gold only says "up to date".
+- **The kill:** the task and its wrapper were gone after 0.1 s. The container worked on, because it is Docker's, and ended by itself after 42 s. The next try took the dead run's lease over, found
+  the work done and said "up to date". One new gold run, not two. From the kill to the release: 3 min 47 s, 2 min of them our pause between two tries of gold.
+- **So the live run did not show the stopping of a container** (D7.4b): gold was done before the next try came. That is shown with a stand-in container only.
+- **What was not as expected:** (1) gold with nothing new takes 35 to 49 s, not seconds, because it starts Spark to find that out. (2) Airflow called the killed try failed only when the container
+  had ended. Our command had inherited the task's channel to Airflow, its standard input. **It has an empty input now** (`stdin=DEVNULL` in `run_command`, see WHAT_BROKE), with two tests that were
+  red before. This one line came after the live runs; the full gate ran again on it, the live runs did not.
+- **`make verify LAYER=all VERIFY_ARGS=--gold` at the end, with Airflow and Postgres stopped: PASS.** Two rules about late events and the one about bad copies are "not checkable" for this
+  manifest: the smoke run sends bad data on purpose, and no bad copies.
+- **The DAG is off.** It is the owner's switch, and it starts one run at once.
+
+**The final gate, at `9dc9c56`:** lint; 1678 unit tests in UTC and in Kolkata time; 14 DAG tests; 146 warehouse tests; 9 real DAG runs; all 18 kills in one go (29 min), each in the tries that were
+written down; a fresh clone with the README's commands only (its Python packages came from this laptop's cache). The lease's four Spark test files (48 passed) ran at `0f2edde`; nothing under `streaming/` changed after it.

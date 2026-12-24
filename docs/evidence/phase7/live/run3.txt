@@ -1,0 +1,7 @@
+gold     try 1: failed       start 17:07:20 seconds 75.8
+gold     try 2: success      start 17:10:36 seconds 44.8
+load     try 1: success      start 17:11:22 seconds 2.1
+build    try 1: success      start 17:11:24 seconds 13.6
+compare  try 1: success      start 17:11:38 seconds 1.4
+release  try 1: success      start 17:11:41 seconds 1.1
+by_hand_2_killed success

@@ -1,0 +1,18 @@
+silver                   expected   20818 found   20818 ok
+late                     expected    1697 found    1697 ok
+raw.loads                expected       2 found       2 ok
+raw.events               expected   22515 found   22515 ok
+ops.builds               expected      15 found      15 ok
+ops.releases             expected      14 found      14 ok
+marts.fct_match          expected     949 found     949 ok
+marts.fct_player_match   expected    5357 found    5357 ok
+gold run                 expected      28 found      28 ok
+newest gold run          expected      28 found      28 ok
+ops.status {'build_id': '15', 'load_id': '10', 'released': 'True', 'gold_run_id': '28', 'released_at': '2026-12-24 16:36:31.452901+00:00', 'newest_load': '10', 'last_release_at': '2026-12-24 16:36:31.452901+00:00'}
+E1 every live event of the lake, every column: ok
+E2 one row per load, growing cuts: ok
+E3 fct_match equal to gold (949 rows, every column of gold): ok
+E3 champion_patch_stats equal to gold (48 rows, every column of gold): ok
+E4 same marts when built from nothing in another database (fct_match 949, fct_player_match 5357, champion_patch_stats 48, dim_champion 33, dim_patch 4, dim_player 2620, player_flags 228): ok
+E5 no session, lock or temporary table left: ok
+ALL AS EXPECTED

@@ -1,0 +1,12 @@
+a refusal is tried again | RED | 1 failed, 1 deselected in 65.96s (0:01:05) | ['test_two_runs_then_an_old_build_is_refused_after_one_try']
+>       assert airflow.wait("run1", "build") == "failed"           # and not up_for_retry
+E       AssertionError: assert 'up_for_retry' == 'failed'
+E         
+E         - failed
+E         + up_for_retry
+release runs always | RED | 1 failed, 1 passed in 78.14s (0:01:18) | ['test_marts_that_differ_from_gold_are_never_released']
+>       assert release == "upstream_failed"                        # the step never started
+E       AssertionError: assert 'failed' == 'upstream_failed'
+E         
+E         - upstream_failed
+E         + failed

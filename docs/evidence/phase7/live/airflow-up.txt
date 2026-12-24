@@ -1,0 +1,6 @@
+docker compose --profile warehouse up -d --wait postgres
+Postgres accepts the password from .env
+Airflow answers on http://127.0.0.1:8080 (user admin; the password is in <home>/.local/state/valkyrie-airflow/simple_auth_manager_passwords.json.generated)
+real	0m21.096s
+user	0m6.901s
+sys	0m1.520s

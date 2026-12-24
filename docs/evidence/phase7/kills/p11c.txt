@@ -1,0 +1,16 @@
+15:17:42
+KILL {"case": "p11c_the_api_server_is_ready_last", "counted_from": "the API server may start", "tries": ["failed", "success"], "healed_after_s": 38.8, "next_try_after_s": -20.2}
+1 passed, 17 deselected in 179.89s (0:02:59)
+exit 0
+a task asks the API server only 5 times | NOT RED AS EXPECTED (1) | 1 failed, 17 deselected in 201.22s (0:03:21) | ['test_p11c_the_api_server_is_ready_last']
+KILL {"case": "p11c_the_api_server_is_ready_last", "counted_from": "the API server may start", "tries": ["failed", "failed", "success"], "healed_after_s": 68.9, "next_try_after_s": 52.6}
+>       assert how["tries"] == ["failed", "success"]
+E       AssertionError: assert ['failed', 'f...d', 'success'] == ['failed', 'success']
+E         
+E         At index 1 diff: 'failed' != 'success'
+E         Left contains one more item: 'success'
+E         Use -v to get more diff
+fault exit 1
+15:24:05
+
+[exited with code 0]

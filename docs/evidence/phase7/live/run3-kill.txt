@@ -1,0 +1,6 @@
+17:07:29.62 gold works: valkyrie-spark-gold-run-a765b48905ba Up Less than a second | lease gold-20261224T170728Z-72726 | wrapper 72726 task 72725 supervisor 72686
+17:07:54.82 SIGKILL to the task 72725
+17:07:55.06 after 0.1 s: task gone True, wrapper gone True, supervisor gone False, container: valkyrie-spark-gold-run-a765b48905ba Up 25 seconds
+17:08:36.63 after 41.8 s: the dead run's container is gone
+17:10:37.48 after 162.7 s: the lease is of gold-20261224T171037Z-75774
+LEFT ASIDE ['gold.lease.stale-20261211T093407977204Z-145819', 'gold.lease', 'gold.lease.stale-20261211T094817728019Z-168235', 'gold.lease.stale-20261224T171037276947Z-72726']

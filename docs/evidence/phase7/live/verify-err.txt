@@ -1,0 +1,6 @@
+ Image valkyrie-spark:dev Building 
+ Image valkyrie-spark:dev Built 
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).

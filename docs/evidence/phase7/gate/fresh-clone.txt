@@ -1,0 +1,17 @@
+17:56:24 clone of 9dc9c56 Phase 7 commit 10: a command does not get Airflow's channel (7.4, D7.5)
+17:56:27 make venv exit 0 (3 s) 
+17:56:30 make venv-dbt exit 0 (3 s) 
+17:56:32 make venv-airflow exit 0 (2 s) 
+17:56:32 make lint exit 0 (0 s) All checks passed
+17:57:24 make test-unit exit 0 (52 s) 1678 passed in 51.08s
+17:57:31 make test-airflow exit 0 (7 s) 14 passed in 5.55s
+17:57:33 make warehouse-up exit 0 (2 s) 
+18:00:11 make test-airflow-runs exit 0 (158 s) 9 passed in 155.89s (0:02:35)
+18:00:30 make airflow-up exit 0 (19 s) Airflow answers on http://127.0.0.1:8080 
+18:00:30 make airflow-status exit 0 (0 s) 
+scheduler: active, started again 0 times
+dag-processor: active, started again 0 times
+api-server: active, started again 0 times
+memory: 591396864 bytes of 1536M
+18:00:32 make airflow-stop exit 0 (2 s) Airflow is stopped
+18:00:32 changed files: 0
