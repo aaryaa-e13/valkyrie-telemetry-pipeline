@@ -116,11 +116,12 @@ class Run:
 
     def blocked(self, **more: Any) -> StepFailed:
         """A reader who leaves a transaction open keeps his tables. What to do about it, and who
-        has one open here. Not their statements: those can hold anything."""
+        has one open here. Not their statements: those can hold anything. And not Postgres' own
+        processes, such as autovacuum: nobody can close their window."""
         cur = self.conn.execute(
             "select pid, usename, application_name, state, xact_start from pg_stat_activity "
             "where datname = current_database() and pid <> pg_backend_pid() "
-            "and xact_start is not null order by xact_start")
+            "and backend_type = 'client backend' and xact_start is not null order by xact_start")
         names = [c.name for c in cur.description or ()]
         return StepFailed(
             f"a table was in use for more than {self.lock_timeout_s:g} s: another session has a "

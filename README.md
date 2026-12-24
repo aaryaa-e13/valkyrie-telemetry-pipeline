@@ -545,7 +545,8 @@ graph LR
 ```
 
 A test compares this graph with dbt's own `manifest.json`. dbt's page with every column and test is
-[docs/dbt-lineage.html](docs/dbt-lineage.html); download it and open it in a browser.
+[docs/dbt-lineage.html](docs/dbt-lineage.html); download it and open it in a browser. It was made in slice 6.3 and is a little older:
+it still has two arrows from `stg_picks` to the facts, and older SQL for four models.
 
 ### How to run it
 
@@ -556,7 +557,7 @@ Needed once: `make venv venv-dbt`. The lake must have a gold run (`make gold`).
 | `make warehouse` | Starts Postgres if it is down; load, build, compare with gold, release. Can be run again at any time | 9-17 s for 17,143 events |
 | `make warehouse-load`, then `warehouse-build`, `-compare` or `-release` with `LOAD_ID=n` | One step alone. Exit 0 done, 1 failed, 2 refused. (`make` itself ends with 2 for both; the printed line says which) | 1-11 s |
 | `make warehouse-rebuild CONFIRM=1` | Drops the schemas `raw`, `staging` and `marts` and builds everything again from the lake | 14 s |
-| `make test-warehouse` | 139 tests: a small real Delta lake, 2,000 random matches, 200,000 events for the clock; in scratch databases | about 4 min |
+| `make test-warehouse` | 140 tests: a small real Delta lake, 2,000 random matches, 200,000 events for the clock; in scratch databases | about 4 min |
 | `make test-warehouse-kills` | 13 kills of the loader, dbt, the wrapper and Postgres. Nothing else may use Postgres meanwhile | about 4 min |
 | `make warehouse-stop` | Stops Postgres; the data stays. Do this before `make verify`, because both together need too much memory | 1 s |
 
@@ -637,7 +638,7 @@ from ops.status as s join ops.releases as r using (build_id);
 
 | Claim | Tested by | Result |
 |---|---|---|
-| The warehouse holds exactly the accepted events of the lake | E1: the files are read a second time, by code that shares nothing with the loader; every row, every column | 17,143 events, 0 differences |
+| The warehouse holds exactly the accepted events of the lake | E1: the files are read a second time, by code that shares only the reader of the Delta log with the loader; every row, every column | 17,143 events, 0 differences |
 | The marts equal gold | `make warehouse` compares every column with the gold run of that load | 749 matches and 48 champion rows, 0 differences, on the live lake |
 | Incremental gives the same as from nothing | E4 after every load of the fixture, and `make warehouse-rebuild` on the live data | All six tables the same |
 | A pick gets the champion of its own patch | Four live runs; all 80 picks were written down **before** the runs (D6.5) | 0 differences. A join by time would give 14 of the 80 another version |
@@ -652,7 +653,7 @@ from ops.status as s join ops.releases as r using (build_id);
 
 Run on 2026-12-23. Outputs: [docs/evidence/phase6/](docs/evidence/phase6/) (D6.7).
 
-- At `d11e09a`, the last commit that changed code of the warehouse:
+- At `d11e09a` (one line of the warehouse's code changed after it, in the advice that a stopped run gives: D6.7):
   - `make lint` and `make test-unit` (1598 passed) exit 0 in UTC and in Asia/Kolkata.
   - `make warehouse`: equal to gold, released. `make warehouse-rebuild`: the same six tables.
   - `make test-warehouse`: 118 passed. `make test-warehouse-kills`: 13 passed.

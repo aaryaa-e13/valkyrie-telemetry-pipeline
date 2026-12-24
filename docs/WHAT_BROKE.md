@@ -1116,6 +1116,13 @@ The mentor (Claude, on a second machine) read slices 6.4 to 6.6. Details and fix
 - **Ten of 39 broken SQL rules were not noticed.** The hand-made matches were too tidy. *Lesson:* break your own rules one by one and count.
   Random data with a second, independent answer finds what nobody thought of.
 
+### A stranger without a name in the advice (found by the mentor's third review)
+- **What happened:** all tests ran once more before the merge, and one was red. Beside the forgotten window, the advice named a second
+  session, without a user and without a name.
+- **Why:** it was autovacuum, Postgres' own cleanup. It has a transaction too, and it passed by at that moment.
+- **Fix:** only sessions of clients are named. The fix, and a test with a helper process that comes when called: D6.7.
+- **Lesson:** a test that is red once in a while is not "flaky" until you know who the stranger was.
+
 ## Phase 6b: anti-cheat flags
 
 ### Three planted faults that 18 green tests did not see

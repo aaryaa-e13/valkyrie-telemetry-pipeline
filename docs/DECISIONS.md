@@ -3839,7 +3839,7 @@ gold run's cut of silver and late into `raw.events`. Tests: `make test-warehouse
   (`tests/warehouse/make_fixture.py`). Cut 2 is exactly the shared gold corpus. Its oldest files lack Phase 3's three
   columns, and one OPTIMIZE lies between cut 2 and cut 3, both as on the live lake. The real gold job ran at each cut, and its
   tables equal the ones written by hand before.
-- **The checks E1 and E2** (`tests/warehouse/checks.py`) share no code with the loader. E1 lists the files from the whole log,
+- **The checks E1 and E2** (`tests/warehouse/checks.py`) share only the reader of the Delta log with the loader. E1 lists the files from the whole log,
   not from "what was added since", and compares every row and column. The tests also compare with the Python
   rows that Spark was given.
 - **The warehouse tests are not part of `make test-unit`:** they need Postgres. Without it they fail; they are never skipped.
@@ -3908,7 +3908,8 @@ a season. Or if a report needs a row for days on which nothing happened. We have
 pick joined by time. Each turns exactly one dbt test red.
 
 **The lineage graph** is `docs/dbt-lineage.html`, one file from `dbt docs generate --static`, made on the fixture lake. The paths of
-my laptop are taken out. It opens in a browser without a server.
+my laptop are taken out. It opens in a browser without a server. It shows slice 6.3: two arrows from `stg_picks` to the facts are gone since
+D6.3b, and the SQL of four models changed. The graph in the README is the current one, and a test keeps it so.
 
 ### D6.3b Five fixes after the mentor's review (2026-12-23)
 The mentor (Claude, on a second machine) reviewed slices 6.0 to 6.3 and found five faults that all 62 tests had missed. Each fix has a
@@ -4111,6 +4112,10 @@ and after the second review (D6.6b) again on `d11e09a`, everything but verify.
   and no note says why the letter was left out. The other letters were given already in reports, so they stay.
 - **What came after the gate:** this entry, the README and the evidence, and one test (`test_lineage.py`: the README's graph against dbt's manifest).
   That test, lint and the unit tests ran on them; the rest of the gate did not.
+- **One line of code after the gate, from the mentor's third review.** A run that gives up on a table in use says who has a transaction open.
+  It also named autovacuum, Postgres' own cleanup, as a session without a user or a name. Nobody can close that one, and a test was red when
+  it passed by. Now only sessions of clients are named. The mentor wrote this fix and its test, which is red without it, and ran lint, the unit
+  tests and all 120 warehouse tests on it. CI runs them again on GitHub.
 - **Why no live streaming runs here:** nothing under `streaming/`, `common/` or `simulator/` changed in Phase 6 (`git diff main --stat` on these
   folders is empty). The five live runs of 6.5 used the unchanged job. Its peak was 1.98 GiB of 3 GiB.
 - **What the reviews and the live runs changed after the plan:** the five fixes of D6.3b, the four of D6.6b, and K10 (a rebuild that is killed).
