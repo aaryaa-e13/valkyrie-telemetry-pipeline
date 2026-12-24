@@ -4494,6 +4494,8 @@ written down; a fresh clone with the README's commands only (its Python packages
 - **The login `monitor`** is a member of `reader` (Phase 6): marts and ops, never raw. Two locks against writing: no right to it, and read-only sessions. A session can switch the second one off, so
   every planted write in the tests does that first. Its password is in a file with mode 0600 and reaches the container as a file, because `docker inspect` shows every variable.
 - **No player's id leaves the database.** Flags are only counted (decision 7A).
+- **The dashboard shows the last word of `make verify`,** so the target writes it down: 0 or 1 with the time, and nothing for a refusal. At first a unit test wrote it too: it runs the real target with
+  a stand-in, and the owner's page said "passed" though nobody had verified anything. Each test has a state folder of its own now.
 - **Planted faults:** 24 of 24 red. Two stayed green at first (a broker that falls silent after an answer; a gold run that has begun and is not finished). Both have a test now.
 
 ### D8.2 Slice 8.2: 13 alerts (2026-12-24)
@@ -4513,4 +4515,7 @@ written down; a fresh clone with the README's commands only (its Python packages
 - **No login and no admin:** everybody who can open the page, so only this laptop, may look, and nobody can change anything.
 - **The files are made by a short program** (`monitoring/grafana/make_dashboards.py`), because Grafana's own files are 60 kB and cannot be reviewed. A unit test fails if somebody changed only one of
   the two, or if a panel asks for a number that nothing gives.
+- **Every question of every panel is read by Prometheus' own tool** (`panels.yml`, in `make test-alerts` and in CI). The first look at the running dashboards showed why: one panel used a function that
+  Prometheus has switched off, and the test had only checked the names of the numbers.
+- **Grey is for "nothing to say":** a promise about a job that was stopped all the time is not missed.
 - **A colour never stands alone:** states are words on a colour, and lines have fixed colours that colour-blind readers can tell apart.

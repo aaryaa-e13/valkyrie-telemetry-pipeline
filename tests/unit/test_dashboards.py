@@ -57,6 +57,15 @@ def test_the_file_is_what_the_program_writes(name):
     assert file.read_text() == made.text(name)
 
 
+def test_promtool_reads_every_question_of_every_panel():
+    """`make test-alerts` checks this file. A function that Prometheus does not know, or does not
+    allow, is an empty panel: one was, and this test's older brothers did not see it."""
+    assert made.QUESTIONS.read_text() == made.questions()
+    rules = [r for g in yaml.safe_load(made.questions())["groups"] for r in g["rules"]]
+    asks = [t["expr"] for n in made.ALL for p in made.dashboard(n)["panels"] for t in p["targets"]]
+    assert len(rules) == len(asks) > 45
+
+
 @pytest.mark.parametrize("name", made.ALL)
 def test_panels_do_not_overlap_and_have_ids_of_their_own(name):
     panels = json.loads(made.text(name))["panels"]

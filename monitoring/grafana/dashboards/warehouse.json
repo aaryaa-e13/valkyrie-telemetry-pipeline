@@ -495,11 +495,11 @@
    "id": 7,
    "type": "bargauge",
    "title": "Seconds of dbt's last 20 builds",
-   "description": "The newest build first.",
+   "description": "The slowest build first.",
    "targets": [
     {
      "refId": "A",
-     "expr": "sort_by_label_desc(valkyrie_build_seconds, \"build\")",
+     "expr": "sort_desc(valkyrie_build_seconds)",
      "legendFormat": "build {{build}}",
      "instant": true,
      "range": false,

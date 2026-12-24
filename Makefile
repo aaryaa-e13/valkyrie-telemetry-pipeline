@@ -164,7 +164,7 @@ HEAVY_LOCK := $(or $(VALKYRIE_HEAVY_LOCK),$(STATE)/heavy.lock)
 verdict = [ $$code -gt 1 ] || echo "{\"at\": $$(date +%s), \"exit\": $$code}" > $(STATE)/verify.json
 verify: dirs spark-image ## Compare bronze+silver with a manifest (MANIFEST=... [LAYER=bronze|silver|all|gold] [VERIFY_ARGS=--gold])
 	@test -n "$(MANIFEST)" || (echo "usage: make verify MANIFEST=manifests/run_X.json" && exit 2)
-	@mkdir -p $(dir $(HEAVY_LOCK)); flock --nonblock $(HEAVY_LOCK) true || (echo "make verify: refused: a step of the DAG" \
+	@mkdir -p $(STATE) $(dir $(HEAVY_LOCK)); flock --nonblock $(HEAVY_LOCK) true || (echo "make verify: refused: a step of the DAG" \
 		"gold_warehouse or another verify is running, and two need too much memory. Try again when it is done" >&2 && exit 2)
 	flock --nonblock --conflict-exit-code 2 $(HEAVY_LOCK) $(COMPOSE) --profile tools run --rm -T spark-tools \
 		python -m streaming.verify_manifest --manifest /app/$(MANIFEST) --layer $(or $(LAYER),all) \
@@ -386,9 +386,10 @@ grafana-stop: ## Stop Grafana; the alerts go on without it
 
 PROMTOOL = docker run --rm -v ./monitoring/prometheus:/r:ro -w /r --entrypoint promtool \
 	$(shell sed -n 's/^ *image: \(prom\/prometheus@.*\)/\1/p' docker-compose.yml)
-test-alerts: ## Each alert rule on planted numbers: it fires, stays quiet and clears (promtool)
+test-alerts: ## Each alert rule on planted numbers: it fires, stays quiet and clears; each panel's question is valid (promtool)
 	$(PROMTOOL) check config prometheus.yml
 	$(PROMTOOL) test rules rules_test.yml
+	$(PROMTOOL) check rules panels.yml
 
 smoke-alerts: ## One alert against a real fault: fires, is written down, clears (POINT=JobDown; the monitoring runs since 10 min; D8.4)
 	@test -n "$(POINT)" || (echo "usage: make smoke-alerts POINT=JobDown" >&2 && exit 2)

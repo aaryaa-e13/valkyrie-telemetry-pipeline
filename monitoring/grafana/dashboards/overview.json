@@ -334,7 +334,7 @@
   {
    "id": 5,
    "type": "stat",
-   "title": "Fresh: promise 99 %",
+   "title": "Fresh (promise 99 %)",
    "description": "Share of the time in which no message waited over 120 s, while the job should run. A moment without a number counts as bad.",
    "targets": [
     {
@@ -370,8 +370,12 @@
       "mode": "absolute",
       "steps": [
        {
-        "color": "#dc3c3d",
+        "color": "#9c9c9c",
         "value": null
+       },
+       {
+        "color": "#dc3c3d",
+        "value": 0
        },
        {
         "color": "#0aac23",
@@ -393,7 +397,7 @@
   {
    "id": 6,
    "type": "stat",
-   "title": "Within memory: promise 100 %",
+   "title": "Memory (promise 100 %)",
    "description": "Share of the time in which the job used under 2.8 GiB.",
    "targets": [
     {
@@ -429,8 +433,12 @@
       "mode": "absolute",
       "steps": [
        {
-        "color": "#dc3c3d",
+        "color": "#9c9c9c",
         "value": null
+       },
+       {
+        "color": "#dc3c3d",
+        "value": 0
        },
        {
         "color": "#0aac23",
@@ -452,7 +460,7 @@
   {
    "id": 7,
    "type": "stat",
-   "title": "Released: promise 100 %",
+   "title": "Released (promise 100 %)",
    "description": "Share of the time in which no finished gold run waited over 30 minutes for its release.",
    "targets": [
     {
@@ -488,8 +496,12 @@
       "mode": "absolute",
       "steps": [
        {
-        "color": "#dc3c3d",
+        "color": "#9c9c9c",
         "value": null
+       },
+       {
+        "color": "#dc3c3d",
+        "value": 0
        },
        {
         "color": "#0aac23",
@@ -511,7 +523,7 @@
   {
    "id": 8,
    "type": "stat",
-   "title": "Clean: refused messages",
+   "title": "Refused (promise 0)",
    "description": "On valid data the promise is 0. Here: in the time shown.",
    "targets": [
     {
@@ -570,7 +582,7 @@
   {
    "id": 9,
    "type": "stat",
-   "title": "Correct: last verify",
+   "title": "Last make verify",
    "description": "Only make verify can say this: every id exactly once. Prometheus shows its last word and does not replace it.",
    "targets": [
     {
@@ -713,11 +725,11 @@
    "id": 11,
    "type": "state-timeline",
    "title": "Alerts",
-   "description": "Which alert fired when. Empty: none did.",
+   "description": "Which alert fired when.",
    "targets": [
     {
      "refId": "A",
-     "expr": "max by (alertname) (ALERTS{alertstate=\"firing\"})",
+     "expr": "max by (alertname) (ALERTS{alertstate=\"firing\"}) or on () label_replace(vector(0), \"alertname\", \"none\", \"\", \"\")",
      "legendFormat": "{{alertname}}",
      "instant": false,
      "range": true,
@@ -741,6 +753,10 @@
       {
        "type": "value",
        "options": {
+        "0": {
+         "text": "quiet",
+         "color": "#0aac23"
+        },
         "1": {
          "text": "fires",
          "color": "#dc3c3d"

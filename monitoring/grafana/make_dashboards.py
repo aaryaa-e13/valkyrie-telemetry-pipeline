@@ -2,7 +2,8 @@
 
 Grafana's own files are long and say everything ten times. So the panels stand here, short, and the
 files in dashboards/ are made from them. A unit test fails if somebody changed only one of the two,
-and if a panel asks for a number that nothing gives.
+and if a panel asks for a number that nothing gives. QUESTIONS holds every panel's question again,
+in the form of rules that nobody loads: `make test-alerts` lets Prometheus' own tool read them.
 
 Colours: one per thing, the same on every dashboard, from a palette that was checked for colour-
 blind readers on a dark background. Green, yellow and red are for states only, always with a word.
@@ -15,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).parent / "dashboards"
+QUESTIONS = Path(__file__).parents[1] / "prometheus/panels.yml"
 BLUE, ORANGE, AQUA, YELLOW = "#338ced", "#e76624", "#00a888", "#d28e05"
 GOOD, WARN, BAD, GREY = "#0aac23", "#fbb315", "#dc3c3d", "#9c9c9c"
 COLOR = {"bronze": BLUE, "silver": ORANGE, "on time": BLUE, "late": ORANGE, "refused": YELLOW,
@@ -99,7 +101,15 @@ def bars(title: str, about: str, ask: str, name: str, unit: str = "none", width:
 
 
 JOB = 'name="valkyrie-spark"'
-FIRING = 'ALERTS{alertstate="firing"}'
+FIRING = 'max by (alertname) (ALERTS{alertstate="firing"})'
+# A row of its own while nothing fires. Without it Grafana shows an error message.
+NOTHING = 'label_replace(vector(0), "alertname", "none", "", "")'
+
+
+def promise(kept: float) -> dict[str, Any]:
+    """Grey without a number: the job or Postgres was stopped all the time, and that is no miss."""
+    return steps((0, BAD), (kept, GOOD))
+
 
 OVERVIEW = [
     state("Streaming job", "Stopped: somebody ran make spark-stop. DOWN: it ended by itself.",
@@ -108,28 +118,29 @@ OVERVIEW = [
           'valkyrie_source_up{source="kafka"}', {0: ("SILENT", BAD), 1: ("Answers", GOOD)}),
     state("Warehouse", "Stopped is normal: verify runs without it.", should("postgres"), SHOULD),
     state("Airflow", "Runs: its page says healthy for all three parts.", should("airflow"), SHOULD),
-    number("Fresh: promise 99 %", "Share of the time in which no message waited over 120 s, while "
+    number("Fresh (promise 99 %)", "Share of the time in which no message waited over 120 s, while "
            "the job should run. A moment without a number counts as bad.",
            "avg_over_time(valkyrie:fresh[$__range])", "percentunit", 5,
-           steps((0.99, GOOD), first=BAD), decimals=2),
-    number("Within memory: promise 100 %", "Share of the time in which the job used under 2.8 GiB.",
+           promise(0.99), decimals=2),
+    number("Memory (promise 100 %)", "Share of the time in which the job used under 2.8 GiB.",
            "avg_over_time(valkyrie:job_memory_ok[$__range])", "percentunit", 5,
-           steps((1, GOOD), first=BAD), decimals=2),
-    number("Released: promise 100 %", "Share of the time in which no finished gold run waited over "
-           "30 minutes for its release.", "avg_over_time(valkyrie:released[$__range])",
-           "percentunit", 5, steps((1, GOOD), first=BAD), decimals=2),
-    number("Clean: refused messages", "On valid data the promise is 0. Here: in the time shown.",
+           promise(1), decimals=2),
+    number("Released (promise 100 %)", "Share of the time in which no finished gold run waited "
+           "over 30 minutes for its release.", "avg_over_time(valkyrie:released[$__range])",
+           "percentunit", 5, promise(1), decimals=2),
+    number("Refused (promise 0)", "On valid data the promise is 0. Here: in the time shown.",
            'increase(valkyrie_rows_total{outcome="rejected"}[$__range])', width=4,
            thresholds=steps((0.5, WARN), first=GOOD), decimals=0),
-    state("Correct: last verify", "Only make verify can say this: every id exactly once. "
+    state("Last make verify", "Only make verify can say this: every id exactly once. "
           "Prometheus shows its last word and does not replace it.", "valkyrie_verify_passed",
           {0: ("FAILED", BAD), 1: ("Passed", GOOD)}, 5),
     lines("How long the oldest message waits", "Until silver has read it. Dashed: the promise, "
           "120 s. Up to 15 s too low, and it starts again with the exporter.",
           ("valkyrie_oldest_waiting_seconds", "waits"), unit="s", limit=120),
-    panel("state-timeline", "Alerts", "Which alert fired when. Empty: none did.", 12, 8,
-          (f"max by (alertname) ({FIRING})", "{{alertname}}"), defaults={
-              "mappings": [{"type": "value", "options": {"1": {"text": "fires", "color": BAD}}}],
+    panel("state-timeline", "Alerts", "Which alert fired when.", 12, 8,
+          (f"{FIRING} or on () {NOTHING}", "{{alertname}}"), defaults={
+              "mappings": [{"type": "value", "options": {"0": {"text": "quiet", "color": GOOD},
+                                                         "1": {"text": "fires", "color": BAD}}}],
               "color": {"mode": "thresholds"}, "thresholds": steps(), "noValue": "no alert"},
           options={"showValue": "always", "legend": {"showLegend": False}}),
     number("Age of that verify", "A verdict says nothing about what came later.",
@@ -203,8 +214,8 @@ WAREHOUSE = [
     lines("Newest gold run", "The two lines meet when it is released.",
           ('valkyrie_gold_run_id{where="lake"}', "lake"),
           ('valkyrie_gold_run_id{where="released"}', "released"), lineInterpolation="stepAfter"),
-    bars("Seconds of dbt's last 20 builds", "The newest build first.",
-         "sort_by_label_desc(valkyrie_build_seconds, \"build\")", "build {{build}}", "s"),
+    bars("Seconds of dbt's last 20 builds", "The slowest build first.",
+         "sort_desc(valkyrie_build_seconds)", "build {{build}}", "s"),
     lines("Memory of Airflow", "With all its steps. Its limit is 1.5 GiB.",
           ("valkyrie_airflow_memory_bytes", "used"), unit="bytes"),
     number("Players with a flag", "A flag is a hint, no proof. No player is named here (D6b.5).",
@@ -239,6 +250,21 @@ def text(name: str) -> str:
     return json.dumps(dashboard(name), indent=1) + "\n"
 
 
+def questions() -> str:
+    """Every panel's question as a rule, so that promtool can read it. $__range is Grafana's."""
+    out = ["# Made by monitoring/grafana/make_dashboards.py. Only for `promtool check rules`.",
+           "groups:"]
+    for name in ALL:
+        out += [f"  - name: {name}", "    rules:"]
+        for p in dashboard(name)["panels"]:
+            for t in p["targets"]:
+                expr = json.dumps(t["expr"].replace("$__range", "1h"))
+                out += [f"      - record: panel_{name}_{p['id']}_{t['refId']}",
+                        f"        expr: {expr}"]
+    return "\n".join(out) + "\n"
+
+
 if __name__ == "__main__":
+    QUESTIONS.write_text(questions(), encoding="utf-8")
     for each in ALL:
         (HERE / f"{each}.json").write_text(text(each), encoding="utf-8")

@@ -4,6 +4,7 @@ with a stand-in for verify's Spark container. No Airflow and no Docker are neede
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import signal
 import subprocess
@@ -25,6 +26,7 @@ if "run" in sys.argv:
     while not (here / "verify_may_end").exists():
         time.sleep(0.05)
     (here / "verify_ended").touch()
+    sys.exit(int((here / "verify_exit").read_text()))
 """
 
 
@@ -32,9 +34,11 @@ class Verify:
     """`make verify` in a folder of its own, with a lock of its own."""
 
     def __init__(self, folder: Path) -> None:
-        self.folder, self.lock = folder, folder / "state" / "heavy.lock"
+        self.folder, self.lock = folder, folder / "lock" / "heavy.lock"
+        self.verdict = folder / "state" / "verify.json"     # never the owner's own (D8.1)
         self.started: list[subprocess.Popen[str]] = []
         (folder / "compose.py").write_text(STAND_IN)
+        (folder / "verify_exit").write_text("0")
 
     def start(self) -> subprocess.Popen[str]:
         env = {k: v for k, v in os.environ.items()
@@ -42,7 +46,8 @@ class Verify:
         self.started.append(subprocess.Popen(
             ["make", "--no-print-directory", "-o", "dirs", "-o", "spark-image", "verify",
              "MANIFEST=manifests/run_x.json", f"COMPOSE={sys.executable} {self.folder}/compose.py"],
-            cwd=ROOT, env={**env, "VALKYRIE_HEAVY_LOCK": str(self.lock)}, text=True,
+            cwd=ROOT, env={**env, "VALKYRIE_HEAVY_LOCK": str(self.lock),
+                           "VALKYRIE_STATE": str(self.verdict.parent)}, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True))
         return self.started[-1]
 
@@ -89,6 +94,20 @@ def test_verify_is_refused_while_a_step_runs(verify: Verify) -> None:
     verify.may_end()                                   # the step is done, so now it may
     assert verify.start().wait(20) == 0
     assert (verify.folder / "verify_ended").exists()
+
+
+def test_only_a_verdict_is_written_down_for_the_dashboard(verify: Verify) -> None:
+    """0 is "passed", 1 is "failed". A refusal or a crash says nothing about the lake."""
+    verify.may_end()
+    for code, noted in ((0, 0), (1, 1), (2, 1), (137, 1)):
+        (verify.folder / "verify_exit").write_text(str(code))
+        assert (verify.start().wait(20) == 0) == (code == 0)
+        verdict = json.loads(verify.verdict.read_text())
+        assert verdict["exit"] == noted and time.time() - verdict["at"] < 20
+    verify.verdict.unlink()
+    with commands.never_next_to_verify(path=verify.lock):
+        assert verify.start().wait(20) == 2
+    assert not verify.verdict.exists()
 
 
 def test_a_step_waits_until_verify_has_ended(verify: Verify) -> None:
