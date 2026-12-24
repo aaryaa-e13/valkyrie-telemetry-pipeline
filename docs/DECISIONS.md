@@ -4176,3 +4176,19 @@ and after the second review (D6.6b) again on `d11e09a`, everything but verify.
   the release of load 2; the reader role on the new tables after the second build. Planted faults, all red: a release without the history; the history outside the release's transaction; the
   released flags are not remembered; a rebuild that empties one of the two tables; no rights for the reader on new tables.
   *The rebuild was a hole first:* the test dropped the schemas itself instead of calling the real rebuild.
+
+### D6b.4 Slice 6b.4: how many cheaters are found, and how many honest players are flagged (2026-12-24)
+- **`tests/warehouse/measure_flags.py`** puts the simulator's events straight into a scratch database and runs the real dbt models. Then it compares the
+  flags with the simulator's own list of cheaters. Only this script knows both sides.
+- **Two numbers were fixed before the model existed** (6b plan, section 6), for seeds 101 to 110, limit 4, about 10 matches per player: at least 65 % of the
+  cheaters found, at most 0.2 % of the honest players flagged. The limit does not move to reach them.
+- **Seeds 1 to 10 are for looking, 101 to 110 for one single run.** Whoever looks at the answer while choosing the rule measures only the own choice.
+- **The honest half:** in a second table 1 of 10 honest players is simply better and gets 10 % of the team's kills on top. The rule cannot know why
+  somebody gets more kills.
+- **"Nobody cheated" is not a success.** Without cheaters or without honest players the script says "nothing to measure" and ends with 2.
+- **A cheater with fewer than three matches counts as not found.** A rule that says nothing about somebody has not found them.
+- **The SQL agrees with a second calculation:** the same scores worked out in plain Python from the events of seeds 1 to 10 give the same number in all 20
+  places of both tables.
+- **Tests:** the two fixed numbers at their exact edges; nobody cheats; a player with too few matches, through the whole script. Planted faults, all red:
+  nobody cheats and that is called reached; a player without a score counts as found.
+  *The second one was a hole first:* only the counting was tested, not the step that fills it. The measurement waited until it was closed.
