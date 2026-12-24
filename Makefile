@@ -148,9 +148,15 @@ spark-image: ## Rebuild the Spark image quietly if code changed (cached: a few s
 
 # verify depends on spark-image: the manifest reader is baked into the image, so a
 # stale image would verify with old code (it once rejected v3 manifests; WHAT_BROKE).
+# The DAG's steps and verify never run side by side: their memory is too much for the laptop (D7.4).
+# The steps share the lock, verify wants it alone: a running step makes verify refuse with exit 2,
+# and a running verify makes the next step wait.
+HEAVY_LOCK := $(or $(VALKYRIE_HEAVY_LOCK),$(HOME)/.local/state/valkyrie/heavy.lock)
 verify: dirs spark-image ## Compare bronze+silver with a manifest (MANIFEST=... [LAYER=bronze|silver|all|gold] [VERIFY_ARGS=--gold])
 	@test -n "$(MANIFEST)" || (echo "usage: make verify MANIFEST=manifests/run_X.json" && exit 2)
-	$(COMPOSE) --profile tools run --rm -T spark-tools \
+	@mkdir -p $(dir $(HEAVY_LOCK)); flock --nonblock $(HEAVY_LOCK) true || (echo "make verify: refused: a step of the DAG" \
+		"gold_warehouse or another verify is running, and two need too much memory. Try again when it is done" >&2 && exit 2)
+	flock --nonblock --conflict-exit-code 2 $(HEAVY_LOCK) $(COMPOSE) --profile tools run --rm -T spark-tools \
 		python -m streaming.verify_manifest --manifest /app/$(MANIFEST) --layer $(or $(LAYER),all) \
 		$(VERIFY_ARGS)
 

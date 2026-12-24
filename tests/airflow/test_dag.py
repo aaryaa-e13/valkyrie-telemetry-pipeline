@@ -4,6 +4,7 @@ the right order, and the right tries (Phase 7, D7.2). Runs with .venv-airflow.""
 from __future__ import annotations
 
 import ast
+import subprocess
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -46,9 +47,9 @@ def test_tries_and_limits(dag: Any) -> None:
         "gold": 2, "load": 2, "build": 2, "compare": 2, "release": 2}
     for t in dag.tasks:
         assert t.retry_delay >= timedelta(seconds=60)
-        # Airflow's limit must leave time for SIGTERM, 30 s and SIGKILL.
-        assert t.execution_timeout >= timedelta(
-            seconds=module.LIMITS[t.task_id] + commands.GRACE_S + 20)
+        # Airflow's limit must leave time for verify's end, and for SIGTERM, 30 s and SIGKILL.
+        assert t.execution_timeout >= timedelta(seconds=commands.WAIT_FOR_VERIFY_S
+                                                + module.LIMITS[t.task_id] + commands.GRACE_S + 20)
 
 
 def test_one_run_at_a_time_nothing_made_up_for_and_paused_at_first(dag: Any) -> None:
@@ -95,6 +96,23 @@ def test_a_task_ties_itself_to_airflows_process_before_it_starts_the_command(
     monkeypatch.setattr(module, "run_command", lambda *_: order.append("command"))
     module.run("build", 7)
     assert order == ["tied", "command"]
+
+
+def test_every_step_holds_the_lock_that_verify_wants(monkeypatch: pytest.MonkeyPatch,
+                                                     tmp_path: Path) -> None:
+    """Also gold: it knows no Postgres, so only the lock keeps verify out while it works (D7.4)."""
+    held: list[int] = []
+    lock = tmp_path / "heavy.lock"
+    monkeypatch.delenv("VALKYRIE_LAKE", raising=False)
+    monkeypatch.setattr(module, "never_next_to_verify",
+                        lambda: commands.never_next_to_verify(path=lock))
+    monkeypatch.setattr(module, "run_command", lambda *_: held.append(subprocess.run(
+        ["flock", "--nonblock", str(lock), "true"], check=False).returncode))
+    for step in ORDER:
+        module.run(step, *([7] if step in ORDER[2:] else []))
+        assert subprocess.run(["flock", "--nonblock", str(lock), "true"], check=False
+                              ).returncode == 0, "the lock is not given back"
+    assert held == [1] * len(ORDER)
 
 
 def test_gold_is_refused_next_to_another_lake(monkeypatch: pytest.MonkeyPatch) -> None:

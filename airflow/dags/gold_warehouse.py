@@ -20,17 +20,20 @@ import pendulum
 from airflow.sdk import dag, task
 from airflow.sdk.exceptions import AirflowFailException
 from commands import (
+    WAIT_FOR_VERIFY_S,
     Failed,
     Refused,
     die_with_parent,
     gold_command,
+    never_next_to_verify,
     run_command,
     said,
     warehouse_command,
 )
 
 MINUTE = 60
-# The command's own limit. Airflow's is a minute longer: 30 s of them are for the command's end.
+# The command's own limit. Airflow's also counts the wait for verify, and is a minute longer: 30 s
+# of it are for the command's end.
 LIMITS = {"gold": 15 * MINUTE, "load": 10 * MINUTE, "build": 10 * MINUTE,
           "compare": 5 * MINUTE, "release": 1 * MINUTE}
 
@@ -38,14 +41,15 @@ LIMITS = {"gold": 15 * MINUTE, "load": 10 * MINUTE, "build": 10 * MINUTE,
 def settings(name: str, retries: int, wait_s: int = 60) -> dict[str, Any]:
     """At least 60 s between two tries: a killed try's sessions in Postgres are gone by then."""
     return {"task_id": name, "retries": retries, "retry_delay": timedelta(seconds=wait_s),
-            "execution_timeout": timedelta(seconds=LIMITS[name] + MINUTE)}
+            "execution_timeout": timedelta(seconds=WAIT_FOR_VERIFY_S + LIMITS[name] + MINUTE)}
 
 
 def run(name: str, *arguments: Any) -> list[str]:
     die_with_parent()
     try:
         command = gold_command() if name == "gold" else warehouse_command(name, *arguments)
-        return run_command(command, LIMITS[name])
+        with never_next_to_verify():
+            return run_command(command, LIMITS[name])
     except Refused as why:
         raise AirflowFailException(f"refused, so never tried again: {why}") from why
     except Failed as why:

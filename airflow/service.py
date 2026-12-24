@@ -124,7 +124,7 @@ def write_env_file(cfg: WarehouseConfig) -> dict[str, str]:
             "VALKYRIE_AIRFLOW_DB_PASSWORD": secrets.token_urlsafe(24)}
     kept = {k: old.get(k) or v for k, v in made.items()}
     env = {**settings(kept["VALKYRIE_AIRFLOW_DB_PASSWORD"], cfg), **kept}
-    for name in ("VALKYRIE_LAKE", "WAREHOUSE_DB"):          # another lake and database, for tests
+    for name in ("VALKYRIE_LAKE", "WAREHOUSE_DB", "VALKYRIE_HEAVY_LOCK"):     # others, for tests
         if os.environ.get(name):
             env[name] = os.environ[name]
     write_secret(path, "".join(f"{k}={v}\n" for k, v in env.items()))

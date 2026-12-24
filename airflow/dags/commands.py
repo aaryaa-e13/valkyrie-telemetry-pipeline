@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import fcntl
 import json
 import os
 import queue
@@ -33,6 +34,11 @@ EXIT_REFUSED = 2
 GRACE_S = 30                              # between SIGTERM and SIGKILL
 LAST_LINES_S = 2                          # a child may keep the output open after the command's end
 LIMIT = "the limit"
+# The DAG's steps share this lock, `make verify` wants it alone (D7.4). One file for the laptop, not
+# one per checkout: they all use the same memory. The Makefile has the same path (a test compares).
+HEAVY_LOCK = Path(os.environ.get("VALKYRIE_HEAVY_LOCK")
+                  or Path.home() / ".local" / "state" / "valkyrie" / "heavy.lock")
+WAIT_FOR_VERIFY_S = 15 * 60               # verify takes about 5 min on the live lake
 PR_SET_PDEATHSIG = 1                      # from <linux/prctl.h>; what setpriv uses too
 
 
@@ -95,6 +101,30 @@ def die_with_parent() -> None:
 
 def say_now(line: str) -> None:
     print(line, flush=True)
+
+
+@contextlib.contextmanager
+def never_next_to_verify(say: Callable[[str], None] = say_now, path: Path = HEAVY_LOCK,
+                         wait_s: float = WAIT_FOR_VERIFY_S) -> Iterator[None]:
+    """Waits while `make verify` runs, and keeps it out until this step has ended: together they
+    need more memory than the laptop gives. It waits here instead of ending "busy", because verify
+    takes longer than all tries together. The kernel frees the lock when its holder dies, however
+    that happens."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    end, told = time.monotonic() + wait_s, False
+    with path.open("a") as lock:
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > end:
+                    raise Failed(f"make verify still runs after {wait_s:.0f} s") from None
+            if not told:
+                say(f"waits until make verify has ended, at most {wait_s:.0f} s")
+                told = True
+            time.sleep(0.5)
+        yield
 
 
 def run_command(command: Sequence[str], timeout_s: float, say: Callable[[str], None] = say_now,

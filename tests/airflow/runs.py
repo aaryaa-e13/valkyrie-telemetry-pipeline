@@ -27,6 +27,7 @@ import pytest
 from psycopg import sql
 
 from airflow import service
+from tests.unit.test_verify_lock import Verify
 from tests.warehouse.builds import snapshot
 from tests.warehouse.conftest import scratch_database
 from tests.warehouse.lakes import lake_at
@@ -142,7 +143,9 @@ def airflow(db: dict[str, Any], lake: Path, tmp_path_factory: pytest.TempPathFac
     own = f"airflow_test_{os.getpid()}"
     home = tmp_path_factory.mktemp("airflow")
     env = {"VALKYRIE_AIRFLOW_HOME": str(home), "VALKYRIE_AIRFLOW_PORT": "8081",
-           "VALKYRIE_AIRFLOW_DB": own, "VALKYRIE_LAKE": str(lake), "WAREHOUSE_DB": db["dbname"]}
+           "VALKYRIE_AIRFLOW_DB": own, "VALKYRIE_LAKE": str(lake), "WAREHOUSE_DB": db["dbname"],
+           # Not the laptop's own lock: a real verify would make these runs wait.
+           "VALKYRIE_HEAVY_LOCK": str(home / "state" / "heavy.lock")}
     try:
         make("up", env)
         password = json.loads((home / service.page_password_file().name).read_text())["admin"]
@@ -182,6 +185,41 @@ def test_two_runs_then_an_old_build_is_refused_after_one_try(airflow: Airflow, l
     assert airflow.wait("run1", "build") == "failed"           # and not up_for_retry
     assert airflow.tries("run1", "build") == ["success", "failed"]
     assert snapshot(db) == before and status(db) == (2, True, 2)
+
+
+def test_verify_and_a_step_never_run_side_by_side(airflow: Airflow, db: dict[str, Any],
+                                                  tmp_path: Path) -> None:
+    """P9. The real `make verify` with a stand-in for its Spark container. In real life Postgres is
+    stopped while verify runs; here it is up, so only the lock is left to do it."""
+    verify = Verify(tmp_path)
+    verify.lock = Path(airflow.env["VALKYRIE_HEAVY_LOCK"])
+
+    def says(step: str, words: str) -> bool:
+        """A task that has not started has no log yet."""
+        return airflow.states("p9")[step] == "running" and words in airflow.log("p9", step, 1)
+
+    try:
+        running = verify.running()
+        loads = query(db, "select count(*) as n from raw.loads")
+        airflow.start("p9")
+        until("the load waits", lambda: says("load", "waits until make verify has ended"))
+        time.sleep(3)
+        assert airflow.states("p9")["load"] == "running" and running.poll() is None
+        assert "$ " not in airflow.log("p9", "load", 1)        # no command started
+        assert query(db, "select count(*) as n from raw.loads") == loads
+        verify.may_end()
+        assert running.wait(20) == 0
+
+        until("the build's command runs", lambda: says("build", "$ "))
+        again = verify.start()
+        _, why = again.communicate(timeout=20)
+        assert airflow.states("p9")["build"] == "running"      # it was still at work
+        assert again.returncode == 2 and "refused: a step of the DAG gold_warehouse" in why
+    finally:
+        verify.end_all()                                       # or the next test's run would wait
+    assert airflow.wait("p9", "release") == "success"
+    assert {t["try_number"] for t in airflow.tasks("p9").values()} <= {0, 1}
+    assert status(db) == (2, True, 2)
 
 
 def test_marts_that_differ_from_gold_are_never_released(airflow: Airflow, db: dict[str, Any]

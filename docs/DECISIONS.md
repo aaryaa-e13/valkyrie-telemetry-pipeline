@@ -4246,3 +4246,19 @@ Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No
   for a program on a laptop that slept, but it is no real standby.
 - **Planted faults, all 7 red:** no `setpriv`; `max_active_runs=2`; exit 2 treated like exit 1; the heartbeat limit back at Airflow's default; and three that show Airflow without what we
   closed here: the task not tied to its supervisor, 300 s between two looks for lost tasks, systemd's 90 s.
+
+### D7.4 Slice 7.4, first half: a step of the DAG and `make verify` never run side by side (2026-12-24)
+- **Why:** the limits of verify (2.5 GiB), gold (2), Kafka and the streaming job (4), Postgres and Airflow (2) add up to 10.5 GiB. WSL has 10.7 in all, and our line is 8.0. The kernel would
+  kill somebody.
+- **One lock file for the laptop** (`~/.local/state/valkyrie/heavy.lock`), not one per checkout: they share the memory. The DAG's steps share it, verify wants it alone (`flock`).
+- **A running step makes verify refuse** at once: exit 2, with the reason. A human stands there and can try again.
+- **A running verify makes the next step wait,** 15 minutes at most, and the task's log says so. It does not end "busy", because verify takes about 5 minutes on the live lake, longer
+  than all tries together. After 15 minutes it is "failed", which is tried again.
+- **For verify Postgres should be stopped, and then Airflow does nothing anyway,** because its own database is there. The lock is for the day somebody forgets that.
+- **The kernel frees the lock when its holder dies,** also after SIGKILL. No file has to be cleaned up.
+- **What it does not cover:** (1) if the task or verify's `docker compose run` is killed with SIGKILL, the lock is free although the container may still work; (2) the chaos and
+  smoke scripts call verify's module themselves, without `make`, and do not ask for the lock. Both need Airflow to be stopped, as their instructions say.
+- **Tests:** the real `make verify` with a stand-in for its Spark container, and once with a real Airflow (P9, in `make test-airflow-runs`): the load waits until verify has ended, and
+  verify is refused while the build runs. No live run yet: that is 7.4's second half.
+- **Planted faults, all red:** verify does not ask; verify does not hold the lock; another path in the Makefile; a step refuses instead of waiting; steps want the lock alone; the
+  DAG does not take it (this one with a real Airflow).
