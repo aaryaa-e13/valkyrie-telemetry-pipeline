@@ -4477,3 +4477,21 @@ Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No
 
 **The final gate, at `9dc9c56`:** lint; 1678 unit tests in UTC and in Kolkata time; 14 DAG tests; 146 warehouse tests; 9 real DAG runs; all 18 kills in one go (29 min), each in the tries that were
 written down; a fresh clone with the README's commands only (its Python packages came from this laptop's cache). The lease's four Spark test files (48 passed) ran at `0f2edde`; nothing under `streaming/` changed after it.
+
+## Phase 8: monitoring, SLOs and alerts
+
+### D8.1 Slice 8.1: the exporter, the sampler and the login (2026-12-24)
+- **One question behind all of it: does a number say what it seems to say?** So a number that is not known is left out, never written as 0. Without Kafka there is no lag, instead of "lag 0".
+- **The exporter** (`monitoring/exporter`) turns our own files and tables into numbers when Prometheus asks, every 15 s. Six sources: Kafka's end offsets, the job's status files, the Delta logs,
+  gold's runs, the warehouse's `ops` tables, and the laptop. One that fails is named (`valkyrie_source_up`), and the others are still served.
+- **It follows the Delta logs instead of reading them again:** the first answer takes about 3 s, every later one 0.06 s. A gap in a log, a half-written commit or a table that was made again is an
+  error, not a guess.
+- **`oldest_waiting_seconds` is the freshness number:** since when the oldest message waits that silver, not only bronze, has not read. It is counted from the first scrape that saw it, so it is up
+  to 15 s too low, and it starts again when the exporter does.
+- **The sampler** (`monitoring/sampler.py`) runs on the laptop itself, as a user service like Airflow's. It sees what no container can: Docker, systemd, the lease's owner, drive C:. It writes one
+  file with the time in it. A file older than a minute counts as silence, because a dead sampler leaves one that looks fine.
+- **"Should run" is a marker:** `make spark-up` writes "yes" in `~/.local/state/valkyrie/expected`, `make spark-stop` writes "no". A job that somebody stopped is no fault. A job that ended is one.
+- **The login `monitor`** is a member of `reader` (Phase 6): marts and ops, never raw. Two locks against writing: no right to it, and read-only sessions. A session can switch the second one off, so
+  every planted write in the tests does that first. Its password is in a file with mode 0600 and reaches the container as a file, because `docker inspect` shows every variable.
+- **No player's id leaves the database.** Flags are only counted (decision 7A).
+- **Planted faults:** 24 of 24 red. Two stayed green at first (a broker that falls silent after an answer; a gold run that has begun and is not finished). Both have a test now.
