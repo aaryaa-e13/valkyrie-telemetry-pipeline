@@ -4540,3 +4540,33 @@ written down; a fresh clone with the README's commands only (its Python packages
   numbers are now calculated on planted ones (`panels_test.yml`), and that one is red with the old question.
 - **Grey is for "nothing to say":** a promise about a job that was stopped all the time is not missed.
 - **A colour never stands alone:** states are words on a colour, and lines have fixed colours that colour-blind readers can tell apart.
+
+### D8.4 Slice 8.4: the alerts against real faults (2026-12-24)
+`make smoke-alerts POINT=...` breaks one thing in the running pipeline and asks Prometheus and the alert file, not a screen. An alert counts as proven only if it was quiet for 10 minutes before, the fault has
+its own evidence, it fired within its waiting time plus 60 s, it cleared after the repair, both sources agree, and no unexpected alert fired. One run each, so "1 of 1" and no rate.
+
+| Alert | Real fault | Fired after (of that by design) | Cleared after the repair |
+|---|---|---|---|
+| `PostgresDown` | SIGKILL | 84 s (60) | 16 s |
+| `JobDown` | SIGKILL | 93 s (60) | 20 s |
+| `KafkaDown` | broker stopped | 76 s (60) | 14 s |
+| `DataNotFresh` | the job gets 3 % of one processor | 209 s (180) | 56 s |
+| `DeadLetters` | a run with bad data | 3 s (0) | 587 s: it looks back 10 minutes |
+| `StaleLease` | SIGKILL for a replay that holds the lease | 631 s (600) | at once, by the same replay again |
+| `TopicRecreated` | the scratch topic deleted and made again | 18 s (0) | 24 s |
+| `AirflowDown` | all of Airflow killed, no restart | 145 s (120) | 22 s |
+| `MonitoringBlind` | the exporter stopped | 89 s (60) | 24 s |
+| `ManyLateEvents` | `make sim-late` | **not proven** | |
+| `NotReleased` | a wrong row between build and compare | **not proven** | |
+
+- **9 of 13 alerts are proven on a real fault.** In these nine runs no other alert fired.
+- **`ManyLateEvents`:** the fault of the plan cannot reach the rule. It makes about 6 % of the events later than the watermark, and the rule asks for more than 10 %. The fault was not changed after the result.
+- **`NotReleased`:** the fault never happened, because the script called two warehouse steps without the load's number. It is corrected and tested with a stand-in, and not run live again, because an error in
+  committed code is a STOP. The rule itself is tested with planted numbers.
+- **`JobMemoryHigh` and `DiskLow`** were never planned on a real fault: nobody fills this disk, and an out-of-memory kill is not wanted on the live lake (decision 8A).
+- **An expectation corrected afterwards:** without Kafka the job ends too (D4.8). `JobDown` is now expected beside `KafkaDown`, and the repair starts the job again. In the run itself `JobDown` came only after that
+  point had ended, and was right.
+- **Four points were started twice,** because the first time they refused to begin (the job or Airflow was not seen running). A refusal does nothing to the system, so it is no try.
+- The faults ran at `46206dc`. Later commits changed the script's `KafkaDown` and `NotReleased` parts and one panel; no rule, no exporter and nothing of the pipeline.
+- **Afterwards `make verify` over the whole lake passed** (`LAYER=all --gold --all-replays`): nothing lost, nothing double. The four numbers for rows (on time, late, rejected, seen before) add up to Kafka's 24,240
+  messages.
