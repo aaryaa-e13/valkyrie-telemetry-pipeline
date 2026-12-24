@@ -77,6 +77,15 @@ def run(world: World, **more: Any) -> dict[str, Any]:
     return sa.play(point, world, world.log, world)
 
 
+def test_a_fault_that_breaks_is_no_answer_about_the_alert(tmp_path):
+    """Not "not proven": the alert was never tried. What was done by half is repaired."""
+    world, mended = World(tmp_path / "log"), []
+    point = sa.Point("A", 60, lambda notes: 1 / 0, mended.append)
+    with pytest.raises(sa.NotStarted, match="could not be made: ZeroDivisionError"):
+        sa.play(point, world, world.log, world)
+    assert mended == [{}]
+
+
 def test_proven(tmp_path):
     r = run(World(tmp_path / "log"))
     assert r["result"] == "PROVEN" and r["problems"] == []

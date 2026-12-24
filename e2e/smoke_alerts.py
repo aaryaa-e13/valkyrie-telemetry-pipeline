@@ -347,7 +347,12 @@ def play(point: Point, prom: Any, log: Path, clock: Any = time) -> dict[str, Any
         raise NotStarted(f"not quiet before: {sorted(active)}")
     begun = clock.time()
     say(f"{point.alert}: the fault")
-    evidence = point.fault(point.notes)
+    try:
+        evidence = point.fault(point.notes)
+    except Exception as exc:                 # whatever it was, the alert was not tried: exit 2
+        with contextlib.suppress(Exception):
+            point.repair(point.notes)        # the fault may be there by half
+        raise NotStarted(f"the fault could not be made: {type(exc).__name__}: {exc}") from exc
     made = clock.time()
     say(f"  evidence {json.dumps(evidence)}")
     r: dict[str, Any] = dict.fromkeys(("fired_after_s", "logged_after_s", "cleared_after_s",
