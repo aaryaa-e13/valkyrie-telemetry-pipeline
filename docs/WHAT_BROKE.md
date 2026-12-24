@@ -1222,3 +1222,11 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
   happens at once. On the mentor's machine nobody does it, and four of the six were red.
 - **Fix:** one function for all tests, `gone()` in `tests/processes.py`, that knows a zombie when it sees one. Shown in a process space without a cleaner: 6 red before, all green after.
 - **Lesson:** the right function was in the project already, 200 lines away in another test file. Look for it before you write the short version.
+
+### Airflow heard 41 seconds late that a task was dead
+- **What happened:** in the first live kill the gold task was dead after 0.1 s, but its try stood on "running" for 41 s more, until the container had finished its work by itself. The run healed.
+- **Why:** Airflow talks with a task over the task's standard input. Our command got the same input, because nobody said otherwise, and so did `docker compose run` below it, which outlived the
+  killed task. Airflow's supervisor waits until that channel is closed everywhere, 60 s at most.
+- **Worse, but it never happened:** our command could have read Airflow's answers away. The new test shows that it did exactly that when it looked.
+- **Fix:** the command has an empty input of its own (D7.5). **Tests:** one with a real container, one without Docker; both red before the fix.
+- **Lesson:** "it healed" was as expected; the time was not. A child gets everything that you do not take away from it.

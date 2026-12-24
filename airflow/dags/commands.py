@@ -143,8 +143,10 @@ def run_command(command: Sequence[str], timeout_s: float, say: Callable[[str], N
         say(lines[-1])
 
     with sigterm_noted() as told:
+        # stdin: a task's own is its channel to Airflow, and not for the command (D7.5).
         p = subprocess.Popen(["setpriv", "--pdeathsig", "KILL", *command], cwd=cwd, text=True,
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT,
                              env=clean_environment(), process_group=0)
         threading.Thread(target=read_lines, args=(p.stdout, output), daemon=True).start()
         try:

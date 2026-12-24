@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import textwrap
@@ -100,21 +101,23 @@ def wait_for(what: str, ready: Any, limit_s: float = 30) -> None:
         time.sleep(0.1)
 
 
-def task(gold: StandIn) -> subprocess.Popen[bytes]:
-    """The task's process, in a group of its own as Airflow makes it; its container is at work."""
+def task(gold: StandIn, channel: Any = None) -> subprocess.Popen[bytes]:
+    """The task's process, in a group of its own as Airflow makes it; its container is at work.
+    `channel`: what Airflow gives each task as its standard input."""
     p = subprocess.Popen([sys.executable, "-c", textwrap.dedent(f"""
         import sys
         sys.path.insert(0, {str(ROOT / 'airflow/dags')!r})
         from commands import run_command
         run_command({gold.command!r}, 60)
-        """)], process_group=0, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        """)], process_group=0, stdin=channel, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
     wait_for("the container runs", lambda: gold.containers("--filter", "status=running"))
     return p
 
 
-def killed(gold: StandIn) -> str:
+def killed(gold: StandIn, channel: Any = None) -> str:
     """The task gets SIGKILL. Nobody has time to pass anything on: the container works on."""
-    p = task(gold)
+    p = task(gold, channel)
     p.kill()
     p.wait(5)
     held = lease.read(gold.lease)
@@ -160,6 +163,18 @@ def test_the_next_try_stops_the_container_of_a_killed_task(gold: StandIn) -> Non
     assert (how, said["status"], said["stopped"]) == ("done", "done", token)
     assert said["takeover"]["stale"]["holder"] == token and time.monotonic() - t0 < 15
     assert gold.containers() == [] and lease.read(gold.lease) is None
+
+
+def test_airflow_hears_at_once_that_a_task_was_killed(gold: StandIn) -> None:
+    """Its supervisor waits until the task's channel is closed everywhere. `docker compose run` had
+    inherited it, and lives as long as the container: 41 s in the first live kill (D7.5)."""
+    airflows_end, tasks_end = socket.socketpair()
+    with airflows_end, tasks_end:
+        killed(gold, tasks_end)
+        tasks_end.close()
+        airflows_end.settimeout(5)
+        assert airflows_end.recv(1) == b""                    # closed, though the container works
+    assert gold.containers("--filter", "status=running")
 
 
 def test_the_container_of_another_run_is_never_stopped(gold: StandIn) -> None:

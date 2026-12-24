@@ -58,6 +58,19 @@ def test_a_signal_and_a_time_limit_are_failures() -> None:
     assert time.monotonic() - t0 < 10
 
 
+def test_the_command_does_not_get_airflows_channel() -> None:
+    """Airflow talks with a task over the task's standard input. A command that shared it could
+    read Airflow's answers away, and would hold it open when the task is dead (D7.5)."""
+    reads = "import sys; print('it read', repr(sys.stdin.read()))"
+    task = subprocess.run(py(f"""
+        import sys
+        sys.path.insert(0, {str(ROOT / 'airflow/dags')!r})
+        from commands import run_command
+        run_command([sys.executable, "-c", {reads!r}], 20)
+        """), input="Airflow's answer", capture_output=True, text=True, check=True, timeout=30)
+    assert task.stdout.splitlines()[-1].endswith("it read ''")
+
+
 def test_the_command_dies_with_its_task(tmp_path: Path) -> None:
     """SIGKILL gives the task no moment to clean up."""
     pid_file = tmp_path / "pid"
