@@ -1,0 +1,11 @@
+oldest waiting message: 487 answers, 15.6% of them 0, highest 90 s
+restart 21:25:47: longest wait 90 s, back at the usual 15 s or less after 95 s, 'nothing waits' after 185.0 s
+restart 22:23:52: longest wait 75 s, back at the usual 15 s or less after 90 s, 'nothing waits' after 240.0 s
+restart 22:46:47: longest wait 75 s, back at the usual 15 s or less after 95 s, 'nothing waits' after 95.0 s
+control, the same measurement from 380 moments without a kill: 28 need more than 180 s (7.4%), median 60 s, longest 360 s
+job's memory, used: highest 2.891 GiB at 22:44:37, median 2.64, over 2.8 GiB in 11.3% of the answers
+  start 21:08:37: highest per 10 minutes [2.62, 2.67]
+  start 21:25:47: highest per 10 minutes [2.7, 2.78, 2.78, 2.83, 2.85, 2.83]
+  start 22:23:52: highest per 10 minutes [2.8, 2.71, 2.89]
+  start 22:46:47: highest per 10 minutes [2.42, 2.78, 2.71]
+job's memory, anon: highest 2.834 GiB at 22:44:37, median 2.59, over 2.8 GiB in 2.1% of the answers

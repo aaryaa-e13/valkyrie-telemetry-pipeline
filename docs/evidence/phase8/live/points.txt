@@ -1,0 +1,16 @@
+18:49:06 PostgresDown exit 0 fired after 84.1 s, in the log after 88.5 s;repaired in 9 s;
+19:01:04 JobDown exit 0 fired after 93.1 s, in the log after 93.8 s;repaired in 5 s;
+19:13:06 KafkaDown exit 0 fired after 75.8 s, in the log after 79.6 s;repaired in 27 s;
+19:13:07 DataNotFresh exit 2 smoke-alerts: DataNotFresh: not started: job has to run before this point;
+19:13:08 ManyLateEvents exit 2 smoke-alerts: ManyLateEvents: not started: job has to run before this point;
+19:13:09 DeadLetters exit 2 smoke-alerts: DeadLetters: not started: job has to run before this point;
+19:14:35 DataNotFresh: on battery, not started
+19:28:49 DataNotFresh exit 0 fired after 208.8 s, in the log after 209.8 s;repaired in 0 s;
+19:43:39 ManyLateEvents exit 2 smoke-alerts: ManyLateEvents: not started: the fault could not be made: NotStarted: no new late row arrived in silver;
+19:54:27 DeadLetters exit 0 fired after 3.2 s, in the log after 6.3 s;repaired in 0 s;
+20:16:14 StaleLease exit 0 fired after 631.3 s, in the log after 633.4 s;repaired in 84 s;
+20:27:20 TopicRecreated exit 0 fired after 17.6 s, in the log after 19.2 s;repaired in 1 s;
+20:37:19 NotReleased exit 2 smoke-alerts: NotReleased: not started: the fault could not be made: NotStarted: make warehouse-build ended with 2: pose --profile warehouse up -d --wait postgres;
+20:37:40 AirflowDown exit 2 smoke-alerts: AirflowDown: not started: airflow has to run before this point;
+20:39:43 MonitoringBlind exit 0 fired after 88.6 s, in the log after 89.1 s;repaired in 0 s;
+20:52:50 AirflowDown exit 0 fired after 144.7 s, in the log after 147.4 s;repaired in 18 s;

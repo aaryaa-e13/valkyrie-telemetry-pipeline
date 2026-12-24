@@ -4570,3 +4570,25 @@ its own evidence, it fired within its waiting time plus 60 s, it cleared after t
 - The faults ran at `46206dc`. Later commits changed the script's `KafkaDown` and `NotReleased` parts and one panel; no rule, no exporter and nothing of the pipeline.
 - **Afterwards `make verify` over the whole lake passed** (`LAYER=all --gold --all-replays`): nothing lost, nothing double. The four numbers for rows (on time, late, rejected, seen before) add up to Kafka's 24,240
   messages.
+### D8.5 Slice 8.5: two hours at normal pace with three kills (2026-12-24)
+`make soak`: 1,568 events of 240 matches in 121 minutes, seed 8500, SIGKILL for the job at the minutes 17.1, 75.2 and 98.1. The targets are from 2026-12-22, before anything was measured. None was changed.
+
+| Promise | Target | Measured | Result |
+|---|---|---|---|
+| Fresh | no message waits over 120 s in 99 % of the time | 100 % of 487 looks; the longest wait was 90 s | met |
+| Recovers | nothing waits 180 s after the restart, in 95 % of the kills | 188, 242 and 98 s: 1 of 3 | **missed** |
+| Clean | 0 refused rows, because the data is valid | 0 | met |
+| Within memory | the job stays under 2.8 GiB (limit 3) | highest 2.891 GiB; over the line in 11 % of the looks | **missed** |
+| Released | a gold run is released within 30 min | nothing to measure: no gold run ended in these two hours | **not judged**, although the program says "met" |
+
+- **Nothing lost, nothing double.** 1,568 sent, 1,568 more rows in silver (21,469 to 23,037), and every id found once. `make verify LAYER=all` with this run's manifest, `--gold --all-replays`, passed. No out-of-memory kill.
+- **The first kill hit the worst moment by chance.** Batch 567 had written its 3 rows into silver, but not yet its note about them. The next try read the same 3 again, found them there and inserted none (D2.3). The dashboard counts them as
+  "seen before", so it says 1,565 on time and 3 seen before.
+- **"Recovers" asks a poor question, and that is my mistake.** I wrote "nothing waits" into the program. But events come all the time, so nothing waits in only 16 % of the looks. The same measurement from 380 moments
+  *without* a kill needs more than 180 s in 7 % of them, 360 s at most. The backlog of each kill was gone after 90 to 95 s, but this reading was chosen after the run, so it does not count, and the promise stays missed. A better
+  question ("back under one batch's wait") is for the owner, and only for the next run.
+- **"Within memory" is a real miss.** The job reached 2.6 to 2.8 GiB within 10 to 20 minutes of steady work after every start, and stood 0.11 GiB below its limit once. Its heap filled to about 1.47 of 1.5 GiB; the rest, about
+  1.4, lies outside. In 58 minutes without a restart it went up and down between 2.0 and 2.85 and did not clearly grow, but 58 minutes cannot rule a slow growth out. The highest before was 2.705 (D4.8), in rounds with short runs. I had expected 1.5 to 2.3.
+- **`JobMemoryHigh` fired three times, on a real high for once** (22:04, 22:22 and 22:45 UTC), and each time cleared by itself or by the kill. It was not a planned fault, so it is no proof in the sense of D8.4, but it is not only
+  planted numbers any more. No other alert fired; `JobDown` waits 60 s and the job was back in 4 s.
+- **Not done about it here:** more memory or a smaller heap would change what was measured. It comes first in the next phase, because Phase 5 adds a module to this same job.

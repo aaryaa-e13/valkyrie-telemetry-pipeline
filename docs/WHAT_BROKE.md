@@ -1274,3 +1274,23 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Why: not known.** Nobody has read that machine's log. A download that broke off would fit, but that is a guess.
 - **Fix, for the effect and not for the cause:** this one step gets three tries (D10.4). A failed test is never repeated.
 - **Lesson:** "it was green the second time" ends the alarm, not the question. Next time read the log first; the warning on the page now says which try failed.
+
+### Two hours of steady work brought the job closer to its memory limit than any test before
+- **What happened:** in the two hours of slice 8.5 the job used up to 2.891 of its 3 GiB. The promise says 2.8. I had expected 1.5 to 2.3.
+- **Why nobody saw it:** the rounds before were short, or killed the job every few minutes, and a new job starts small. It needs 10 to 20 minutes of steady work to fill its heap (about 1.47 of 1.5 GiB), and about 1.4 GiB more lie outside the heap.
+  Up to 0.4 of that is in no counter (D4.6).
+- **What went right:** the alert fired at the right moment, and the kernel ended nothing.
+- **Fix: none yet.** The number stands as a missed promise (D8.5). Memory comes first in the next phase.
+- **Lesson:** a memory number from a five-minute run says how the program starts, not how it lives.
+
+### A promise that could be missed without any fault
+- **What happened:** "Recovers" was missed: 188 and 242 s after two of three kills, and 180 were promised. In the graph the backlog was gone after 90 to 95 s.
+- **Why:** I had measured "until nothing waits". With events all the time nothing waits in only 16 % of the looks. The same clock, started at moments without a kill, also needs more than 180 s in 7 % of them.
+- **Fix: none here.** A question that is changed after the answer proves nothing, so the promise stays missed (D8.5). The new question is decided before the next run.
+- **Lesson:** run a measurement once where nothing is broken. If it can fail there, it does not measure the fault.
+
+### A kill hit the moment between writing the rows and noting them (nothing broke)
+- **What happened:** after the two hours the dashboard said 1,565 events on time and 3 "seen before", although the simulator had sent no copy.
+- **Why:** the first kill came after batch 567 had written its 3 rows into silver and before it had written its note. The next try read the same 3, found them there and inserted none, as designed in Phase 2 (D2.3). Silver grew by exactly 1,568.
+- **Fix: none needed.** But my first draft of D8.5 named a cause that I had not looked up ("read twice from Kafka"). It was wrong, and the batch's own note showed it.
+- **Lesson:** a difference of 3 in 1,568 deserves a look, also when verify is green. And look first, then write the reason.

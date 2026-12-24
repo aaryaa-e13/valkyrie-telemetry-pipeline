@@ -1,0 +1,5 @@
+20:04:11 StaleLease: the fault
+20:04:15   evidence {"wrapper_exit": -9, "lease": "rp-alert-20261224T200411Z", "since": "2026-12-24T20:04:15.039+00:00"}
+20:14:50   fired after 631.3 s, in the log after 633.4 s
+20:16:14   repaired in 84 s
+SUMMARY {"fired_after_s": 631.3, "logged_after_s": 633.4, "cleared_after_s": 0.0, "resolved_after_s": -56.0, "alert": "StaleLease", "evidence": {"wrapper_exit": -9, "lease": "rp-alert-20261224T200411Z", "since": "2026-12-24T20:04:15.039+00:00"}, "begun": "2026-12-24T20:04:11+00:00", "repair_took_s": 84.4, "all_that_fired": ["StaleLease"], "companions": [], "waits_by_design_s": 600, "problems": [], "result": "PROVEN"}

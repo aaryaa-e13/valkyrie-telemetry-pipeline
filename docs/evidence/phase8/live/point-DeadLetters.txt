@@ -1,0 +1,5 @@
+19:43:42 DeadLetters: the fault
+19:44:34   evidence {"rejected_rows_before": 1154.0, "rejected_rows_after": 1216.0}
+19:44:42   fired after 3.2 s, in the log after 6.3 s
+19:44:42   repaired in 0 s
+SUMMARY {"fired_after_s": 3.2, "logged_after_s": 6.3, "cleared_after_s": 586.9, "resolved_after_s": 591.3, "alert": "DeadLetters", "evidence": {"rejected_rows_before": 1154.0, "rejected_rows_after": 1216.0}, "begun": "2026-12-24T19:43:42+00:00", "repair_took_s": 0.0, "all_that_fired": ["DeadLetters"], "companions": ["ManyLateEvents"], "waits_by_design_s": 0, "problems": [], "result": "PROVEN"}

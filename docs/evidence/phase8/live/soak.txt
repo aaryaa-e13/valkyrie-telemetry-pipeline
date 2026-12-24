@@ -1,0 +1,10 @@
+21:08:36 120 minutes, seed 8500, kills at minute [17.1, 75.2, 98.1]
+21:25:47   killed and started again: {"container": "valkyrie-spark", "exit_code": 137, "ran_since": "2026-12-24T20:52:59.02996502Z", "ended": "2026-12-24T21:25:43.858296944Z", "up_took_s": 3.3}
+22:23:52   killed and started again: {"container": "valkyrie-spark", "exit_code": 137, "ran_since": "2026-12-24T21:25:47.421837852Z", "ended": "2026-12-24T22:23:49.487637447Z", "up_took_s": 3.0}
+22:46:47   killed and started again: {"container": "valkyrie-spark", "exit_code": 137, "ran_since": "2026-12-24T22:23:52.693926258Z", "ended": "2026-12-24T22:46:43.486298094Z", "up_took_s": 3.2}
+Fresh          met          measured 1.0   promise: no message waits over 120 s in 99 % of the time
+Recovers       MISSED       measured [187.6, 242.0, 98.1]   promise: nothing waits 180 s after the restart, in 95 % of the kills
+Clean          met          measured 0.0   promise: 0 refused rows, because the data is valid
+Within memory  MISSED       measured 2.891   promise: the job stays under 2.8 GiB
+Released       met          measured 0.0   promise: a gold run is released within 30 min, while Postgres should run
+SUMMARY {"measured": {"minutes": 121.5, "moments_asked": 487, "moments_with_a_number": 487, "fresh_share": 1.0, "moments_not_fresh": 0, "longest_wait_s": 90.0239806175232, "recovered_after_s": [187.6, 242.0, 98.1], "refused_rows": 0.0, "job_memory_peak": 3104587776.0, "unreleased_peak_s": 0.0, "alerts": ["JobMemoryHigh"]}, "promises": {"Fresh": {"target": "no message waits over 120 s in 99 % of the time", "measured": 1.0, "result": "met"}, "Recovers": {"target": "nothing waits 180 s after the restart, in 95 % of the kills", "measured": [187.6, 242.0, 98.1], "result": "MISSED"}, "Clean": {"target": "0 refused rows, because the data is valid", "measured": 0.0, "result": "met"}, "Within memory": {"target": "the job stays under 2.8 GiB", "measured": 2.891, "result": "MISSED"}, "Released": {"target": "a gold run is released within 30 min, while Postgres should run", "measured": 0.0, "result": "met"}}}
