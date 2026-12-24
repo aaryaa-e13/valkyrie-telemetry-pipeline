@@ -1125,3 +1125,12 @@ The mentor (Claude, on a second machine) read slices 6.4 to 6.6. Details and fix
 - **How it was found:** the gate says "up and down **twice**". Six unit tests were green, because they replace the database.
 - **Fix:** `select 1`. **Test:** `test_the_second_start_finds_the_login_and_the_database`, with a real Postgres.
 - **Lesson:** a start-up that makes things has two cases: nothing is there, and everything is there. Test both.
+
+### A test on the fixture lake started a real gold step
+- **What happened:** the first real test run marked its gold step as done by hand and switched the DAG on. Airflow then started a second run by itself, with
+  a real `gold`. It ended with "no such file", because that copy of the repo has no lake. In the main folder it would have made gold on the live lake.
+- **Why:** `catchup=False` does not mean "no missed run". It means "only the last one": at the moment a DAG is switched on, its last missed run starts.
+- **How it was found:** by reading Airflow's log while the test ran. The test itself would only have said "not within 150 s".
+- **Fix, twice:** the test lets the DAG "drain", so only its own runs go on. And gold itself refuses when the other steps are set to another lake.
+- **Test:** `test_gold_is_refused_next_to_another_lake`.
+- **Lesson:** a test that must not touch something needs a lock in the code, not only care in the test.

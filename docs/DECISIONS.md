@@ -4152,3 +4152,26 @@ Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No
   no secret is in a command line or in the journal; Airflow's login can read no table of the warehouse; the second start keeps all secrets; `up` while it is up
   changes nothing; after `stop` no process is left. 565 MiB idle, 3 connections.
 - **Planted faults, all red:** the page open to the network; no swap limit; a password on a command line; no page password made before the first start.
+
+### D7.2 Slice 7.2: the DAG `gold_warehouse` (2026-12-24)
+- **Five tasks in one line:** gold, load, build, compare, release. Each starts one command that also works without Airflow. Airflow adds the order, the tries,
+  the history and the page. **It adds no correctness:** the commands refuse, repeat safely and hold their own locks, as before. Nothing under
+  `streaming/`, `common/`, `simulator/` or `warehouse/` changed for it.
+- **Not `make`, but the command behind it.** `make` ends with 2 for every failed command, so "failed" and "refused" look the same. A test compares the tasks'
+  commands with what the make targets run.
+- **One helper runs them all** (`airflow/dags/commands.py`) and translates the exit code: 0 is done; 2 is a refusal and never tried again, because the
+  answer would be the same; everything else may heal and is tried again.
+- **Tries:** gold 1 more, load, build and release 2 more, compare none: the same tables against the same gold give the same answer.
+- **A command dies with its task** (`setpriv --pdeathsig KILL`). Otherwise the next try would meet the one before.
+- **Release waits for compare,** and if somebody starts release alone, our own command refuses. Two locks, and the second one is ours.
+- **The day of a run has no meaning for the data.** A run always takes the newest cut, because late events change old matches. The DAG's page says so.
+- **Paused until you start it,** one run at a time. **Switching it on starts one run at once,** the last 03:00 that was missed, also with `catchup=False`; earlier ones are not
+  made up for. Found in a test, see WHAT_BROKE.
+- **Gold refuses if the other steps read another lake** (`VALKYRIE_LAKE`): gold is always made on the live lake, so the steps would not belong together.
+- **The gold task does not build the Spark image,** which `make gold` does first. After a change in the code, run `make spark-image` or `make gold` once.
+- **Tests:** the helper without Airflow; the DAG file with Airflow but without a scheduler (also in CI); and two real runs (`make test-airflow-runs`) on the fixture
+  lake in a scratch database, with an Airflow database, folder and port of their own. There the gold step is marked as done by hand, because it knows only the live lake.
+- **Real runs, 81 s in all:** two runs release two loads after each other. Then the first run's build again: refused, **one** try, no row changed. Then a row of the marts is
+  changed between build and compare: compare fails once, release never starts, and `ops.status` says "not released".
+- **Planted faults, all red:** 15 against the fast tests, and two against the real Airflow: a refusal that is tried again, and a release that always runs. In the second
+  one Airflow did start the release, and our own command refused it: the second lock holds.

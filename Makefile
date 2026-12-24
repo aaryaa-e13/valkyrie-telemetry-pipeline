@@ -38,7 +38,7 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
 	delta-compat jars-lock warehouse-up warehouse-stop test-warehouse test-warehouse-kills warehouse warehouse-load \
 	warehouse-build warehouse-compare warehouse-release warehouse-rebuild venv-airflow airflow-up \
-	airflow-stop airflow-status
+	airflow-stop airflow-status test-airflow test-airflow-runs
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -324,6 +324,15 @@ airflow-stop: ## Stop Airflow and its tasks (keeps its database and its folder)
 
 airflow-status: ## Is Airflow running, and how much memory does it use?
 	@$(PY) -m airflow.service status
+
+test-airflow: ## The DAG file: loads, five steps in the right order, right tries (needs .venv-airflow)
+	@test -x .venv-airflow/bin/airflow || (echo "Airflow is not installed: run make venv-airflow first" >&2 && exit 2)
+	@AIRFLOW_HOME=$$(mktemp -d) .venv-airflow/bin/python -m pytest -q -p no:cacheprovider tests/airflow
+
+# Real runs on the fixture lake, in a scratch database, with an Airflow of their own (D7.2). Your own
+# Airflow must be stopped, because both use the same three services.
+test-airflow-runs: warehouse-up ## Real DAG runs: an old build is refused once, a wrong table is never released (about 3 min)
+	@$(PY) -m pytest -q tests/airflow/runs.py
 
 # --- End-to-end (laptop orchestrator, see e2e/orchestrator.py) -----------------
 # Exit codes of the orchestrator: 0 pass, 1 verify failed, 2 setup problem,
