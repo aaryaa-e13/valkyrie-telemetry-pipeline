@@ -37,6 +37,8 @@ PACE_BACKFILL = "backfill"
 PACE_REALTIME = "realtime"
 PACES = (PACE_BACKFILL, PACE_REALTIME)
 
+MAX_PLAYERS = 1_000_000          # the quality gates know player ids as p_ and six digits
+
 # Env vars with names shared with other components (not SIM_-prefixed).
 _ENV_ALIASES = {
     "bootstrap_servers": "KAFKA_BOOTSTRAP_SERVERS",
@@ -54,6 +56,7 @@ class SimulatorConfig:
     num_matches: int = 2
     players_per_team: int = 5
     player_pool_size: int = 5000
+    player_pool_start: int = 0          # the first player's number
     kills_per_match_min: int = 5
     kills_per_match_max: int = 15
     items_per_player_min: int = 2
@@ -91,6 +94,10 @@ class SimulatorConfig:
     bad_copy_fraction: float = 0.0      # share of events with an extra keyed-bad copy
     bad_copy_order: str = ORDER_BAD_FIRST   # "bad_first" or "valid_first"
 
+    # Cheaters (Phase 6b, simulator/cheating.py, manifest v7); 0 = off
+    cheater_fraction: float = 0.0       # share of the players that cheat
+    cheat_strength: float = 0.4         # how often a cheater takes over a kill of the own team
+
     # Output
     manifest_dir: str = "manifests"
     manifest_include_event_ids: bool = True
@@ -110,6 +117,9 @@ class SimulatorConfig:
             errors.append(f"players_per_team must be <= {len(CHAMPIONS) // 2} (unique champions)")
         if self.player_pool_size < 2 * self.players_per_team:
             errors.append("player_pool_size must be >= 2 * players_per_team")
+        if not 0 <= self.player_pool_start <= MAX_PLAYERS - self.player_pool_size:
+            errors.append(f"player numbers have six digits: need 0 <= player_pool_start and "
+                          f"player_pool_start + player_pool_size <= {MAX_PLAYERS}")
         for lo, hi in (
             ("kills_per_match_min", "kills_per_match_max"),
             ("items_per_player_min", "items_per_player_max"),
@@ -144,7 +154,7 @@ class SimulatorConfig:
             if "new_region" in kinds and corrupt.NEW_REGION in self.regions:
                 errors.append(f"bad kind new_region needs a region that is not in regions "
                               f"({corrupt.NEW_REGION!r} is)")
-        for name in ("dup_fraction", "bad_copy_fraction"):
+        for name in ("dup_fraction", "bad_copy_fraction", "cheater_fraction", "cheat_strength"):
             if not 0.0 <= getattr(self, name) <= 1.0:
                 errors.append(f"{name} must be in [0, 1]")
         if self.shuffle_window_s < 0:

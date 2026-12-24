@@ -1235,6 +1235,7 @@
    "new_region_match": "7bebcc80-7c87-412f-ba25-2a33049c3d07",
    "rules_version_expected": 1
   },
+  "cheating": null,
   "config": {
    "assumed_watermark_s": 60.0,
    "bad_copy_fraction": 0.0,
@@ -1242,6 +1243,8 @@
    "bad_fraction": 0.2,
    "bad_kinds": [],
    "bootstrap_servers": "localhost:9092",
+   "cheat_strength": 0.4,
+   "cheater_fraction": 0.0,
    "client_id": "valkyrie-simulator",
    "dup_fraction": 0.0,
    "flush_timeout_s": 30.0,
@@ -1261,6 +1264,7 @@
    "pace": "backfill",
    "patch_version": "14.3",
    "player_pool_size": 5000,
+   "player_pool_start": 0,
    "players_per_team": 3,
    "rate_per_s": 0.0,
    "regions": [
@@ -1296,7 +1300,7 @@
   },
   "late_events": [],
   "late_events_omitted_reason": null,
-  "manifest_version": 6,
+  "manifest_version": 7,
   "matches": {
    "0799fb3e-0434-4f08-a91d-9a1c398c8574": {
     "event_ids": [

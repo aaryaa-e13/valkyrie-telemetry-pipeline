@@ -17,6 +17,10 @@ Supported versions:
     6  as v5, plus `topic_id` (Phase 4 slice 8b, D4.9): the Kafka ID of the topic the run was
        sent to. A v6 file without a usable one is refused. v1-v5: None (not recorded).
 
+    7  as v6, plus `cheating` (Phase 6b, D6b.1): who cheated on purpose; None when cheating was
+       off. A v7 file without the key is refused, and so is one whose settings say that players
+       cheat while the block is null. v1-v6: None (the simulator could not do it).
+
 What "no lateness information" means depends on the version:
     v1/v2  lateness was NOT RECORDED: `pacing`, `late_counts` and `late_events`
            are all None (never an empty collection).
@@ -35,7 +39,7 @@ from typing import Any
 
 from common.topic_id import canonical_topic_id
 
-SUPPORTED_VERSIONS = frozenset({1, 2, 3, 4, 5, 6})
+SUPPORTED_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7})
 TOPIC_ID_VERSION = 6                 # the first version that must carry the topic's Kafka ID
 BAD_CLASSES = frozenset({"dlq", "flag"})
 KEY_KINDS = frozenset({"id", "offset"})
@@ -216,6 +220,16 @@ class BadCopies:
 
 
 @dataclass(frozen=True)
+class Cheating:
+    """The v7 `cheating` section."""
+
+    cheater_fraction: float
+    cheat_strength: float
+    cheaters: frozenset[str]                  # player ids
+    kills_changed: int
+
+
+@dataclass(frozen=True)
 class Manifest:
     """The parts of a run manifest that verification needs."""
 
@@ -246,6 +260,8 @@ class Manifest:
     bad_copies: BadCopies | None = None
     # v6 (slice 8b): the topic's Kafka ID, always set; None for v1-v5 (not recorded).
     topic_id: str | None = None
+    # v7 (Phase 6b): None when nobody cheated on purpose, and for v1-v6.
+    cheating: Cheating | None = None
 
     @property
     def event_ids(self) -> frozenset[str]:
@@ -505,6 +521,21 @@ def _parse_copies(data: dict[str, Any], delivered_ids: set[str], events_delivere
             "bad_copies": copies}
 
 
+def _parse_cheating(data: dict[str, Any]) -> Cheating | None:
+    raw = data["cheating"]                    # KeyError: the file does not say it
+    planned = float((data.get("config") or {}).get("cheater_fraction") or 0.0)
+    if raw is None:
+        if planned > 0:
+            raise ValueError(f"cheating is null, but the run had cheater_fraction {planned}")
+        return None
+    out = Cheating(float(raw["cheater_fraction"]), float(raw["cheat_strength"]),
+                   frozenset(str(p) for p in raw["cheaters"]), int(raw["kills_changed"]))
+    if len(out.cheaters) != len(raw["cheaters"]) or not 0 < out.cheater_fraction <= 1 \
+            or out.kills_changed < 0:
+        raise ValueError("doubled cheaters, or a number out of range")
+    return out
+
+
 def parse_manifest(data: dict[str, Any], path: Path | str = "<memory>") -> Manifest:
     """Validate and convert a manifest dict.
 
@@ -578,6 +609,13 @@ def parse_manifest(data: dict[str, Any], path: Path | str = "<memory>") -> Manif
             raise ManifestError(f"{path}: a v{version} manifest must have the topic's Kafka ID "
                                 f"(topic_id): {exc}") from exc
 
+    cheating: Cheating | None = None
+    if version >= 7:
+        try:
+            cheating = _parse_cheating(data)
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise ManifestError(f"{path}: invalid cheating: {exc!r}") from exc
+
     return Manifest(
         path=path,
         version=version,
@@ -593,6 +631,7 @@ def parse_manifest(data: dict[str, Any], path: Path | str = "<memory>") -> Manif
         late_events_omitted_reason=omitted_reason,
         bad_data=bad_data,
         topic_id=topic_id,
+        cheating=cheating,
         **v5,
     )
 

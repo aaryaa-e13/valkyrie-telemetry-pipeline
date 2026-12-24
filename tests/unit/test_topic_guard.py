@@ -395,7 +395,7 @@ def _v6_raw() -> dict[str, Any]:
 
 def test_a_v6_manifest_carries_the_id_and_older_ones_do_not() -> None:
     raw = _v6_raw()
-    assert MANIFEST_VERSION == raw["manifest_version"] == 6
+    assert MANIFEST_VERSION == raw["manifest_version"] == 7
     assert parse_manifest(raw).topic_id == raw["topic_id"] == LIVE
     assert parse_manifest({**raw, "manifest_version": 5}).topic_id is None
 

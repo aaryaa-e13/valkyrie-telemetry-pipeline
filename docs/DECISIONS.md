@@ -4116,3 +4116,21 @@ and after the second review (D6.6b) again on `d11e09a`, everything but verify.
 - **What the reviews and the live runs changed after the plan:** the five fixes of D6.3b, the four of D6.6b, and K10 (a rebuild that is killed).
 - **Still open:** values that Postgres cannot store should be stopped by the quality gate, rules version 3 (Phase 5, D6.3b).
 - **Actions without a known player, on the final lake:** 117 kills, 120 deaths, 254 purchases. All traced to planted bad data again, 0 left over.
+
+## Phase 6b: anti-cheat flags
+
+### D6b.1 Slice 6b.1: cheaters in the simulator, and manifest version 7 (2026-12-24)
+- **What a cheater does** (`simulator/cheating.py`): takes over some of the kills of the own team. Only the kill's player and champion change, before
+  anything is sent. Same event ids, same times, same number of events. Off by default (`cheater_fraction: 0`).
+- **Chosen with hashes, not with the generator's random numbers.** Who cheats: a hash of seed and player. Which kills: a hash of seed, event id and
+  player. So an honest and a dishonest run with one seed are the same but for those kills, and old seeds give the same bytes as before. A test compares
+  every message of four runs with checksums taken from the code before this change.
+- **`player_pool_start`** gives a run player numbers of its own. The flags add up all matches of a player, so old honest matches must not mix in.
+- **Only the manifest says who cheats** (version 7, `cheating`): the settings, the cheaters' ids, how many delivered kills got another player. A
+  test searches the messages for every new word.
+- **"Nobody cheated" must be said.** A version 7 file without the block is refused, and so is one with `null` whose settings say that players cheat.
+  Otherwise a lost block would look like an honest run, and the measuring would call every flag a false alarm.
+  *Found with a planted fault:* the first test only covered a cheat run, where the second rule caught it. The honest run needed a test of its own.
+- **Changed tests:** thirteen lines in seven files hold a version number. Eleven mean the writer's version and say 7 now; two mean a version that no reader
+  knows yet and say 8. Nothing else in them changed. `tests/fixtures/bad_run.json` was written again with its own command: five lines, no event.
+- **`streaming/` did not change.** The manifest reader is part of the Spark image, so the Spark suite must be green on GitHub before a live run (6b.5).

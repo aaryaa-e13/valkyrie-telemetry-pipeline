@@ -2,7 +2,8 @@
 
 Given a config (including `seed`) and a start time, `generate_events` always
 returns exactly the same events, including the same event_ids. All randomness
-comes from one `random.Random(seed)` instance, consumed in a fixed order.
+comes from one `random.Random(seed)` instance, consumed in a fixed order. Cheaters
+(simulator/cheating.py) are chosen with hashes of their own, after that.
 
 Note: determinism is guaranteed for the same Python minor version (3.11 is
 pinned). `random.Random` is stable in practice, but CPython does not formally
@@ -13,12 +14,14 @@ The champions and items are fictional.
 
 from __future__ import annotations
 
+import dataclasses
 import random
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
+from simulator import cheating
 from simulator.catalog import CHAMPIONS, ITEMS, TEAMS
 from simulator.config import SimulatorConfig
 from simulator.events import EventType, GameEvent
@@ -63,7 +66,7 @@ def _simulate_match(
     champions = rng.sample(CHAMPIONS, n_players)
     players = [
         _Player(
-            player_id=f"p_{num:06d}",
+            player_id=f"p_{cfg.player_pool_start + num:06d}",
             champion_id=champ,
             team=TEAMS[0] if i < cfg.players_per_team else TEAMS[1],
         )
@@ -137,7 +140,10 @@ def generate_matches(cfg: SimulatorConfig, start_time: datetime) -> Iterator[lis
         match_start = start_time + timedelta(
             seconds=i * cfg.match_interval_s, milliseconds=jitter_ms
         )
-        yield _simulate_match(rng, cfg, match_start)
+        match = _simulate_match(rng, cfg, match_start)
+        if cfg.cheater_fraction > 0:
+            match = cheating.plant(match, cfg.seed, cfg.cheater_fraction, cfg.cheat_strength)
+        yield match
 
 
 def generate_events(cfg: SimulatorConfig, start_time: datetime) -> list[GameEvent]:
@@ -159,6 +165,15 @@ def generate_events(cfg: SimulatorConfig, start_time: datetime) -> list[GameEven
     events = [e for match in generate_matches(cfg, start_time) for e in match]
     events.sort(key=lambda e: (e.event_time, e.match_id, e.match_seq))
     return events
+
+
+def planted_cheating(cfg: SimulatorConfig, events: list[GameEvent]) -> cheating.Planted | None:
+    """Who cheated in these events, and in which kills; None if cheating is off."""
+    if cfg.cheater_fraction == 0:
+        return None
+    any_time = datetime(2026, 1, 1, tzinfo=UTC)               # ids and players do not depend on it
+    honest = generate_events(dataclasses.replace(cfg, cheater_fraction=0.0), any_time)
+    return cheating.compare(events, honest, cfg.seed, cfg.cheater_fraction)
 
 
 def max_timeline_span_ms(cfg: SimulatorConfig) -> int:

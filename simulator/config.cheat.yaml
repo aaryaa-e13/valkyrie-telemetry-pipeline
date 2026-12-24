@@ -1,0 +1,11 @@
+# The anti-cheat run (Phase 6b, D6b.1): about 5,400 events, few items, 200 players of its own
+# (numbers 900000 to 900199), each in about 10 matches. No other run uses these numbers, so no
+# old honest match counts for these players.
+seed: 611
+num_matches: 200
+player_pool_start: 900000
+player_pool_size: 200
+items_per_player_min: 0
+items_per_player_max: 1
+cheater_fraction: 0.05
+cheat_strength: 0.4
