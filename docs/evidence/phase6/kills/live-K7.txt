@@ -1,0 +1,6 @@
+..                                                                       [100%]
+============================= slowest 3 durations ==============================
+37.48s call     tests/warehouse/kill_points.py::test_dbt_killed_between_delete_and_insert[fct_match]
+37.08s call     tests/warehouse/kill_points.py::test_dbt_killed_between_delete_and_insert[fct_player_match]
+13.81s setup    tests/warehouse/kill_points.py::test_dbt_killed_between_delete_and_insert[fct_match]
+2 passed, 11 deselected in 90.48s (0:01:30)

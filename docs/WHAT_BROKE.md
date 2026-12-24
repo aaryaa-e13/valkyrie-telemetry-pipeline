@@ -1069,3 +1069,56 @@ None of this touches the pipeline.
   misread. And CI runs the unit tests in both zones on every push (D10.1).
 - **Lesson:** a fresh clone on the same laptop is not a fresh machine. And a fake must copy the real
   format, not a similar one that the code happens to accept.
+
+## Phase 6
+
+### A second load would have waited without a word (Phase 6 slice 6.1; found by its own test before the first commit)
+- **Symptom (2026-12-23):** the test run hung. `pg_stat_activity` showed the loader waiting for a lock that the test held.
+- **Cause:** a load has two transactions. The second one asked for the lock without waiting. The first one, which creates the
+  tables, used the variant that waits, and it comes first. So a second load at the same time would hang, not refuse.
+- **Fix:** one function takes the lock, for both, and never waits. A second load says "another load is running" and ends
+  with exit 2.
+- **Test:** `test_a_second_load_at_the_same_time`. The scratch databases of the tests now have a time limit for locks and
+  statements, so a mistake like this ends as a failed test and not as a hanging one.
+- **Lesson:** a test that can wait for ever needs a limit, or it reports nothing at all.
+
+### dbt overwrote a seed file with its own SQL
+- **What happened:** in slice 6.3 the tests gave dbt other seeds through a path with `../..` in it. In one run dbt said "Row 3 has 2
+  values, but Table only has 1 columns": the CSV file now held a `create table` statement. It was a temporary copy; no file of the
+  repo was hurt.
+- **Why:** dbt writes a compiled copy of every seed to `target/run/<project>/<path of the seed>`. With `../..` that place can lie
+  outside `target`. From one folder depth it was exactly the seed file.
+- **How it was found:** by luck, and by reading the reason. A rule broken on purpose made the right test red, but with the wrong
+  message. On the repo's own folder depth all tests had passed.
+- **Fix:** no path leaves the dbt project. A test that needs other seeds gets its own copy of the project.
+- **Test:** `test_no_path_of_the_project_leaves_its_folder`.
+- **Lesson:** a red test proves something only if it is red for the reason you expect.
+
+### Five faults that 62 green tests did not see (found by the mentor's review)
+The mentor (Claude, on a second machine) looked for what the tests of slices 6.0 to 6.3 do not ask. Details and fixes: D6.3b.
+- **100 new matches took 20 times as long as everything from nothing.** The incremental step was correct and useless. The tests had 23
+  matches. *Lesson:* "incremental" is a promise about time, so it needs a test with a clock and enough rows.
+- **A load in the middle of a build lost 18 picks for good.** Two tables each noted what they had read, but one of them joins the other.
+  *Lesson:* a build has to say which load it reads, and every step of it must read the same one.
+- **A rebuilt lake with the same version numbers was "up to date".** *Lesson:* compare who it is before you compare how new it is.
+- **An event from the year 12345 ended the loader with a Python error and without its LOAD line.** Spark accepts such a time. *Lesson:*
+  when two systems hold the same data, ask what the second one cannot store.
+- **A new clone could not log in,** because the volume keeps the first password. *Lesson:* test the second start, not only the first.
+
+### Four more, from the mentor's second review
+The mentor (Claude, on a second machine) read slices 6.4 to 6.6. Details and fixes: D6.6b.
+- **After a killed rebuild the status said "released" over empty tables.** Two tests of exactly that moment were green, because they
+  expected the wrong answer. *Lesson:* a test that writes down what the program does is not yet a test of what it should do. Ask what a
+  reader would believe.
+- **One forgotten window could stop the warehouse and all its readers.** *Lesson:* a program that waits for others needs a limit and a sentence
+  that says whom it waited for. And do not take a lock to write what is there already.
+- **A test was red because another one was running.** *Lesson:* "nothing is left" must say where it looks.
+- **Ten of 39 broken SQL rules were not noticed.** The hand-made matches were too tidy. *Lesson:* break your own rules one by one and count.
+  Random data with a second, independent answer finds what nobody thought of.
+
+### A stranger without a name in the advice (found by the mentor's third review)
+- **What happened:** all tests ran once more before the merge, and one was red. Beside the forgotten window, the advice named a second
+  session, without a user and without a name.
+- **Why:** it was autovacuum, Postgres' own cleanup. It has a transaction too, and it passed by at that moment.
+- **Fix:** only sessions of clients are named. The fix, and a test with a helper process that comes when called: D6.7.
+- **Lesson:** a test that is red once in a while is not "flaky" until you know who the stranger was.

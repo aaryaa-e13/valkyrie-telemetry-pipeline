@@ -3767,3 +3767,357 @@ Both were on D4.10's list. The code is in `e2e/smoke_stop.py`; the job itself is
   - Before and after: 17,718 messages in Kafka, 17,718 rows in bronze, and the same version of all 10 tables. The
     job's container peaked at 1.372 GiB in the first start and at 1.027 GiB in the three stops (the kernel's
     counter, file cache included); no OOM kill.
+
+## Phase 6: the warehouse (PostgreSQL and dbt)
+
+### D6.0 Versions, the loader and the shape of the warehouse; what the probes found (2026-12-23)
+Plan `docs/plans/phase6-plan.md`, approved 2026-12-23. The warehouse is a copy of silver and late in Postgres, with
+tables built by dbt that must equal gold at the same cut. The streaming job, `common/` and the simulator do not change.
+- **dbt-core 1.12.8 with dbt-postgres 1.11.0, Postgres 18.7.** dbt 2.0 has no Postgres adapter yet. Postgres 19
+  offers nothing that we need, and its first bug-fix release comes in February 2027.
+- **A loader of our own in Python, not Spark over JDBC and not DuckDB.** All rows and the record of the load go into
+  one transaction. Spark commits each partition on its own, so it would need a staging table and a second step. DuckDB
+  would do it too, but with two extensions whose versions are not in our pinned lists. The price: the loader knows only our
+  kind of Delta table, and refuses everything else.
+- **It loads the cut of the newest completed gold run,** not the newest recorded cut. It is a little older, but every
+  load can be compared with gold.
+- **One row per accepted pick in the player table,** not per match and player id. Bad data can give two picks of one
+  match the player id "0"; one of the two games would be lost.
+- **SCD2 as a model from dates, not as a dbt snapshot.** A snapshot cannot be built again from nothing.
+- **After patch 14.4 the simulator keeps sending 14.3.** Its default is pinned by tests, and no join uses the time.
+- **Anti-cheat is a Phase 6b of its own.** It changes the simulator and the manifest; this phase changes neither.
+- **dbt has its own environment, `.venv-dbt`** (`make venv-dbt`): it brings 60 packages, some in other versions than the
+  tests use. Its usage statistics are off.
+
+**What the probes found (slice 6.0).** The live lake was only read. No answer changed a decision or a gate.
+
+| Question | Answer |
+|---|---|
+| Does dbt-postgres 1.11.0 work with Postgres 18.7? | Yes: a table and an incremental model, built twice |
+| Is dbt's `delete` and `insert` one transaction? | Yes, by Postgres' own statement log: one `BEGIN`, temporary table, `delete`, `insert`, `COMMIT` |
+| Does a killed dbt leave a session behind? | With `client_connection_check_interval` = 1 s it was gone after 0.8 s (waiting for a lock) and 0.9 s (in a long query). **Without it, it was still there after 12 s,** both times |
+| How do Spark's times arrive in pyarrow? | As INT96: nanoseconds without a zone. They are UTC, and the loader has to say so |
+| Does Postgres fit in 0.5 GiB? | Yes. Loading 1,006,260 rows and grouping them by match: at most 193 MiB of its own and shared memory, no OOM kill |
+| Memory on the laptop | Loader 135 MiB for 16,771 rows and 130 MiB for 1,006,260; dbt 153 MiB |
+| How fast is the loader? | About 41,000 rows per second, one process. So 50 million rows would take about 20 minutes (computed, not run) |
+| What do the live files hold? | 16,771 rows in 465 files. **One OPTIMIZE** (silver's version 269: 9 files added, 274 removed, no row changed). No deletion vector, no deleted row, one protocol version. **Files from before Phase 3 lack the columns `quality_flags`, `origin` and `replay_id`** |
+| "0" players and unknown champions? | 7 picks have the player id "0", never two in one match. No unknown champion. Every event is on patch 14.3 |
+
+- **Not measured:** DuckDB's memory and Spark's speed over JDBC. Neither was chosen, and DuckDB was not among the
+  approved downloads.
+- **A trap in the probe itself:** the first try "without the check" looked as good as the one with it. A setting on
+  Postgres' command line beats `ALTER SYSTEM`, so the check had never been off. A setting on the role wins over both.
+- **The image** `postgres:18.7` is pinned by its digest,
+  `sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579`.
+
+### D6.1 Slice 6.1: Postgres and the loader (2026-12-23)
+`make warehouse-up` starts Postgres (Compose profile `warehouse`). `make warehouse-load` (from D6.4 on) copies the newest
+gold run's cut of silver and late into `raw.events`. Tests: `make test-warehouse`, on a small real Delta table.
+- **One transaction per load.** Take the lock, find the files, copy silver's rows, copy late's rows, compare the counts,
+  write one row to `raw.loads`, commit. A load is there with its record, or not at all.
+- **Which files:** the first load takes the files that are live at the cut. A later one takes the files added since the last
+  cut, but only those with new rows. OPTIMIZE writes old rows into new files (`dataChange=false`).
+- **Three checks on every load:** the primary key `event_id` (an event in silver and late, or loaded twice, ends the load);
+  the number of rows, counted by Postgres and compared with the Delta log; and each file's size.
+- **It refuses (exit 2, nothing written):** no gold run, or an unfinished one; an older cut; another table id; a commit that removes
+  rows; a deletion vector; an unknown protocol or action; a gap in the log; a file that is gone, has another size, no row
+  count or is added twice; a needed column that is missing, has another type or is a partition column; a second load
+  at the same time; a character that Postgres cannot store (below).
+- **A new column in the lake does not stop the load,** but the output names it (`unknown_columns`). Stopping would turn every
+  added column into an outage; saying nothing would hide it.
+- **Two traps that the quality gates let through:**
+  - *Far-future times.* An event time may lie in the year 2999 (a soft flag, so the row is kept). pyarrow reads Spark's times
+    as nanoseconds by default, which end in 2262, and gives another year without an error. The loader reads
+    microseconds, Spark's own precision.
+  - *The NUL character* in a text field, for example in `item_id`. Silver keeps such an event, Postgres cannot store it. The
+    loader names the event and refuses. It does not change the text, because then Postgres would no longer
+    equal the lake. So **one such event would stop the warehouse until someone decides**. None exists today.
+- **The password** is random, written into `.env` by `make warehouse-up`, and never in git. The port is open on this laptop only.
+  Postgres keeps the password that it had when its volume was new.
+- **No parallel workers in Postgres:** they need more shared memory than Docker gives a container by default.
+- **The fixture lake** (`tests/fixtures/warehouse_lake`, 53 files, 344 KB) was made once by Spark with the job's own table code
+  (`tests/warehouse/make_fixture.py`). Cut 2 is exactly the shared gold corpus. Its oldest files lack Phase 3's three
+  columns, and one OPTIMIZE lies between cut 2 and cut 3, both as on the live lake. The real gold job ran at each cut, and its
+  tables equal the ones written by hand before.
+- **The checks E1 and E2** (`tests/warehouse/checks.py`) share only the reader of the Delta log with the loader. E1 lists the files from the whole log,
+  not from "what was added since", and compares every row and column. The tests also compare with the Python
+  rows that Spark was given.
+- **The warehouse tests are not part of `make test-unit`:** they need Postgres. Without it they fail; they are never skipped.
+  `spark.yml` leaves `tests/warehouse/` out, so they do not start the Spark suite.
+- **Results (2026-12-23):** a naive loader (every added file, no refusal) failed 30 of the 33 tests; the real one passes all.
+  On the live lake, only read, into a scratch database: 16,771 rows of 465 files in 3.6 s, 145 MiB, E1 and E2 without a
+  finding.
+
+### D6.2 Slice 6.2: the two facts, champion stats, and the incremental step (2026-12-23)
+The dbt project is `warehouse/dbt/`; `warehouse/dbt_run.py` starts it. Four schemas: `raw` (loader), `staging` and `marts` (dbt),
+`ops` (state, from slice 6.4 on).
+- **`fct_match`** is one row per match and has gold's 17 columns by gold's rules, written a third time. Spark computes gold,
+  Python checks it (R13), and now SQL gives the same tables. **`fct_player_match`** is one row per accepted pick.
+  **`champion_patch_stats`** is built in full each time, because it has a few dozen rows.
+- **Incremental by match, not by event.** A load touches some matches. All events of those matches are read again, and `delete` and
+  `insert`, in one transaction, replace their rows. Reading only the new events is the usual mistake: a late event would
+  then make a match out of itself alone. Tried on purpose: the build fails.
+- **Each table remembers its own newest load** (`built_load_id`) and is asked itself what it missed. One common note
+  "built up to load 7" would be wrong after a kill between two tables.
+- **A player is "known"** if the id is no placeholder and no other pick of the match has it. For the others the counts are NULL, not
+  guessed. What no player row can hold is counted per match (`kills_without_player` and three more), so players plus
+  rest is always the match's total. A dbt test checks that.
+- **Contracts and keys:** names, types, NOT NULL and primary keys of the marts are fixed in `_marts.yml`, and Postgres enforces
+  them. So "one row per match" is not only a test that runs afterwards.
+- **Flags are sorted in byte order** (`collate "C"`), as Spark does. In the database's language order the same flags come in another order.
+- **The limit of the incremental step:** it trusts the load ids. If an event came under an old load id, no model would see it.
+  The loader never does that, and the dbt test `match_events_equal_raw` would find it.
+- **Tests:** equal to the hand-written tables at cut 2 (the shared corpus) and cut 3; equal to Spark's gold at all three cuts; E4
+  (incremental equals a full build beside it) after each load; only the touched matches are written again, seen in Postgres' own
+  row versions. Four planted faults, each found by exactly the check that is meant for it. The fourth, a changed number in a
+  match that no load touches, is seen by none of dbt's tests, only by E4.
+- **Extra check on the live lake's cut** (2026-12-23, only read, in a scratch database): 733 matches and 20 champion rows, equal to gold
+  in every column. 7 of the 3,240 picks have no known player. The release step that makes this a rule is slice 6.4.
+
+### D6.3 Slice 6.3: champions by patch (SCD Type 2), patches, players, and no date dimension (2026-12-23)
+Two seeds with invented content: `patches.csv` (patch, release time) and `champion_changes.csv` (one row for each patch that
+changed a champion). A unit test ties them to the simulator's 20 champions.
+- **`dim_champion`** has one row for each span of patches in which nothing about a champion changed, with `valid_from` and
+  `valid_to`. The next change closes a version; the newest one is open (`valid_to` is NULL).
+- **A pick joins by its own patch,** through that patch's release time. Not by the time of the match and not by the time the
+  event arrived. A server that is not updated yet still plays 14.3 after 14.4 is out; a join by time would give its picks the
+  14.4 numbers. In the fixture 4 named picks show the difference, and joining by time turns the tests red.
+- **From dates, not a dbt snapshot.** A snapshot compares today's table with its last copy. It cannot be built again from
+  nothing, and it notes at most one new version per run. It fits a source that overwrites itself. Our seed keeps its
+  own history, so the same seed always gives the same table.
+- **`unknown` is a row, not a NULL.** A champion or patch that no seed knows joins the row `unknown`. No fact row falls out, and the
+  number of such picks is one simple count.
+- **A corrected seed reaches old rows.** The facts store the key of the version. If a seed changes, no load touches the old
+  matches, so the incremental step also takes every match whose stored key no longer fits. Without that rule the test is red.
+- **`dim_player`** is one row per player id, built in full. It has no history, because the events hold nothing about a player that
+  could change. The id "0" is marked as a placeholder: it can stand for many players.
+- **No foreign keys.** dbt replaces a whole dimension at each build, and a foreign key would block that. The dbt test
+  `facts_have_their_dimension_rows` checks the same.
+
+**Why there is no date dimension.** A date dimension is useful if days have attributes of their own: holidays, a fiscal calendar,
+a season. Or if a report needs a row for days on which nothing happened. We have neither.
+- The question of this warehouse is "by patch". Our calendar is `dim_patch`: it says which span of time belongs together.
+- Day, week and month come from `start_time` with `date_trunc`. A date table would only repeat that column and add a join.
+- It would also hide a choice: a match can start on one day and end on the next, and a day depends on the time zone.
+- **When I would add one:** with ranked seasons, tournament days or holidays to compare, or with a BI tool that needs every day. It
+  is then one more seed or `generate_series`, and no fact has to change. Region is left out for the same reason: it has a
+  name and nothing else.
+
+**Tests:** the versions, the version of all 56 picks, and the patches equal tables written by hand from the seeds. Six planted faults:
+`valid_to` one day later, one day earlier, a second open version, a change on a patch without a date, a missing player row, a
+pick joined by time. Each turns exactly one dbt test red.
+
+**The lineage graph** is `docs/dbt-lineage.html`, one file from `dbt docs generate --static`, made on the fixture lake. The paths of
+my laptop are taken out. It opens in a browser without a server. It shows slice 6.3: two arrows from `stg_picks` to the facts are gone since
+D6.3b, and the SQL of four models changed. The graph in the README is the current one, and a test keeps it so.
+
+### D6.3b Five fixes after the mentor's review (2026-12-23)
+The mentor (Claude, on a second machine) reviewed slices 6.0 to 6.3 and found five faults that all 62 tests had missed. Each fix has a
+test that was red before.
+- **F5, speed: the incremental build was far slower than a full one.** Nobody could see it with our 16,771 events. Three causes:
+  - *An OR of two lists.* "This match was touched, or its key is stale" were two lists with an OR. Postgres then cannot use a semi join
+    (one pass that asks "is it in the list?"). It hashes each list only while its estimate fits into `work_mem`; above that it
+    walks the whole list for every event. Now it is one list, a `union`.
+  - *All picks were sorted* to find out which player ids are unique, and only then the untouched matches were left out. Now the
+    facts apply the same rule (macro `picks_of`) to the events that they read anyway.
+  - *JIT.* Postgres compiled each query to machine code first, because its cost estimate was high: 2.2 of 2.3 seconds for 40
+    new matches. `jit=off` for this server: our queries are many and short.
+- **F1, correctness: one build reads one load.** If a load came between the two facts, the second fact saw events that the first one had
+  not read, lost them in the join, and noted that load as done: 18 picks were missing for good, and every later build was red. Now
+  the caller passes `load_id`, and every model and check reads up to that load.
+  - There is no default: a build that does not know its load fails.
+  - A build for an older load than the tables hold is refused (Airflow can run an old task again). So is an unknown load.
+  - One guard more than asked: the second fact takes the winner from `fct_match`. If that has not read a match's newest load yet,
+    a NOT NULL ends the build. A wrong order then costs a red build and not a row.
+- **F2: a rebuilt lake could look "up to date".** Version numbers start again in a new lake. The loader now compares the table ids first,
+  then "older", then "up to date".
+- **F3: silver accepts values that the warehouse cannot hold.** One check in the loader names the event, the column and the reason, and
+  ends with exit 2 and nothing loaded. It covers NUL (now in the flags too), times outside the years 1 to 9999, keys over 200
+  characters (an index entry holds at most 2,704 bytes), and gold over 10^12 (found while fixing: a match's sum would not
+  fit into its column).
+  - **Open point for Phase 5: the right place is the quality gate** (rules version 3). There such an event would become a dead letter,
+    and the rest would go on. Now one such event stops the warehouse until someone decides. Phase 6 does not change `streaming/`.
+- **F4: another password.** Postgres takes the password only when its volume is new. A second clone or a deleted `.env` makes a new
+  password, and every test then failed with "password authentication failed". `make warehouse-up` now tries one connection at its
+  end. A wrong password is exit 2 with the two ways out. The volume is never deleted for this.
+
+**Times for 1,000,000 generated events (20,000 matches), then a load of 100 new matches, on this laptop:**
+
+| Build (seconds) | `fct_match` | `fct_player_match` | the whole `dbt build`, without tests |
+|---|---|---|---|
+| Full, before | 20.7 | 16.2 | 49 |
+| Incremental, before | 467 | 449 | 927 |
+| Full, after | 22.5 | 18.9 | 55 |
+| **Incremental, after** | **0.8** | **1.5** | **15** (about 8 s of it is dbt's start) |
+
+One run each. The two "before" rows were measured while tests ran beside them, so they are a little too high.
+
+The mentor's machine: full 20 s, incremental before 422 s. A test keeps it so: 200,000 events with a small `work_mem`, where the old
+code needed 79 s for the two facts and a full build 7 s.
+
+### D6.4 Slice 6.4: one command, compared with gold, released (2026-12-23)
+`make warehouse` = load, build, compare, release (`warehouse/pipeline.py`). Each step is also a command of its own that takes the load id
+and prints one line, so that Airflow can run and repeat it. Exit codes: 0 done, 1 failed (trying again can help), 2 refused
+(it cannot). dbt's own code 2 means "unhandled error", so the pipeline translates it.
+- **It always builds and compares, also if nothing is new to load.** Only then a killed build or a changed seed heals by itself.
+- **`ops.builds` and `ops.releases`.** dbt changes the marts in place. So a build notes itself *before* it touches a table: from then on
+  `ops.status` says "not released". Only the newest build can be compared, and only an equal one released.
+- **The comparison uses the gold run of that load,** at the table versions that this run wrote into `gold/_runs`. Gold may run again
+  during the build; "the newest gold" would then compare two different cuts.
+- **Nothing compared is a failure.** Two empty tables have no difference, but they mean that something was lost.
+- **One run at a time:** the run's session holds an advisory lock, which goes away with the session. If a run is killed, the kernel kills
+  its dbt too (`setpriv --pdeathsig`), and the next run waits for the last session of it to end, 15 s at most, or refuses.
+- **Rebuild** (`make warehouse-rebuild CONFIRM=1`) drops `raw`, `staging` and `marts` and loads everything in one transaction. Load ids go
+  on. Tried on purpose: if they start at 1 again while the marts remember load 2, every later build stays red. `ops` keeps its
+  history. If the rebuild is killed before dbt starts, a normal `make warehouse` finishes it.
+- **The `reader` role** reads `marts` and `ops`, not `raw`, and writes nowhere, not even temporary tables. dbt replaces whole tables, and a
+  plain grant goes away with the old one: after the second build 4 of 6 tables were lost. `alter default privileges` gives the
+  right to every new table. The role has no login yet; the dashboard (Phase 9) gets one as a member of it.
+- **CI:** a third job runs `make test-warehouse` on GitHub, with Postgres from `docker-compose.yml`.
+- **A failing test no longer prints the Postgres password:** it is a text type that hides itself in tracebacks and logs.
+
+**On the live lake** (gold run 21, silver version 448, 2026-12-23): 16,771 events, 733 matches and 20 champion rows, **equal to gold in every
+column**. 14 s for everything.
+
+**Every kill and purchase without a known pick is explained.** On that cut 103 kills, 105 deaths and 228 purchases belong to no player row. The
+manifests' seeds give the original events back, so each action has its original player and that player's pick. All 436 are planted
+bad data, nothing is left over:
+
+| | kills | deaths | purchases |
+|---|---|---|---|
+| The player's pick is a dead letter | 81 | 92 | 192 |
+| The pick was accepted with the id "0" | 11 | 10 | 10 |
+| The action itself was changed (id "0", or killer = victim) | 11 | 3 | 26 |
+| Not explained | 0 | 0 | 0 |
+
+**Tests:** four planted differences to gold, two empty sides, a gold file that is gone, old tasks run again, a second run, a killed
+run's dbt, a rebuild from a new lake with a kill in the middle, the reader's rights after the second build.
+
+### D6.5 Slice 6.5: three patches through the whole pipeline (2026-12-23)
+Until now every match in the lake was of patch 14.3. Four small runs went through Kafka, Spark, gold and the warehouse. 14.4 "came out" at a
+fixed time that day, T = 17:00:00 UTC (`warehouse/dbt/seeds/patches.csv`). **Every expected row was written down before anything was
+sent:** 8 matches, 80 picks with their champion version, and the late events.
+
+| Run | Patch | Played | Events | Late | Picks that a join by time would give another champion version |
+|---|---|---|---|---|---|
+| A | 14.2 | 20 October, sent two months later | 38 | 38 | 0 |
+| B | 14.3 | starts 11 s before T, ends 2 min after | 42 | 0 | 6 of 20 |
+| C | 14.4 | from T on | 35 | 28 | 0 |
+| D | 14.3 | starts 1 min after T: a server that is not updated yet | 39 | 3 | 8 of 20 |
+
+- **Result: 0 differences** in every column of both facts, after each run and again after all later runs. Gold and the marts were equal after
+  every load.
+- **Late is normal, and it does not matter for the marts.** Runs C and D play almost at the same time as B, but were sent after it.
+  The watermark had moved on (newest event so far minus 60 s), so parts of them went into the late table. The expected watermarks
+  were right to the millisecond. Silver and late together give the match.
+- **The join by patch is the point of this slice.** The match itself says which patch it was played on. A join by time would have shown 14 of
+  80 picks with a champion that did not exist on their server.
+- **"Matches outside their patch's dates" is reported, not refused.** It rose from 0 to 2 (run D). Since T, every run with the simulator's
+  default patch, 14.3, counts there too: 3 matches of the bad-data run below.
+- **R4 and R5 were not judged for these runs** ("not isolated": the lake holds newer events). That was expected for run A and is the
+  same rule as in Phase 4 (D4.2). Every id was found once, R6 passed.
+
+**An old match that changes.** A bad-data run (`make smoke-bad`) was loaded. Its SEA match was not in the marts: all its 37 events were dead
+letters, because the rules of version 1 do not know that region. Then the replay under rules version 2, gold, and a second load:
+
+| Table | Rows | Changed or new | Expected |
+|---|---|---|---|
+| `fct_match` | 748 → 749 | 1 | the SEA match |
+| `fct_player_match` | 3,351 → 3,357 | 6 | its 6 picks |
+| `champion_patch_stats` | 48 → 48 | 6 | the 6 champions on 14.3 |
+| `dim_player` | 2,419 → 2,420 | 6 | its 6 players, one of them new |
+| `dim_champion`, `dim_patch` | 33, 4 | 0 | 0 |
+
+No row of another match was even written again (Postgres' own row versions are the same).
+
+### D6.6 Slice 6.6: thirteen kills, and what they leave (2026-12-23)
+`make test-warehouse-kills` (`tests/warehouse/kill_points.py`). Each test starts the real pipeline as its own process, in a scratch database
+that already holds the load before. The process stops at a known moment and says so. **Three proofs for every kill:** `pg_stat_activity`
+shows that the session is at that moment, the exit code is 137 (SIGKILL), and the state it left is the expected one. Then the same command
+runs again, normally, and E1 to E5 must hold: raw equals the files, one row per load, marts equal gold, marts equal a build from
+nothing, and no session, lock or temporary table is left.
+
+| # | Killed | When | What it left |
+|---|---|---|---|
+| K1, K2 | loader | silver copied, late not; load noted, not committed | nothing at all |
+| K3 | loader | right after the commit | the load, once; the marts still of the old load, and `ops.status` says so |
+| K4 | Postgres | in the middle of the copy | nothing, after its own recovery |
+| K5 | Postgres | right after the commit | the load: a commit survives |
+| K6 | dbt, and once its wrapper | between the two facts | one fact new, one old, not released. dbt's process and its waiting session are gone, although the lock that it waited for was still held |
+| K7 | dbt | between `delete` and `insert`, in each fact | other sessions still see every old row |
+| K8 | Postgres | while dbt builds | dbt ends with an error; not released |
+| K9 | wrapper | compared, not released | not released, and the next run releases |
+| K10 | wrapper | a rebuild: in the middle of its copy, and right after its commit | the whole old warehouse; or the new events and no marts, which the next run builds |
+
+- **All green on the fixture lake, and with the live lake's rows** (all but K5 and K8, which only ran on the fixture): 13,173 events first,
+  3,970 in the load that is killed. The lake was only read: the list of its 120,307 files, sizes and times was the same afterwards.
+- **What the live rows showed:** in the live lake no old match had ever changed between two gold runs, because gold always ran after whole matches had
+  arrived. So `delete` had nothing to delete there, and K7 could not take place. The test now gives the older load a late table that is 30 versions
+  behind. Then real late rows come to matches that are already in the marts. (The replay of 6.5 did not help: its match was new.)
+- **The tests can fail** (each fault in a copy of the repo): the loader commits table by table; dbt lives on when its wrapper dies; both facts ask
+  `fct_match` what was built last. All three red.
+- **Not a `test_*.py` file on purpose.** It kills `valkyrie-postgres`, so it cannot run next to other tests, and it is not part of CI.
+
+### D6.6b Four fixes after the mentor's second review (2026-12-23)
+The mentor (Claude, on a second machine) reviewed slices 6.4 to 6.6 and found four faults. Each fix has a test that was red before.
+- **1. "Released", but the marts were empty.** A rebuild drops the marts and loads everything again in one transaction; dbt builds
+  the marts afterwards. Killed in between, `ops.status` still named the old build and said `released`. Our own two tests of that
+  moment (K10) expected it, so they were wrong too. Now the rebuild notes the new load in `ops.builds` in its own transaction. From
+  the moment the old marts are gone, the status says "not released".
+- **2. One open transaction could stop the warehouse for everybody.** Somebody runs `select * from ops.status` and leaves the transaction
+  open. Replacing a table or a view waits for that reader without a limit, and every new reader waits behind us. Three changes:
+  - *A limit of 10 s* on each wait for a lock (`lock_timeout`), for the pipeline's own session and for dbt's (`PGOPTIONS`). Then the step
+    ends with exit 1 and a line that says what to do and who has a transaction open. Exit 1 and not 2, because trying again helps.
+  - *The files in `warehouse/sql/` only run if they changed or one of our schemas is gone.* Before, every run replaced the view
+    `ops.status` by the same view, and needed that lock for nothing. The files' hash stands in the database's comment. Not in a
+    table: a copy of a database gets neither its comment nor its rights, so a copy runs the files again, as it must.
+  - *A dbt that takes over 10 minutes* is a failed step with its line, no longer a Python error without one.
+- **3. A test looked at the whole server.** `pg_locks` shows the locks of every database, so the test for "no lock is left" was red when another test
+  held one. It now asks for its own database. The other tests were checked: no second case.
+- **4. The tests noticed only 29 of 39 SQL rules that the mentor broke.** The fixture has 23 matches, chosen by hand, and a rule needs a
+  match in which it matters. `tests/warehouse/test_random_matches.py` makes 2,000 random matches with a fixed seed: starts, ends
+  and picks missing or doubled, several patches or regions, gaps in the numbers, missing ids. They come in three loads, with a build after each.
+  - *Two references, both plain Python:* matches and champion stats against `streaming/oracle_gold.py`, which verify uses against Spark;
+    players against a small one written from the text of D6.2. Every column of the four tables is compared.
+  - *The marts were right:* no difference after any load. The hole was in the tests, not in the SQL.
+  - *Shown able to fail:* 51 rules of the SQL were broken one at a time in copies of the repo, among them the nine cases that the
+    mentor named. This test alone is red for all 51. The first try gave 50: no match had an end that names no winner. That case is in now.
+  - A second test counts the odd cases in the data (each at least 10 times), so a new seed cannot quietly lose one.
+  - *Found on the way:* a pick without a player id makes dbt's own test `facts_have_their_dimension_rows` red. The quality gates let none
+    through, so on real data that alarm is right and stays. The random test expects exactly this alarm, with exactly the right count.
+
+### D6.7 The gate of Phase 6 (2026-12-23)
+One script started the project's own commands and wrote down their exit codes (`docs/evidence/phase6/gate/steps.txt`). The gate ran twice: on `b690f7e`,
+and after the second review (D6.6b) again on `d11e09a`, everything but verify.
+
+| Part | Commit | Result |
+|---|---|---|
+| `make lint`; `make test-unit` in UTC and Asia/Kolkata | `d11e09a` | exit 0; 1598 passed, twice |
+| `make verify LAYER=all VERIFY_ARGS="--gold"`, Postgres down | `b690f7e` | PASS in 296 s: 0 missing ids, R12 over 12 replays, R13 on gold run 27 |
+| `make warehouse` on the live lake | `d11e09a` | equal to gold: 749 matches, 48 champion rows; released; 9 s |
+| `make warehouse-rebuild CONFIRM=1` | `d11e09a` | the same six tables, every column (load ids left out); E1 and E2 hold; 14 s |
+| `make test-warehouse` | `d11e09a` | 118 passed in 210 s |
+| `make test-warehouse-kills` | `d11e09a` | 13 passed in 260 s |
+| 19 planted faults in copies of the code | `d11e09a` | 19 of 19 red, each by the tests that are meant for it; 260 s |
+| 51 broken SQL rules against `test_random_matches.py` | `d11e09a` | 51 of 51 red; 426 s |
+| A fresh clone runs the CI job's commands, with this laptop's `.env` | `d11e09a` | exit 0; 118 passed in 232 s. The packages came from uv's cache on this laptop |
+| CI on GitHub: lint and unit tests in two zones, and the warehouse job | `b690f7e` | green, run 51413595349 |
+| The Spark suite on GitHub | `b690f7e` | green, 11 of 11 machines, run 51413595248 |
+| CI on GitHub for `ci-red-proof-dbt`: one commit on top, `stg_events.sql` leaves late events out | `0598aff` | lint and unit tests green, the warehouse job **red**, as it must be; run 51413703634 |
+
+- **Why verify did not run again.** It reads files of the repo only through its imports, its image and the compose file. The import graph of
+  `streaming.verify_manifest` has 20 files. None of them, and nothing of the image, `docker-compose.yml` or the Makefile, is among the files that
+  changed since `b690f7e` (`gate/verify-not-needed-again.txt`). The lake did not change either.
+- **The list of planted faults goes from B to D.** There never was a fault C: the command that first ran the list, in slice 6.2, has A, B, D and E,
+  and no note says why the letter was left out. The other letters were given already in reports, so they stay.
+- **What came after the gate:** this entry, the README and the evidence, and one test (`test_lineage.py`: the README's graph against dbt's manifest).
+  That test, lint and the unit tests ran on them; the rest of the gate did not.
+- **One line of code after the gate, from the mentor's third review.** A run that gives up on a table in use says who has a transaction open.
+  It also named autovacuum, Postgres' own cleanup, as a session without a user or a name. Nobody can close that one, and a test was red when
+  it passed by. Now only sessions of clients are named. The mentor wrote this fix and its test, which is red without it, and ran lint, the unit
+  tests and all 120 warehouse tests on it. CI runs them again on GitHub.
+- **Why no live streaming runs here:** nothing under `streaming/`, `common/` or `simulator/` changed in Phase 6 (`git diff main --stat` on these
+  folders is empty). The five live runs of 6.5 used the unchanged job. Its peak was 1.98 GiB of 3 GiB.
+- **What the reviews and the live runs changed after the plan:** the five fixes of D6.3b, the four of D6.6b, and K10 (a rebuild that is killed).
+- **Still open:** values that Postgres cannot store should be stopped by the quality gate, rules version 3 (Phase 5, D6.3b).
+- **Actions without a known player, on the final lake:** 117 kills, 120 deaths, 254 purchases. All traced to planted bad data again, 0 left over.

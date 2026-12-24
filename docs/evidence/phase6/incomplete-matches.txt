@@ -1,0 +1,3 @@
+incomplete 59 of them with a planted bad event in a manifest 59
+others []
+[('player_id_sentinel', 27), ('future_event_time', 19), ('unexpected_field', 18), ('self_kill', 11)]

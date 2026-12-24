@@ -1,0 +1,12 @@
+champion_id,patch_version,role,power,note
+ch_a,14.2,tank,10,first
+ch_b,14.2,mage,20,first
+ch_c,14.2,mage,30,first
+ch_d,14.2,tank,40,first
+ch_e,14.2,mage,50,first
+ch_f,14.2,tank,60,first
+ch_a,14.3,tank,11,changed in both
+ch_c,14.3,mage,31,changed in 14.3 only
+ch_a,14.4,mage,12,changed in both
+ch_b,14.4,mage,21,changed in 14.4 only
+ch_f,14.4,tank,61,changed in 14.4 only

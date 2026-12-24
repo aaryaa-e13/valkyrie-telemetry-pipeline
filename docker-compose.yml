@@ -296,5 +296,53 @@ services:
     init: true
     restart: "no"
 
+  # ---------------------------------------------------------------------------
+  # The warehouse (profile: warehouse; Phase 6, D6.1): a copy of the accepted events, and the
+  # tables that dbt builds from them. Started by `make warehouse-up`.
+  #   - The port is open on this laptop only (127.0.0.1).
+  #   - The password comes from .env (`make warehouse-up` writes a random one). Without it only this
+  #     service refuses to start; Kafka's and Spark's commands still work.
+  #   - Never together with `make verify`: 7.0 GiB of limits, over the laptop's 6.5 (D4.5).
+  # ---------------------------------------------------------------------------
+  postgres:
+    profiles: ["warehouse"]
+    # 18.7, pinned by digest: the tag alone can be moved to another build.
+    image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    container_name: valkyrie-postgres
+    environment:
+      POSTGRES_USER: ${WAREHOUSE_USER:-valkyrie}
+      POSTGRES_DB: ${WAREHOUSE_DB:-valkyrie}
+      POSTGRES_PASSWORD: ${WAREHOUSE_PASSWORD:-}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - max_connections=20
+      # No parallel workers: they need more shared memory than Docker gives (64 MB), and more RAM.
+      - -c
+      - max_parallel_workers_per_gather=0
+      - -c
+      - jit=off                    # compiling took longer than our queries (D6.3b)
+      # After a killed client, end its session within a second. Otherwise a killed dbt keeps its
+      # locks, and may even finish its statement (D6.0).
+      - -c
+      - client_connection_check_interval=1s
+    ports:
+      - "127.0.0.1:${WAREHOUSE_PORT:-5433}:5432"
+    volumes:
+      # From version 18 on, the image keeps its data one level higher than before.
+      - warehouse-data:/var/lib/postgresql
+    mem_limit: ${WAREHOUSE_MEM_LIMIT:-512m}
+    healthcheck:
+      # Over TCP: while the image sets itself up, a temporary server answers on the socket only.
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    stop_grace_period: 30s
+    restart: "no"
+
 volumes:
   kafka-data:
+  warehouse-data:

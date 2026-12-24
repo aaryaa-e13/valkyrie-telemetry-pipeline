@@ -1,0 +1,3 @@
+M every table commits alone in the loader | RED | 1 failed, 12 deselected in 16.96s | test_loader_killed[silver_copied]
+N dbt lives on when the wrapper is killed | RED | 1 failed, 12 deselected in 26.76s | test_dbt_killed_between_the_two_facts[its
+O both facts ask fct_match what was built | RED | 1 failed, 12 deselected in 32.40s | test_dbt_killed_between_the_two_facts[its

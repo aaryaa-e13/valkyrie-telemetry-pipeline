@@ -1,0 +1,63 @@
+load 1 matches in raw 733 made again from manifests 781
+{
+ "kills": {
+  "total": 103,
+  "short": {
+   "its pick is a dead letter (planted bad_team)": 12,
+   "its pick is a dead letter (planted drop_event_id)": 11,
+   "the action itself was changed: player_id 0 (planted player_zero)": 11,
+   "its pick was accepted with the id '0' (planted player_zero)": 11,
+   "its pick is a dead letter (planted empty_event_id)": 10,
+   "its pick is a dead letter (planted wrong_type)": 10,
+   "its pick is a dead letter (planted bad_patch)": 9,
+   "its pick is a dead letter (planted malformed_json)": 8,
+   "its pick is a dead letter (planted drop_required)": 6,
+   "its pick is a dead letter (planted empty_required)": 5,
+   "its pick is a dead letter (planted bad_time_format)": 4,
+   "its pick is a dead letter (planted schema_v99)": 3,
+   "its pick is a dead letter (planted null_required)": 2,
+   "its pick is a dead letter (planted epoch_time)": 1
+  }
+ },
+ "deaths": {
+  "total": 105,
+  "short": {
+   "its pick is a dead letter (planted bad_team)": 16,
+   "its pick is a dead letter (planted drop_event_id)": 12,
+   "its pick is a dead letter (planted bad_patch)": 11,
+   "its pick was accepted with the id '0' (planted player_zero)": 10,
+   "its pick is a dead letter (planted bad_time_format)": 9,
+   "its pick is a dead letter (planted drop_required)": 9,
+   "its pick is a dead letter (planted empty_event_id)": 7,
+   "its pick is a dead letter (planted empty_required)": 6,
+   "its pick is a dead letter (planted wrong_type)": 6,
+   "its pick is a dead letter (planted malformed_json)": 6,
+   "its pick is a dead letter (planted null_required)": 6,
+   "its pick is a dead letter (planted schema_v99)": 3,
+   "the action itself was changed: victim_id other (planted self_kill)": 3,
+   "its pick is a dead letter (planted unknown_type)": 1
+  }
+ },
+ "purchases": {
+  "total": 228,
+  "short": {
+   "its pick is a dead letter (planted bad_team)": 29,
+   "the action itself was changed: player_id 0 (planted player_zero)": 26,
+   "its pick is a dead letter (planted bad_patch)": 20,
+   "its pick is a dead letter (planted drop_required)": 18,
+   "its pick is a dead letter (planted wrong_type)": 18,
+   "its pick is a dead letter (planted empty_required)": 17,
+   "its pick is a dead letter (planted malformed_json)": 17,
+   "its pick is a dead letter (planted empty_event_id)": 16,
+   "its pick is a dead letter (planted bad_time_format)": 14,
+   "its pick is a dead letter (planted drop_event_id)": 14,
+   "its pick is a dead letter (planted null_required)": 12,
+   "its pick is a dead letter (planted schema_v99)": 10,
+   "its pick was accepted with the id '0' (planted player_zero)": 10,
+   "its pick is a dead letter (planted epoch_time)": 4,
+   "its pick is a dead letter (planted unknown_type)": 3
+  }
+ }
+}
+marts say [{'k': 103, 'd': 105, 'p': 228}]
+not explained: 0 []

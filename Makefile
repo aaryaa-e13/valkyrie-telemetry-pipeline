@@ -32,11 +32,12 @@ endif
 dirs: ## Create bind-mount folders owned by you (Docker would create them as root)
 	mkdir -p data data/status data/lake/gold manifests
 
-.PHONY: help env up down ps logs topics describe-topic venv sim-dry sim-local sim-tiny sim \
+.PHONY: help env up down ps logs topics describe-topic venv venv-dbt sim-dry sim-local sim-tiny sim \
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
 	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes smoke-mixed smoke-validcopy e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop smoke-recreate chaos chaos-broker chaos-gate faults-config-check replay replay-unlock smoke-replay \
 	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
-	delta-compat jars-lock
+	delta-compat jars-lock warehouse-up warehouse-stop test-warehouse test-warehouse-kills warehouse warehouse-load \
+	warehouse-build warehouse-compare warehouse-release warehouse-rebuild
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -78,6 +79,14 @@ venv: ## Create .venv (Python 3.11 via uv) and install pinned dev dependencies
 	fi
 	$(UV) venv --python 3.11 $(VENV)
 	$(UV) pip install --python $(PY) -r requirements/dev.txt
+
+venv-dbt: ## Create .venv-dbt (Python 3.11 via uv): dbt and its 60 pinned packages, apart from .venv
+	@if [ -z "$(UV)" ]; then \
+		echo "uv not found on PATH. Install it (https://docs.astral.sh/uv/) or pass UV=/path/to/uv." >&2; \
+		exit 1; \
+	fi
+	$(UV) venv --python 3.11 .venv-dbt
+	$(UV) pip install --python .venv-dbt/bin/python -r requirements/dbt.txt
 
 sim-dry: ## Print tiny-run events without Kafka (SEED=42)
 	$(PY) -m simulator.main --config simulator/config.tiny.yaml --seed $(SEED) --dry-run
@@ -252,6 +261,47 @@ jars-lock: ## Regenerate docker/spark/jars.sha256 (cross-checked with Maven Cent
 		> $(JARS_LOCK).new || { rm -f $(JARS_LOCK).new; exit 1; }
 	mv $(JARS_LOCK).new $(JARS_LOCK)
 	@git diff --stat -- $(JARS_LOCK) || true
+
+# --- Warehouse: Postgres and dbt (Phase 6, D6.x) -------------------------------
+
+warehouse-up: env ## Start Postgres (profile warehouse); writes a random password into .env first if there is none
+	@$(PY) -m warehouse.password
+	$(COMPOSE) --profile warehouse up -d --wait postgres
+	@$(PY) -m warehouse.password --check
+
+warehouse-stop: ## Stop Postgres (keeps its data volume)
+	$(COMPOSE) --profile warehouse stop postgres
+
+# Exit codes (in the line that each step prints): 0 done, 1 failed, 2 refused. make itself then
+# reports "Error N" and exits 2. LAKE=<folder>: another lake.
+WAREHOUSE = $(PY) -m warehouse.pipeline
+LAKE ?= data/lake
+
+warehouse: warehouse-up ## Load gold's newest cut into Postgres, build it with dbt, compare it with gold, release it
+	@$(WAREHOUSE) all --lake $(LAKE)
+
+warehouse-load: warehouse-up ## Only the load; prints the load id for the next three steps
+	@$(WAREHOUSE) load --lake $(LAKE)
+
+warehouse-build warehouse-compare warehouse-release: warehouse-up ## One later step: make warehouse-build LOAD_ID=7
+	@$(WAREHOUSE) $(@:warehouse-%=%) $(if $(LOAD_ID),--load-id $(LOAD_ID)) --lake $(LAKE)
+
+warehouse-rebuild: warehouse-up ## Drop raw, staging and marts and do everything again from the lake (needs CONFIRM=1)
+	@$(WAREHOUSE) rebuild --confirm "$(CONFIRM)" --lake $(LAKE)
+
+# Three test files at a time (Postgres allows 20 connections). xargs exits with an error if any
+# file fails, and every file runs to its end.
+test-warehouse: warehouse-up ## Warehouse tests on the fixture lake, in scratch databases (needs Postgres and .venv-dbt)
+	@test -x .venv-dbt/bin/dbt || (echo "dbt is not installed: run make venv-dbt first" >&2 && exit 2)
+	@ls tests/warehouse/test_*.py | xargs -P 3 -n 1 $(PY) -m pytest -q
+
+# SIGKILL at known moments (D6.6). It kills valkyrie-postgres too, so nothing else may use Postgres
+# now, and those kills run alone, after the others. KILL_LAKE=data/lake: with the live lake's
+# rows, in scratch databases; the lake is only read.
+test-warehouse-kills: warehouse-up ## SIGKILL loader, dbt, wrapper and Postgres at known moments, then heal ([KILL_LAKE=data/lake])
+	@printf '%s\n' loader dbt wrapper | KILL_LAKE=$(KILL_LAKE) xargs -P 3 -I{} \
+		$(PY) -m pytest -q tests/warehouse/kill_points.py -k test_{}
+	@KILL_LAKE=$(KILL_LAKE) $(PY) -m pytest -q tests/warehouse/kill_points.py -k test_postgres
 
 # --- End-to-end (laptop orchestrator, see e2e/orchestrator.py) -----------------
 # Exit codes of the orchestrator: 0 pass, 1 verify failed, 2 setup problem,

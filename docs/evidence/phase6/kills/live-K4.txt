@@ -1,0 +1,6 @@
+.                                                                        [100%]
+============================= slowest 3 durations ==============================
+36.18s call     tests/warehouse/kill_points.py::test_postgres_killed[copying]
+12.54s setup    tests/warehouse/kill_points.py::test_postgres_killed[copying]
+0.25s teardown tests/warehouse/kill_points.py::test_postgres_killed[copying]
+1 passed, 12 deselected in 49.09s

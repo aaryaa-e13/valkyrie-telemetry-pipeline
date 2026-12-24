@@ -1,5 +1,6 @@
 # Development / test dependencies (pinned, including transitive deps).
 -r simulator.txt
+-r warehouse.txt
 pytest==9.2.0
 iniconfig==2.3.1
 packaging==26.3

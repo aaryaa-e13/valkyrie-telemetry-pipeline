@@ -1,0 +1,10 @@
+rows 1000000 33.2 s
+{"build": "full", "exit": 0, "s": 49.0, "fct_match": 20.7, "fct_player_match": 16.2, "others": 4.9}
+          Filter: ((match_id IS NOT NULL) AND ((ANY (match_id = (SubPlan 2).col1)) OR (ANY (match_id = (hashed SubPlan 3).col1))))
+          SubPlan 2
+          SubPlan 3
+          Filter: (stg_picks.player_known AND ((ANY (stg_picks.match_id = (SubPlan 6).col1)) OR (ANY (stg_picks.match_id = (hashed SubPlan 7).col1))))
+          SubPlan 6
+          SubPlan 7
+{"build": "incremental", "exit": 0, "s": 926.7, "fct_match": 467.1, "fct_player_match": 449.0, "others": 3.9}
+real	17m0.225s

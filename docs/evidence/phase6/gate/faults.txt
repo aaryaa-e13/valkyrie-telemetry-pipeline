@@ -1,0 +1,19 @@
+A only the new events, not the whole match | RED | 4 deselected, 12 errors in 30.62s | test_equal_to_the_hand_written_matches_and_stats[2], test_equal_to_the_hand_written_matches_and_stats[3], test_equal_to_sparks_gold_tables[1], test_eq
+B flags in the language's order | RED | 2 failed, 10 passed, 4 deselected in 41.62s | test_equal_to_the_hand_written_matches_and_stats[3], test_equal_to_sparks_gold_tables[3]
+D two picks with one player id count as known | RED | 4 deselected, 12 errors in 41.71s | test_equal_to_the_hand_written_matches_and_stats[2], test_equal_to_the_hand_written_matches_and_stats[3], test_equal_to_sparks_gold_tables[1], test_eq
+E picks counted, not sides | RED | 4 failed, 8 passed, 4 deselected in 40.47s | test_equal_to_the_hand_written_matches_and_stats[2], test_equal_to_the_hand_written_matches_and_stats[3], test_equal_to_sparks_gold_tables[2], test_eq
+F champions joined by the time of the pick | RED | 9 deselected, 4 errors in 14.65s | test_the_champion_versions_equal_the_hand_written_ones, test_every_pick_has_the_version_of_its_own_patch, test_the_join_is_by_patch_and_not_by_time, t
+G a changed seed does not reach old rows | RED | 1 failed, 12 deselected in 27.52s | test_a_corrected_seed_reaches_old_rows_without_a_new_load
+H inner join, unknown champions fall out | RED | 10 deselected, 3 errors in 12.55s | test_every_pick_has_the_version_of_its_own_patch, test_exactly_the_named_check_finds_the_planted_fault[changes_name_known_patches], test_no_fact_row_i
+I valid_to includes the day of the next change | RED | 11 deselected, 2 errors in 13.23s | test_every_pick_has_the_version_of_its_own_patch, test_exactly_the_named_check_finds_the_planted_fault[changes_name_known_patches]
+J a plain grant for the reader | RED | 1 failed, 4 passed, 18 deselected in 71.03s (0:01:11) | test_the_reader_reads_marts_and_ops_after_the_second_build
+K the newest gold run instead of the load's | RED | 1 failed, 22 deselected in 24.14s | test_gold_runs_again_during_the_build
+L load ids start again after a rebuild | RED | 1 failed, 22 deselected in 27.83s | test_a_rebuild_after_a_new_lake_with_a_kill_before_its_build
+M every table commits alone in the loader | RED | 1 failed, 12 deselected in 14.99s | test_loader_killed[silver_copied]
+N dbt lives on when the wrapper is killed | RED | 1 failed, 12 deselected in 28.46s | test_dbt_killed_between_the_two_facts[its
+O both facts ask fct_match what was built | RED | 1 failed, 12 deselected in 35.15s | test_dbt_killed_between_the_two_facts[its
+P a build is noted only when it is done | RED | 1 failed, 12 deselected in 23.51s | test_dbt_killed_between_the_two_facts[its
+Q a rebuild is not noted | RED | 1 failed, 22 deselected in 23.20s | test_a_rebuild_after_a_new_lake_with_a_kill_before_its_build
+R the SQL files run every time | RED | 1 failed, 22 deselected in 16.59s | test_a_reader_of_the_status_never_stops_a_run
+S dbt waits for ever for a lock | RED | 1 failed, 1 passed, 21 deselected in 92.50s (0:01:32) | test_a_reader_of_a_mart_ends_the_run_with_advice[names0-build]
+T the pipeline waits for ever for a lock | RED | 1 failed, 1 passed, 21 deselected in 92.19s (0:01:32) | test_a_reader_of_a_mart_ends_the_run_with_advice[names1-rebuild]

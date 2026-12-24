@@ -1,0 +1,1 @@
+SEA match 957a336c-96c2-48ab-9bb7-769f46b29a23 in the marts before the replay: False | expected: {'match_id': '957a336c-96c2-48ab-9bb7-769f46b29a23', 'planted_in_it': ['new_region'], 'n_events': 37, 'winning_team': 'blue', 'region': 'SEA', 'patch_version': '14.3', 'duration_s': 73} picks 6

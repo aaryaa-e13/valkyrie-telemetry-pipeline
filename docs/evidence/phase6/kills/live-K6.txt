@@ -1,0 +1,6 @@
+..                                                                       [100%]
+============================= slowest 3 durations ==============================
+38.12s call     tests/warehouse/kill_points.py::test_dbt_killed_between_the_two_facts[dbt]
+36.62s call     tests/warehouse/kill_points.py::test_dbt_killed_between_the_two_facts[its wrapper]
+13.92s setup    tests/warehouse/kill_points.py::test_dbt_killed_between_the_two_facts[dbt]
+2 passed, 11 deselected in 90.56s (0:01:30)

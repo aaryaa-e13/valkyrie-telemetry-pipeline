@@ -1,0 +1,51 @@
+* two regions: takes one | RED | 41 s | : (26, ["fct_match: ('r0002',) region: expected None, found 'EUW'", "fct_match: ('r0072',) region: expected None, found ...fct_match: ('r0185',) region: expected None, fo
+* two starts: the later one | RED | 41 s | : (42, ["fct_match: ('r0003',) start_time: expected datetime.datetime(2026, 10, 1, 2, 15, 55, tzinfo=datetime.timezone.u...0, 16, tzinfo=datetime.timezone.utc), found dat
+* only the start missing is fine | RED | 41 s | : (87, ["fct_match: ('r0001',) x_checks: expected ['X1', 'X3'], found ['X3']", "fct_match: ('r0034',) x_checks: expected...pected ['X1', 'X2', 'X3'], found ['X2', 'X3']",
+* a missing match_seq is fine | RED | 41 s | : (22, ["fct_match: ('r0057',) x_checks: expected ['X2', 'X3'], found ['X3']", "fct_match: ('r0326',) x_checks: expected...x_checks: expected ['X2', 'X3'], found ['X3']",
+* a doubled match_seq is fine | RED | 40 s | : (9, ["fct_match: ('r0323',) x_checks: expected ['X1', 'X2'], found ['X1']", "fct_match: ('r0922',) x_checks: expected ...'r1110',) x_checks: expected ['X2'], found []",
+* no picks at all is fine | RED | 40 s | : (70, ["fct_match: ('r0047',) x_checks: expected ['X2', 'X3'], found ['X2']", "fct_match: ('r0047',) complete: expected...r0049',) complete: expected False, found True",
+* deaths counted by the killer | RED | 18 s | : assert {'facts_have_...s': 'skipped'} == {'facts_have_...rows': 'fail'}
+* no player id counts as known | RED | 40 s | : (220, ["fct_player_match: ('r0001-01',) player_known: expected False, found True", "fct_player_match: ('r0001-01',) ki...h: ('r0001-01',) items: expected None, found 0"
+* known only with one match ever | RED | 40 s | : (1797, ["fct_match: ('r0001',) kills_without_player: expected 0, found 1", "fct_match: ('r0001',) purchases_without_pl...002',) kills_without_player: expected 1, found 
+several patches: takes one | RED | 38 s | : (28, ["fct_match: ('r0039',) patch_version: expected None, found '14.2'", "fct_match: ('r0061',) patch_version: expect...57',) patch_version: expected None, found '14.2
+patch key of a match with several patches | RED | 38 s | : (28, ["fct_match: ('r0039',) patch_key: expected 'unknown', found '14.2'", "fct_match: ('r0061',) patch_key: expected ...',) patch_key: expected 'unknown', found '14.2'
+two ends: the later one | RED | 38 s | : (34, ["fct_match: ('r0003',) end_time: expected datetime.datetime(2026, 10, 1, 2, 45, 55, tzinfo=datetime.timezone.utc...4, 15, tzinfo=datetime.timezone.utc), found dat
+two ends: a duration anyway | RED | 39 s | : (34, ["fct_match: ('r0003',) duration_s: expected None, found 1441", "fct_match: ('r0072',) duration_s: expected None,...tch: ('r0250',) duration_s: expected None, foun
+two ends: a winner anyway | RED | 38 s | : (34, ["fct_match: ('r0003',) winning_team: expected None, found 'blue'", "fct_match: ('r0072',) winning_team: expected...r0250',) winning_team: expected None, found 're
+only the end missing is fine | RED | 38 s | : (89, ["fct_match: ('r0174',) x_checks: expected ['X1', 'X3'], found ['X3']", "fct_match: ('r0192',) x_checks: expected..._match: ('r0294',) x_checks: expected ['X1'], f
+numbers may start at 0 | RED | 38 s | : (9, ["fct_match: ('r0003',) x_checks: expected ['X2', 'X3', 'X4'], found ['X3', 'X4']", "fct_match: ('r0358',) x_check...t_match: ('r1032',) x_checks: expected ['X2'], 
+a gap in match_seq is fine | RED | 39 s | : (78, ["fct_match: ('r0009',) x_checks: expected ['X2'], found []", "fct_match: ('r0012',) x_checks: expected ['X2'], f...'r0099',) x_checks: expected ['X2', 'X3'], foun
+teams of different size are fine | RED | 38 s | : (159, ["fct_match: ('r0001',) x_checks: expected ['X1', 'X3'], found ['X1']", "fct_match: ('r0003',) x_checks: expecte...r0057',) x_checks: expected ['X2', 'X3'], found
+several ends are fine | RED | 38 s | : (58, ["fct_match: ('r0003',) x_checks: expected ['X2', 'X3', 'X4'], found ['X2', 'X3']", "fct_match: ('r0072',) x_chec..._match: ('r0162',) x_checks: expected ['X4'], f
+X2 excludes a match | RED | 38 s | : (79, ["fct_match: ('r0009',) complete: expected True, found False", "fct_match: ('r0012',) complete: expected True, fo...match: ('r0161',) complete: expected True, foun
+X4 does not exclude | RED | 39 s | : (24, ["fct_match: ('r0072',) complete: expected False, found True", "fct_match: ('r0162',) complete: expected False, f...match: ('r0325',) complete: expected False, fou
+X1 does not exclude | RED | 38 s | : (74, ["fct_match: ('r0039',) complete: expected False, found True", "fct_match: ('r0192',) complete: expected False, f...match: ('r0294',) complete: expected False, fou
+X3 does not exclude | RED | 38 s | : (96, ["fct_match: ('r0047',) complete: expected False, found True", "fct_match: ('r0049',) complete: expected False, f...match: ('r0058',) complete: expected False, fou
+flags with doubles | RED | 38 s | : (27, ["fct_match: ('r0079',) flags: expected ['Zulu_first', 'clock_skew'], found ['Zulu_first', 'Zulu_first', 'clock_s... expected ['Zulu_first', 'clock_skew', 'gold_ra
+flags in the language's order | RED | 40 s | : (35, ["fct_match: ('r0079',) flags: expected ['Zulu_first', 'clock_skew'], found ['clock_skew', 'Zulu_first']", "fct_m...lu_first']", "fct_match: ('r0242',) flags: expe
+n_flagged counts everything | RED | 38 s | : (663, ["fct_match: ('r0001',) n_flagged: expected 0, found 13", "fct_match: ('r0002',) n_flagged: expected 1, found 11...10", "fct_match: ('r0004',) n_flagged: expected
+late events not counted | RED | 38 s | : (83, ["fct_match: ('r0034',) n_late: expected 1, found 0", "fct_match: ('r0039',) n_late: expected 2, found 0", "fct_m...1, found 0", "fct_match: ('r0134',) n_late: exp
+replayed events not counted | RED | 38 s | : (66, ["fct_match: ('r0003',) n_replayed: expected 1, found 0", "fct_match: ('r0034',) n_replayed: expected 1, found 0"... 0", "fct_match: ('r0051',) n_replayed: expecte
+kills without a player: by the victim | RED | 14 s | : assert {'facts_have_...s': 'skipped'} == {'facts_have_...rows': 'fail'}
+purchases without a player: all | RED | 14 s | : assert {'facts_have_...s': 'skipped'} == {'facts_have_...rows': 'fail'}
+gold of all events | RED | 14 s | : assert {'facts_have_...s': 'skipped'} == {'facts_have_...rows': 'fail'}
+any pick of the match counts as a player | RED | 13 s | : assert {'match_event...skipped', ...} == {'facts_have_...rows': 'fail'}
+kills are all actions | RED | 13 s | : assert {'facts_have_...s': 'skipped'} == {'facts_have_...rows': 'fail'}
+items are all actions | RED | 15 s | : assert {'facts_have_...s': 'skipped'} == {'facts_have_...rows': 'fail'}
+won: the other team | RED | 39 s | : (56, ["champion_patch_stats: ('ch_a', '14.2') wins: expected 23, found 20", "champion_patch_stats: ('ch_a', '14.2') wi...d 0.3793103448275862, found 0.5862068965517241"
+counts for unknown players too | RED | 15 s | : assert {'facts_have_...s': 'skipped'} == {'facts_have_...rows': 'fail'}
+no kills are NULL | RED | 39 s | : (690, ["fct_player_match: ('r0003-04',) kills: expected 0, found None", "fct_player_match: ('r0006-02',) kills: expect..._match: ('r0012-05',) kills: expected 0, found 
+patch of the match, not of the pick | RED | 38 s | : (91, ["fct_player_match: ('r0039-00',) patch_key: expected '14.2', found 'unknown'", "fct_player_match: ('r0039-01',) ...key: expected '14.4', found 'unknown'", "fct_pl
+champion of the newest patch | RED | 14 s | : assert {'facts_have_...s': 'skipped'} == {'facts_have_...rows': 'fail'}
+a placeholder counts as known | RED | 40 s | : (40, ["fct_match: ('r0002',) kills_without_player: expected 1, found 0", "fct_match: ('r0061',) kills_without_player: ...0130',) kills_without_player: expected 1, found
+a doubled id counts as known | RED | 14 s | : assert {'match_event...skipped', ...} == {'facts_have_...rows': 'fail'}
+picks counted, not sides | RED | 39 s | : (99, ["champion_patch_stats: ('ch_a', '14.2') games: expected 46, found 51", "champion_patch_stats: ('ch_a', '14.2') w... ('ch_a', '14.3') games: expected 58, found 63"
+incomplete matches counted | RED | 39 s | : (112, ["champion_patch_stats: ('ch_a', '14.2') games: expected 46, found 71", "champion_patch_stats: ('ch_a', '14.2') ...'14.2') games_with_flags: expected 5, found 8",
+only matches without a flag | RED | 38 s | : (28, ["champion_patch_stats: ('ch_a', '14.2') games_with_flags: expected 5, found 41", "champion_patch_stats: ('ch_a',...s_with_flags: expected 10, found 42", "champion
+the match's patch, not the pick's | RED | 13 s | : assert {'facts_have_...ats': 'error'} == {'facts_have_...rows': 'fail'}
+a side without a winner is a win | RED | 40 s | : (50, ["champion_patch_stats: ('ch_a', '14.2') wins: expected 23, found 26", "champion_patch_stats: ('ch_a', '14.2') wi... 0.3793103448275862, found 0.41379310344827586"
+n_matches counts picks | RED | 38 s | : (35, ["dim_player: ('p8',) n_matches: expected 30, found 31", "dim_player: ('p17',) n_matches: expected 26, found 27",...27", "dim_player: ('p33',) n_matches: expected 
+first pick is the last | RED | 38 s | : (72, ["dim_player: ('p14',) first_pick_at: expected datetime.datetime(2026, 10, 1, 0, 46, 25, 770000, tzinfo=datetime....tzinfo=datetime.timezone.utc), found datetime.d
+a placeholder only if always | RED | 38 s | : (1, ["dim_player: ('0',) is_placeholder: expected True, found False"])
+late events left out | RED | 12 s | : assert {'match_event...skipped', ...} == {'facts_have_...rows': 'fail'}
+old matches not read again | RED | 22 s | : assert {'match_event...skipped', ...} == {'facts_have_...rows': 'fail'}

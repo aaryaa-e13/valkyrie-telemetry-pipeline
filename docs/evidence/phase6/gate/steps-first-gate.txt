@@ -1,0 +1,23 @@
+2026-12-23T17:52:37.583Z b690f7e lint exit 0 (0 s)
+2026-12-23T17:52:59.122Z b690f7e test-unit-kolkata exit 0 (22 s)
+2026-12-23T17:52:59.350Z b690f7e test-unit-utc exit 0 (22 s)
+2026-12-23T17:52:59.356Z b690f7e part code done, exit 0
+2026-12-23T17:53:01.206Z C: free 25 GB (25372131328 bytes)
+2026-12-23T17:53:01.941Z b690f7e postgres-stop exit 0 (0 s)
+2026-12-23T17:57:58.445Z b690f7e verify exit 0 (296 s)
+2026-12-23T17:57:58.450Z b690f7e part verify done, exit 0
+2026-12-23T17:58:03.622Z b690f7e postgres-up exit 0 (4 s)
+2026-12-23T17:58:12.201Z b690f7e warehouse exit 0 (9 s)
+2026-12-23T17:58:26.779Z b690f7e warehouse-rebuild exit 0 (14 s)
+2026-12-23T17:58:29.649Z b690f7e rebuild-same exit 0 (3 s)
+2026-12-23T17:58:29.653Z b690f7e part warehouse done, exit 0
+2026-12-23T18:01:26.895Z b690f7e test-warehouse exit 0 (170 s)
+2026-12-23T18:01:26.899Z b690f7e part tests done, exit 0
+2026-12-23T18:05:39.227Z b690f7e test-warehouse-kills exit 0 (252 s)
+2026-12-23T18:05:39.232Z b690f7e part kills done, exit 0
+2026-12-23T18:07:59.776Z b690f7e faults exit 0 (140 s)
+2026-12-23T18:07:59.780Z b690f7e part faults done, exit 0
+2026-12-23T18:10:58.224Z b690f7e clone exit 0 (178 s)
+2026-12-23T18:10:58.228Z b690f7e part clone done, exit 0
+2026-12-23T18:12:42.113Z 0598aff red proof: make lint exit 0 make test-unit (UTC) exit 0 make test-unit (Asia/Kolkata) exit 0 make test-warehouse exit 2 
+2026-12-23T18:12:42.136Z back on phase-6, 0 changed files

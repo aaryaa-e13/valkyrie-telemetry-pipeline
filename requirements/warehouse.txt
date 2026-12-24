@@ -1,0 +1,7 @@
+# The warehouse loader: Delta files -> Postgres (warehouse/loader; pinned, transitive ones included).
+# Resolved for Python 3.11 on 2026-12-23. psycopg-binary brings its own libpq, so nothing has to be
+# installed on the machine. pyarrow (also in dev.txt, the same pin) reads the Parquet files.
+psycopg==3.3.10
+psycopg-binary==3.3.10
+typing-extensions==4.16.0
+pyarrow==26.0.1

@@ -1,0 +1,30 @@
+version: 2
+
+sources:
+  - name: raw
+    description: What the loader copied from the lake. Only the loader writes here.
+    tables:
+      - name: events
+        description: One row per accepted event, silver and late together.
+      - name: loads
+        description: One row per finished load, with the cut that it loaded.
+
+models:
+  - name: stg_events
+    description: The accepted events that belong to a match, with the flags never NULL.
+  - name: stg_picks
+    description: >
+      One row per accepted champion_pick. `player_known` says whether kills and purchases can be given
+      to this pick: not if the player id is a placeholder like "0", and not if two picks of the match
+      have the same id.
+  - name: champion_on_patch
+    description: Which version of a champion was live on which patch. One row per pair that exists.
+
+seeds:
+  - name: patches
+    description: >
+      Invented patches and their release times. 14.4 came out on the day of slice 6.5's runs (D6.5).
+  - name: champion_changes
+    description: >
+      Invented. One row for each patch that changed a champion, with all its values from then on.
+      Nothing in the simulator depends on them.
