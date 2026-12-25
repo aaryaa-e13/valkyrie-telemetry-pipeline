@@ -1302,3 +1302,34 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Checked:** I wrote down when the alarm had to end if this was the reason (10 minutes after the step, 23:56:10 UTC). It ended at 23:55:20. The reason holds, my time was 50 s wrong: what counts is the clone's last "0", noted at 23:45:20, and not the step after it.
 - **Fix: none in the code;** it is a limit in the README (D8.6).
 - **Lesson:** a test in a new folder is not a test in a new world. What has a fixed name is shared.
+
+## Phase 5: Avro and a schema that changes
+
+### One JSON message with a strange year could end the job for good
+- **What happened:** the new test compares the two copies of the quality rules on thousands of odd events. With `"event_time": "+999999-01-01T00:00:00.000Z"` Spark did not answer at all: "long overflow". The function is called *try*_to_timestamp and
+  gives an empty value for bad text, but for this one it raises.
+- **Why that is bad:** the message stays in Kafka. The job ends, starts, reads the same message and ends again. A dead-letter queue does not help when the message never gets that far.
+- **Not new:** the code from before Phase 5 fails in the same way (tried with the old image). No such message has come so far.
+- **Looking for relatives found three more:** a year from 10000 on or before 1 (Python has no such date), the last week of the year 9999 (the job adds 7 days for its search), and a year before 1000 (it reaches Java as "1-01-03"). Each ended the silver job.
+- **Fix:** a time outside the years 1 to 9999 counts as no time where the message is read, so it is a dead letter `bad_event_time`. The search stops at the ends of the calendar, and dates go to Spark as full texts. Five such times are now in the common list of
+  test messages, and go through the whole batch code.
+- **Lesson:** "bad data" in my tests was bad in the ways that I had thought of. Two readers and thousands of random odd values found in one minute what 19 hand-made kinds of damage had not found in four phases.
+
+### "Healthy" meant that the registry could read, not that it could write
+- **What happened:** the first full run of `make smoke-avro` ended in its first step. Docker called the new registry healthy, and one second later it refused our schema: "500: Error while forwarding the request to the master".
+- **Why:** a registry can be several copies, and only the elected master writes. Ours is alone, but it still holds that election after it starts to answer. Our health check asks for the list of schemas, and that answer comes too early.
+- **Nothing was lost:** no message had been sent. The same gap is in `make registry-up`; there it ends with an error, and the second try works.
+- **Fix in the smoke test:** it waits until the registry itself says `master_available: true`. That holds only when it has read all its schemas and may write.
+- **The health check itself is not changed yet:** it was already committed, so it waits for the review.
+- **Lesson:** a health check must ask for what you are about to do.
+
+### A new test needed five starts, and two of its four stops were faults outside the test
+`make smoke-avro` had 30 tests of its own with a stand-in for Kafka, registry and job, all green. On the real thing it stopped four times before it passed:
+
+1. **The registry could not write yet** (above).
+2. **My order was wrong:** the run with damaged messages came first. One of the damages is "a good event under the other version's number", and that version was not registered yet. The simulator refused, as it should.
+3. **The kill came too late:** the test waited for version 2 among the dead letters, about 50 s, and the sending takes 47. The test noticed that itself and did not count the kill. It now watches bronze, where version 2 shows up after 17 s.
+4. **Verify had stopped looking at one place.** For a run with an unknown number it said "R10c: not checkable, the job did not know the number yet". But those 12 messages were damaged on purpose, with a number that nobody ever registered. It now tells "learned later" from "never registered", and finds
+   all 31 planted damages.
+
+- **Lesson:** the fourth is the dangerous one. "Not checkable" is not red, and nobody reads it twice. The smoke test caught it only because it names the rules that must say PASS, and takes nothing else.

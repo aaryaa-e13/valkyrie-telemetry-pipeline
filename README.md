@@ -11,7 +11,8 @@ portfolio project. Planned flow: simulator -> Kafka -> Spark Structured Streamin
 (quality gates, dead-letter queue, replay, gold), Phase 4 (correctness under failure, shown
 by chaos tests), Phase 6 (a PostgreSQL star schema with dbt), Phase 6b (a flag for players who may
 cheat), Phase 7 (Airflow runs the batch steps) and Phase 8 (monitoring, SLOs and alerts) are complete.
-Phase 5 comes later; Phases 6 to 8 do not need it. The others are not built yet.
+Phase 5 (Avro, a schema registry, a schema that changes) is built and tested on tables of its own; the
+live tables follow after its review. The others are not built yet.
 
 **CI:** on every push, GitHub Actions runs `make lint` and `make test-unit` on a clean Ubuntu machine, once
 in UTC and once in Asia/Kolkata time (D10.1). A third job starts Postgres and runs the warehouse's tests
@@ -125,7 +126,7 @@ Each claim is checked by a command you can run, not by reading logs.
   (D2.4); the dead-letter queue is Phase 3.
 - **Small scale.** Runs so far are tens to about 1,250 events. The simulator holds a whole run
   in memory. No benchmark has been run.
-- **JSON events.** Avro and a schema registry are planned for Phase 5.
+- **JSON events.** Avro and a schema registry came with Phase 5.
 
 ## Phase 2: Delta, dedupe, watermark, idempotent MERGE
 
@@ -509,6 +510,35 @@ cases it lists, not for every failure. It is effectively-once via idempotent sin
   on one laptop (D4.2).
 - **Small scale.** A smoke or a chaos round sends up to about 310 messages, `make demo` about 1,250
   events (1,228 in D4.2's run), and the lake holds about 15k silver rows. No benchmark yet (Phase 10).
+
+## Phase 5: Avro, a schema registry and a schema that changes
+
+**Read this first:**
+- **Built and tested on topics and tables of its own.** The live tables have not changed yet: that step comes after the review, with a backup first.
+- **The registry must run while something is sent and when the job starts,** not in between.
+- **The live job still judges by rules version 1.** Version 3 and event version 2 are a switch, and the owner's decision.
+
+### What it does
+
+- **Events travel as Avro:** a zero byte, the number of the schema (4 bytes), the event. JSON never starts with a zero byte, so old and new messages lie in the same topic and the job reads both (D5.3).
+- **The schemas are in git** (`common/schemas`), and one command puts them into the registry. The simulator only asks: a sender that registers what it sends would make the rule worthless.
+- **The rule: every version can read every other one.** So only optional fields can come or go. `kill` got `assists` (version 2). A version 3, with `gold` as a text, is refused by the registry, and nothing of it reaches Kafka.
+- **The job asks the registry once, at its start,** and keeps the answer beside its checkpoint. A registry that dies later does not disturb it (D5.4).
+- **A number that the job does not know loses nothing.** The message waits as a dead letter with its bytes. Restart the job, then `make replay`, and the event goes where it belongs.
+- **A number that means another schema now is refused** (exit 2, nothing written). Reading on would give wrong values without any error.
+- **Rules version 3 stops what the warehouse cannot hold** (a NUL character, a key over 200 characters, gold over 10^12). Before, one such event blocked the whole load (D5.5).
+- **`make verify` reads the bytes with another library** than the job does, and compares every event (rule R16).
+
+### How to run it
+
+| Command | What it does |
+|---|---|
+| `make registry-up`, `make registry-stop` | the registry on http://127.0.0.1:8081, with our schemas |
+| `make sim-tiny` | sends Avro. `SIM_MESSAGE_FORMAT=json` in front of `make` sends JSON and needs no registry |
+| `make test-registry` | the real registry: versions 1 and 2 accepted, 3 refused, one message there and back |
+| `make smoke-avro` | about 20 minutes on a topic of its own: both formats mixed, a new version, and the faults below. It stops Kafka for a while, so the live job must be stopped |
+
+**A new schema version, in this order:** register it, restart the job, then send. The wrong order costs a replay and loses nothing.
 
 ## Phase 6: a warehouse in PostgreSQL, built with dbt
 
@@ -941,11 +971,11 @@ in docs/DECISIONS.md and docs/WHAT_BROKE.md.
 |---|---|
 | `simulator/` | Event generator, send planning (pacing, lateness), Kafka producer, manifest writer |
 | `streaming/` | Spark jobs (bronze, silver, replay, gold, maintenance), quality gates, watermark and oracle rules, leases, start-up guards, verify, test-only fault hooks |
-| `common/` | Manifest reader, Delta log reader and logging, shared by the laptop and the containers |
+| `common/` | Manifest reader, Delta log reader, logging, the event schemas and the registry's client, shared by the laptop and the containers |
 | `warehouse/` | The loader (lake to Postgres), the dbt project, and the steps load, build, compare, release |
 | `airflow/` | The DAG `gold_warehouse`, how it runs a command, and the start and stop of Airflow as user services |
 | `monitoring/` | The exporter, the sampler on the laptop, the alert rules with their tests, the four dashboards and the program that makes them |
-| `e2e/` | Orchestrators for `demo`, `smoke`, `smoke-dupes`, `smoke-restart`, `smoke-late`, `smoke-faults`, `smoke-bad`, `smoke-replay`, `smoke-gold`, `smoke-mixed`, `smoke-validcopy`, `smoke-stop`, `smoke-recreate`, `smoke-alerts`, `soak` and the chaos rounds; the replay, gold and maintenance wrappers; the timing check |
+| `e2e/` | Orchestrators for `demo`, `smoke`, `smoke-dupes`, `smoke-restart`, `smoke-late`, `smoke-faults`, `smoke-bad`, `smoke-replay`, `smoke-gold`, `smoke-mixed`, `smoke-validcopy`, `smoke-stop`, `smoke-recreate`, `smoke-alerts`, `smoke-avro`, `soak` and the chaos rounds; the replay, gold and maintenance wrappers; the timing check |
 | `bench/` | Timing probes used for D2.4; the memory and batch-time measurer for the smoke runs (Phase 3; with `NMT=1` also the JVM's native memory, `e2e/nmt.py`, D4.6) |
 | `tests/` | Unit tests, the chaos harness's own tests (`tests/chaos/`), Spark tests, warehouse tests, manifest fixtures |
 | `research/` | One-off research outside the pipeline: real match data vs the simulator (counts only) |
