@@ -4667,3 +4667,24 @@ its own evidence, it fired within its waiting time plus 60 s, it cleared after t
 - **Version 2 events need rules version 3.** Under versions 1 and 2 the old rule `unsupported_schema_version` refuses them, as it should.
 - **A chaos round over the switch, for the live step** (`make chaos E2E_ARGS="--round 7"`): version 1 first, version 2 from the first start after its end, ten kills across both. It does not begin when the job's rules refuse version 2, and it fails when no kill came after the
   switch. Every Avro run in a chaos round must also pass R16. Tried with the stand-ins only; the first real run belongs to slice 5.6.
+
+### D5.7 What the mentor's review of Phase 5 changed (2026-12-25)
+The mentor sent 59,000 odd messages through the code. Three older faults stopped the job for good or lost an event (WHAT_BROKE). These are the decisions behind the fixes.
+
+- **Delta's log is cut at `\n` only,** in both places that read it. Python's `splitlines()` also cuts at U+0085, U+2028 and U+2029, and Delta writes texts from the events into its log as they are. All other uses of `splitlines()` were looked at: they read Docker's
+  output, `.env`, Spark's own offsets or error texts, and our log lines are plain ASCII. None of them reads a text from an event as data.
+- **Rules version 3: a message is exactly one JSON object, or it is `not_json`.** Spark reads the first object and does not look further. The mentor's check puts the message into brackets and counts: `[{A}]` has one element. One case got past it: `{A}]{B}` closes our
+  bracket early and still counts as one. So a second array must have one more element behind the message. No text can pass both and hide something.
+- **Such a dead letter gives no event at all:** all its fields are empty and its key is the Kafka offset. With the id of A as its key, a later valid copy of A would mark the only trace of B as solved. The whole text stays in `raw_value`. Verify learns from the dead
+  letter which messages these are, and rule R11 judges the decision itself.
+- **Also in version 3: `\z` in place of `$`** for patch and player id. `$` lets one line ending pass at the very end, and gold would show two patches that look the same.
+- **Versions 1 and 2 keep their verdicts.** What was accepted stays accepted, also in a rebuild.
+- **The topic refuses a message whose timestamp is over 10 years back** (`message.timestamp.before.max.ms`). Kafka takes any number, and Spark's own Kafka source stops on one like -(2^62) before our code sees it. `make up` gives the limit to a new topic and to one that is
+  there already. Too far ahead was never possible: Kafka's default is one hour.
+- **Verify has a JSON reader of its own now, 120 lines.** Python's `json` differs from Spark's reader in both directions: it takes NaN, refuses 'single quotes', and ends with an error on 1,000 brackets or 5,000 digits. The new one was compared with Spark on 11,000 odd texts.
+  Under version 3 both say the same, down to every reason. Under 1 and 2 one difference is known and written in the file: broken JSON inside a text field.
+- **`make monitor-up` makes the containers of Prometheus and Alertmanager new each time,** `make grafana-up` the one of Grafana. They keep the folder they were made with, and a change of branches takes it away. The numbers lie in a volume and stay. The price: some seconds
+  without a look at every start.
+- **At exactly 1,800 s the number `valkyrie:released` says "in time",** as the alert and the judge do. Before, the panel said "too late" one second earlier than the alert.
+- **One class of Spark may only log errors** (`AvroSerializer`). It wrote the same harmless warning over 4,000 times an hour, and the job's log was six times as long.
+- **A permanent test,** `tests/spark/test_odd_messages.py`: 1,500 odd messages from a fixed seed, JSON and Avro, through bronze and silver in two starts, then verify and gold. Every message must end in exactly one place.

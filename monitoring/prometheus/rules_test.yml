@@ -471,13 +471,13 @@ tests:
       - {expr: 'valkyrie:fresh', eval_time: 2m45s, exp_samples: [{labels: 'valkyrie:fresh', value: 0}]}
       - {expr: 'valkyrie:fresh', eval_time: 3m45s, exp_samples: [{labels: 'valkyrie:fresh', value: 1}]}
       - {expr: 'valkyrie:fresh', eval_time: 6m}
-  - name: "Released: 1799 s are in time, 1800 and 1801 are not; and a stopped Postgres does not count"
+  - name: "Released: 1800 s are in time, as for the alert, and 1801 are not; and a stopped Postgres does not count"
     interval: 15s
     input_series:
       - {series: 'valkyrie_warehouse_unreleased_seconds', values: '1799 1800 1801x3'}
       - {series: 'valkyrie_expected{what="postgres"}', values: '1x2 0x2'}
     promql_expr_test:
       - {expr: 'valkyrie:released', eval_time: 0s, exp_samples: [{labels: 'valkyrie:released', value: 1}]}
-      - {expr: 'valkyrie:released', eval_time: 15s, exp_samples: [{labels: 'valkyrie:released', value: 0}]}
+      - {expr: 'valkyrie:released', eval_time: 15s, exp_samples: [{labels: 'valkyrie:released', value: 1}]}
       - {expr: 'valkyrie:released', eval_time: 30s, exp_samples: [{labels: 'valkyrie:released', value: 0}]}
       - {expr: 'valkyrie:released', eval_time: 45s}

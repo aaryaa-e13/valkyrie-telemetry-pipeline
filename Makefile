@@ -394,7 +394,7 @@ monitor-status: ## Which sources give numbers, and which alerts fire now?
 	@$(PY) -m monitoring.service status
 
 grafana-up: ## Start Grafana on http://127.0.0.1:3000 (four dashboards; needs make monitor-up)
-	$(COMPOSE) --profile grafana up -d --wait grafana
+	$(COMPOSE) --profile grafana up -d --force-recreate --wait grafana
 
 grafana-stop: ## Stop Grafana; the alerts go on without it
 	$(COMPOSE) --profile grafana stop grafana

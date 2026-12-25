@@ -1334,3 +1334,33 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
    all 31 planted damages.
 
 - **Lesson:** the fourth is the dangerous one. "Not checkable" is not red, and nobody reads it twice. The smoke test caught it only because it names the rules that must say PASS, and takes nothing else.
+
+### One valid event could stop the job for good, because of an invisible sign (found in the mentor's review)
+- **What happened:** an event with the match id `"m-2\u2028"` went through the job as it should. Every later start ended with `JSONDecodeError`. `make warehouse-load` failed too, and the monitoring lost its numbers of the lake.
+- **Why:** Delta notes the smallest and the largest text of every file in its log, one JSON object per line. We cut that log into lines with Python's `splitlines()`. It also cuts at U+0085, U+2028 and U+2029, signs that may stand in JSON as they are. So one line became two
+  halves, and neither is JSON.
+- **Since when:** since Phase 2. Nobody noticed, because the simulator sends no such sign.
+- **Fix:** `split("\n")`, in both places that read Delta's log (D5.7).
+- **Checked:** a unit test with those signs, and the test with 1,500 odd messages, which holds such a text in each of its two files. With `splitlines()` back both are red.
+- **Lesson:** "lines" means something else in Python than in the file's format. And a job that runs well can still be unable to start again: test the second start, not only the first.
+
+### Two events in one message: the second vanished without a trace (found in the mentor's review)
+- **What happened:** for a message `{A}{B}`, A was stored and B was gone: no dead letter, no count, no warning. The same with a line ending or a comma between them, or with any text behind A.
+- **Why:** Spark's JSON functions read the first object and never look at the rest. Our rule `not_json` asked "is there an object?" and not "is that all?".
+- **Why that is the worst kind of fault here:** everything else in this project ends in a count that verify can compare. This one was in no count.
+- **Fix:** under rules version 3 such a message is `not_json`, whole, with its text (D5.7). While testing the mentor's check I found a message that passed it, `{A}]{B}`, so there is a second check beside it.
+- **Lesson:** a reader that succeeds has not said that it read everything.
+
+### A number in the message's envelope could stop the job for good (found in the mentor's review)
+- **What happened:** Kafka accepted a message with the timestamp -(2^62). Spark's Kafka source ended with "long overflow", at every start again. The message itself was fine.
+- **Why:** Kafka keeps the time in milliseconds and Spark in microseconds. Times 1,000, the number does not fit any more. That happens inside Spark, before our code and our dead letters.
+- **Fix:** the topic refuses it at the door: a timestamp over 10 years back is not taken (D5.7). Set once on the live topic on 2026-12-25, and `make up` sets it on every other.
+- **Checked:** on the real broker (`tests/registry/test_topic_limits.py`): without the limit the message is taken, with it the sender gets `INVALID_TIMESTAMP`. Today's messages and nine years old ones still pass.
+- **Lesson:** a dead-letter queue protects only from what gets as far as our code. What stands before it needs a limit of its own.
+
+### `make monitor-up` failed after a change of branches
+- **What happened:** "error mounting ... to rootfs at /etc/prometheus: no such file or directory". The folder was there.
+- **Why:** a container keeps the folder it was made with. `~/valkyrie` had been on `main` for a while, where `monitoring/` does not exist, and git makes a new folder when it comes back. The stopped container still pointed at the old one.
+- **Nothing was lost:** Prometheus' numbers lie in a volume, and yesterday's values were there.
+- **Fix:** `make monitor-up` makes these two containers new each time (D5.7).
+- **Lesson:** a container remembers folders, not paths.

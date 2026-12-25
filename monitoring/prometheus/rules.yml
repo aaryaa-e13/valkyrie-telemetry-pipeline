@@ -142,5 +142,5 @@ groups:
         expr: valkyrie_container_memory_bytes{name="valkyrie-spark",kind="used"} < bool 2.8 * 1024^3
       - record: valkyrie:released
         expr: >-
-          (valkyrie_warehouse_unreleased_seconds < bool 1800)
+          (valkyrie_warehouse_unreleased_seconds <= bool 1800)
           and on () valkyrie_expected{what="postgres"} == 1
