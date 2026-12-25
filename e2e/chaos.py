@@ -1,6 +1,6 @@
 """make chaos: stop the streaming job at seeded random moments, restart it, judge (slice 7, D4.7).
 
-    make chaos E2E_ARGS="--round 1" NMT=1      one round (e2e/chaos_plan.py has the four)
+    make chaos E2E_ARGS="--round 1" NMT=1      one round (e2e/chaos_plan.py has the five)
     python -m e2e.chaos --round 2 --dry-run    print the round's stops and data slots only
     python -m e2e.chaos --coverage A.json B.json C.json    the coverage rule over rounds
 
@@ -12,7 +12,9 @@ One round:
        the rest (the valid copies, three smoke-config runs) at its slots, the job down
     3. ten times: start the job, wait for the drawn moment, stop it (SIGKILL or SIGTERM), then
        read where the stop landed from the log, the checkpoints and the table versions
-    4. rounds 1, 3, 4: one smoke-config run, the newest in event time, so R4/R5 can be judged
+       Round 7 (Phase 5, D5.6) sends event version 1 first, and version 2 from the first start
+       after its end; it does not begin if the job's quality rules refuse version 2
+    4. rounds 1, 3, 4, 7: one smoke-config run, the newest in event time, so R4/R5 can be judged
     5. the last start, until the lake is at rest again; graceful stop
     6. each run: verify (R0-R15), and an independent count of its ids without Spark; the
        whole lake: no duplicate; `make gold`'s run and R13
@@ -189,6 +191,14 @@ class Ops:
         if started is None:
             raise Halt("the job's container has no start time")
         return started
+
+    def rules_version(self) -> int:
+        """The quality rules that the job will start with (.env or the shell)."""
+        res = run([*COMPOSE, "--profile", "spark", "config", "--format", "json"], timeout=60)
+        if res.returncode != 0:
+            raise Abort(EXIT_SETUP, f"docker compose config: {res.stderr.strip()[-300:]}")
+        return int(json.loads(res.stdout)["services"]["spark"]["environment"][
+            "QUALITY_RULES_VERSION"])
 
     def fault_env(self) -> list[str]:
         return sf.fault_env_in_container()
@@ -496,6 +506,9 @@ def run_round(rnd: plan.Round, ops: Any, ev: dict[str, Any]) -> None:
     ev["planned_stops"] = plan.STOPS
     say("[1] preconditions")
     ev["pre"] = ops.preflight()
+    if rnd.data == plan.SWITCH and (rules := ops.rules_version()) < plan.VERSION_2_RULES:
+        raise Abort(EXIT_SETUP, f"the job has quality rules {rules}, which refuse event version 2: "
+                                f"set QUALITY_RULES_VERSION={plan.VERSION_2_RULES}")
     before = ops.snapshot()
     ev["before"], ev["tables_before"] = asdict(before), ops.lake_state()
     sent: list[tuple[str, Manifest]] = []
@@ -509,8 +522,20 @@ def run_round(rnd: plan.Round, ops: Any, ev: dict[str, Any]) -> None:
                      ops.send(f"smoke-config run {k[0] - 1}", plan.SMOKE_CONFIG,
                               rnd.data_seed(k[0]))))
 
+    def switch(i: int | None) -> None:
+        """Round 7, the job down: version 1 is sent, version 2 begins."""
+        nonlocal long_run
+        assert long_run is not None
+        sent.append(("version 1", long_run.finish()))
+        k[0] += 1
+        long_run = ops.background_send(plan.CHAOS_CONFIG, rnd.data_seed(k[0]), plan.VERSION_2)
+        ev["version_2_from_stop"] = i
+        say(f"      version 1 is sent, version 2 begins before start {i}, the job down")
+
     def send_before(i: int) -> None:
         nonlocal gs
+        if rnd.data == plan.SWITCH and not sent and long_run and not long_run.running():
+            switch(i)
         if slots is None:
             return
         if i == slots.pair:
@@ -530,17 +555,24 @@ def run_round(rnd: plan.Round, ops: Any, ev: dict[str, Any]) -> None:
             gs = pair_phase1(rnd, ops, ev)
             before = ops.snapshot()
         else:
-            extra = plan.BACKFILL_ARGS if rnd.data == plan.BACKFILL else ()
+            extra = {plan.BACKFILL: plan.BACKFILL_ARGS, plan.SWITCH: plan.VERSION_1}.get(
+                rnd.data, ())
             say(f"[2] the long run starts ({rnd.data})")
             long_run = ops.background_send(plan.CHAOS_CONFIG, rnd.data_seed(1), extra)
         say(f"[3] {plan.STOPS} stops")
         run_stops(rnd, ops, ev, before, send_before)
         ev["long_run_still_sending_at_last_stop"] = bool(long_run and long_run.running())
+        if rnd.data == plan.SWITCH and not sent:
+            raise Halt("version 1 was not sent before the last stop: no kill came after the switch")
+        done = False
 
         def rest_of_data() -> None:
-            if long_run is not None and not sent:
-                sent.append(("long run", long_run.finish()))
+            nonlocal done
+            if long_run is not None and not done:
+                sent.append(("version 2" if rnd.data == plan.SWITCH else "long run",
+                             long_run.finish()))
                 smoke_run()
+                done = True
 
         if long_run is not None and not long_run.running():
             rest_of_data()                                       # the job is down
@@ -579,8 +611,10 @@ def judge_data(ops: Any, ev: dict[str, Any], sent: Sequence[tuple[str, Manifest]
             "rules": rules, "not_checkable": judge.uncheckable(rules),
             "in_silver": (report.get("silver") or {}).get("silver_found_ids"),
             "in_late": (report.get("silver") or {}).get("late_found_ids")}
+        if m.wire is not None and m.wire.format == "avro":
+            entry["must_also"] = ["R16"]                         # the bytes against the tables
         if name == "pair":
-            entry["must_also"] = ["R15"]
+            entry["must_also"] = [*entry.get("must_also", ()), "R15"]
             entry["own_problems"] = judge_pair(m, ops, ev)
         ev["runs"].append(entry)
         say(f"      {name}: {counts['found']}/{counts['expected']} ids, {counts['twice']} twice, "

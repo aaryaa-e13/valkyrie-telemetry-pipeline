@@ -4665,3 +4665,5 @@ its own evidence, it fired within its waiting time plus 60 s, it cleared after t
 - **`kill` gets `assists`: how many players helped.** Optional and empty by default, so version 1 stays readable and an old reader is not disturbed.
 - **It goes to silver and no further.** The warehouse's loader names the column that it does not know and goes on.
 - **Version 2 events need rules version 3.** Under versions 1 and 2 the old rule `unsupported_schema_version` refuses them, as it should.
+- **A chaos round over the switch, for the live step** (`make chaos E2E_ARGS="--round 7"`): version 1 first, version 2 from the first start after its end, ten kills across both. It does not begin when the job's rules refuse version 2, and it fails when no kill came after the
+  switch. Every Avro run in a chaos round must also pass R16. Tried with the stand-ins only; the first real run belongs to slice 5.6.

@@ -465,7 +465,7 @@ smoke-recreate: dirs up $(SCHEMAS) e2e-images ## Delete and recreate a scratch K
 smoke-avro: dirs up spark-image ## JSON and Avro in one topic, a new schema version, a registry that fails: scratch topic and lake (~20 min; D5.4)
 	$(PY) -m e2e.smoke_avro $(E2E_ARGS)
 
-chaos: dirs up $(SCHEMAS) e2e-images ## One chaos round: 10 seeded kills and restarts under load, then judge (E2E_ARGS="--round 1|2|3|4"; ~25-35 min; D4.7)
+chaos: dirs up $(SCHEMAS) e2e-images ## One chaos round: 10 seeded kills and restarts under load, then judge (E2E_ARGS="--round 1|2|3|4|7"; ~25-35 min; D4.7, D5.6)
 	$(PY) -m e2e.chaos $(E2E_ARGS)
 
 chaos-broker: dirs up $(SCHEMAS) e2e-images ## Chaos round 5: six Kafka broker stops (3 graceful, 3 SIGKILL) under load, then judge (~30 min; D4.8)
