@@ -137,12 +137,12 @@ class Ops:
                              capture_output=True, check=False)
         if res.returncode != 0:
             raise Abort(EXIT_SETUP, f"the registry does not start: {res.stderr.strip()[-300:]}")
-        s = wait(self, self.registry_ready, 60, "the registry has read its schemas and can write")
-        say(f"      the registry could write {s} s after Docker had called it healthy")
+        if not self.registry_ready():
+            raise Abort(EXIT_SETUP, "Docker calls the registry healthy, but it cannot write")
 
     def registry_ready(self) -> bool:
         """It has read all its schemas and may write (Karapace: it is the master). The health check
-        in docker-compose.yml is content earlier, as soon as the registry answers a question."""
+        in docker-compose.yml asks the same."""
         try:
             with urllib.request.urlopen(f"{self.registry.url}/master_available", timeout=5) as a:
                 return json.load(a) == {"master_available": True}

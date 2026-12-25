@@ -4639,6 +4639,7 @@ its own evidence, it fired within its waiting time plus 60 s, it cleared after t
 - **git holds the schemas** (`common/schemas`), and only `python -m common.registry register` puts them into the registry. The simulator asks for a number and registers nothing: a producer that registers what it sends would make the rule worthless.
 - **The rule is FULL_TRANSITIVE:** every version can read what every other one wrote, because old and new messages lie mixed for as long as Kafka keeps them. The price: only optional fields can come or go.
 - **What the events are does not depend on the format.** The same seed gives the same events, checked byte by byte.
+- **Healthy means that it can write.** The health check asks the registry's `/master_available` for `true`. Before, it asked for the list of schemas, and that answer comes seconds too early (WHAT_BROKE). `make registry-up` and the job on GitHub wait for nothing else.
 
 ### D5.4 Slice 5.2: the job reads both, and a number it does not know can be healed (2026-12-25)
 - **The job asks the registry once, when it starts,** and keeps number, schema and fingerprint in a file beside its checkpoint. While it runs it needs no registry, and a dead one never stops it. Without an answer at its start it goes on with

@@ -534,7 +534,7 @@ cases it lists, not for every failure. It is effectively-once via idempotent sin
 |---|---|
 | `make registry-up`, `make registry-stop` | the registry on http://127.0.0.1:8081, with our schemas |
 | `make sim-tiny` | sends Avro. `SIM_MESSAGE_FORMAT=json` in front of `make` sends JSON and needs no registry |
-| `make test-registry` | the real registry: versions 1 and 2 accepted, 3 refused, one message there and back |
+| `make test-registry` | the real registry: versions 1 and 2 accepted, 3 refused, one message there and back, and one that cannot write is not "healthy" |
 | `make smoke-avro` | about 20 minutes on a topic of its own: both formats mixed, a new version, and the faults below. It stops Kafka for a while, so the live job must be stopped |
 
 **A new schema version, in this order:** register it, restart the job, then send. The wrong order costs a replay and loses nothing.

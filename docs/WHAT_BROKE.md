@@ -1319,8 +1319,9 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **What happened:** the first full run of `make smoke-avro` ended in its first step. Docker called the new registry healthy, and one second later it refused our schema: "500: Error while forwarding the request to the master".
 - **Why:** a registry can be several copies, and only the elected master writes. Ours is alone, but it still holds that election after it starts to answer. Our health check asks for the list of schemas, and that answer comes too early.
 - **Nothing was lost:** no message had been sent. The same gap is in `make registry-up`; there it ends with an error, and the second try works.
-- **Fix in the smoke test:** it waits until the registry itself says `master_available: true`. That holds only when it has read all its schemas and may write.
-- **The health check itself is not changed yet:** it was already committed, so it waits for the review.
+- **Fix:** the health check asks the registry's own `/master_available` for `true`. That holds only when it has read all its schemas and may write.
+- **How we know that the check can fail:** Karapace has a setting for a copy that may never become the master. Such a registry answers questions and refuses every write, for good. The old check called it healthy after 10 seconds, the new one never does (`tests/registry/test_health_check.py`, also on GitHub).
+- **Checked:** five fresh starts of `make registry-up`, each registering at once: no error. Before, two of the starts of that day had failed.
 - **Lesson:** a health check must ask for what you are about to do.
 
 ### A new test needed five starts, and two of its four stops were faults outside the test

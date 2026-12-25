@@ -109,7 +109,9 @@ services:
       KARAPACE_REPLICATION_FACTOR: 1
       KARAPACE_LOG_LEVEL: WARNING
     healthcheck:
-      test: ["CMD", "python3", "-c", "import urllib.request as r; r.urlopen('http://localhost:8081/subjects', timeout=5)"]
+      # Healthy = it can write. It answers questions some seconds before that, while it still reads
+      # its topic and waits to become the leader (tests/registry/test_health_check.py).
+      test: ["CMD", "python3", "-c", "import json, sys, urllib.request as r; sys.exit(0 if json.load(r.urlopen('http://localhost:8081/master_available', timeout=5)) == {'master_available': True} else 1)"]
       interval: 5s
       timeout: 6s
       retries: 24
