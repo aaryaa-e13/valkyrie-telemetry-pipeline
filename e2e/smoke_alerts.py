@@ -184,10 +184,31 @@ def bad_data(notes: dict[str, Any]) -> dict[str, Any]:
     return rows_came("rejected", before)
 
 
+def simulated(matches: int, *more: str) -> int:
+    """A small run, sent as fast as it goes. How many messages Kafka has confirmed."""
+    done = subprocess.run([".venv/bin/python", "-m", "simulator.main", "--config",
+                           "simulator/config.soak.yaml", "--seed", fresh_seed(), "--matches",
+                           str(matches), *more], capture_output=True, text=True, timeout=300,
+                          check=False)
+    for line in (done.stdout + done.stderr).splitlines():
+        if '"run complete"' in line and done.returncode == 0:
+            return int(json.loads(line)["delivered"])
+    raise NotStarted(f"the simulator ended with {done.returncode}: {done.stderr[-300:]}")
+
+
+GOOD_CLOCK_MATCHES, SLOW_CLOCK_MATCHES, SLOW_BY_S = 6, 8, 900
+
+
 def late_data(notes: dict[str, Any]) -> dict[str, Any]:
-    before = rows("late")
-    make("sim-late")
-    return rows_came("late", before)
+    """First some messages with the right time, so that the watermark is at now. Then a sender whose
+    clock is 15 minutes slow: every event of his is late. At least 38 % of the rows, by the plan;
+    the rule asks for 10. The first fault had made 3 % (D8.4)."""
+    on_time, late = rows("on_time"), rows("late")
+    good = simulated(GOOD_CLOCK_MATCHES)
+    came = rows_came("on_time", on_time + good - 1)           # all of them, before the late ones
+    slow = simulated(SLOW_CLOCK_MATCHES, "--start-time",
+                     datetime.fromtimestamp(time.time() - SLOW_BY_S, UTC).isoformat())
+    return {"sent_on_time": good, "sent_late": slow, **came, **rows_came("late", late + slow - 1)}
 
 
 def dead_replay(notes: dict[str, Any]) -> dict[str, Any]:
