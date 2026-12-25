@@ -144,16 +144,17 @@ def force_release(path: str | Path) -> Lease | None:
 
 
 def pid_alive(pid: int) -> bool:
-    """True if a process with this pid exists on this host (or the pid is unknown)."""
+    """True if a process with this pid runs on this host (or the pid is unknown). One that has
+    ended, and that its parent has not cleared away yet (a zombie), is gone: it only keeps its
+    number (D5.1)."""
     if pid <= 0:
         return True                     # unknown: never treated as dead
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True                     # exists, owned by someone else
-    return True
+    with contextlib.suppress(PermissionError):         # exists, owned by someone else
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+    return process_state(pid) not in ("Z", "X")
 
 
 def boot_id() -> str | None:
@@ -164,13 +165,27 @@ def boot_id() -> str | None:
         return None
 
 
-def process_start(pid: int) -> int | None:
-    """When this process started, in clock ticks since the boot (field 22 of its `stat`). None if
-    that cannot be read. The name in field 2 may hold blanks and brackets, so count after it."""
+def _stat(pid: int) -> list[str]:
+    """The fields of the process's `stat` from the third on. [] if it cannot be read. The name in
+    field 2 may hold blanks and brackets, so count after it."""
     try:
         stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
-        return int(stat.rsplit(")", 1)[1].split()[19])
-    except (OSError, IndexError, ValueError):
+        return stat.rsplit(")", 1)[1].split()
+    except (OSError, IndexError):
+        return []
+
+
+def process_state(pid: int) -> str | None:
+    """Field 3: R runs, S sleeps, Z has ended and is not cleared away ... None: not readable."""
+    return next(iter(_stat(pid)), None)
+
+
+def process_start(pid: int) -> int | None:
+    """When this process started, in clock ticks since the boot (field 22). None if that cannot be
+    read."""
+    try:
+        return int(_stat(pid)[19])
+    except (IndexError, ValueError):
         return None
 
 

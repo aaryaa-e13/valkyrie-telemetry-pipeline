@@ -9,6 +9,7 @@ import shutil
 import socket
 import subprocess
 import time
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -168,6 +169,35 @@ def test_the_start_of_a_process_with_a_strange_name(tmp_path: Path) -> None:
     assert before is not None and began is not None and began >= before
     assert abs(began / os.sysconf("SC_CLK_TCK") - uptime_s) < 6           # it started just now
     assert lease.process_start(proc.pid) is None
+
+
+@pytest.fixture
+def zombie() -> Iterator[int]:
+    """A process that has ended, and whose parent (this one) has not looked at it yet: its number is
+    still there, and `kill -0` finds it."""
+    pid = os.fork()
+    if pid == 0:
+        os._exit(0)
+    end = time.monotonic() + 5
+    while Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z":
+        assert time.monotonic() < end
+        time.sleep(0.01)
+    yield pid
+    os.waitpid(pid, 0)
+
+
+def test_an_owner_that_ended_but_is_not_cleared_away_is_gone(tmp_path: Path, zombie: int) -> None:
+    """A lease with everything that fits: number, boot and start. Only its state says it (D5.1)."""
+    os.kill(zombie, 0)                                                 # it "exists"
+    p = tmp_path / "gold.lease"
+    mine = lease.acquire(p, "gold-dead")
+    p.write_text(json.dumps({**dataclasses.asdict(mine), "pid": zombie,
+                             "pid_started": lease.process_start(zombie)}))
+    held = lease.read(p)
+    assert held is not None and held.pid_started is not None
+    assert not lease.pid_alive(zombie) and not lease.owner_alive(held)
+    t = lease.take_over_stale(p, "gold-next", service_running=lambda: False)
+    assert (t.stale, t.new.holder) == (held, "gold-next")
 
 
 def test_a_stale_lease_is_renamed_aside_and_a_new_one_created(tmp_path: Path) -> None:
