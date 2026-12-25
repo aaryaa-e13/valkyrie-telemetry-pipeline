@@ -19,8 +19,9 @@ services:
     container_name: valkyrie-kafka
     hostname: kafka
     ports:
-      # Host port -> EXTERNAL listener, for tools running on your laptop.
-      - "${KAFKA_HOST_PORT:-9092}:9092"
+      # Host port -> EXTERNAL listener, for tools running on your laptop. Open on this laptop only:
+      # Kafka asks nobody for a password (D5.1).
+      - "127.0.0.1:${KAFKA_HOST_PORT:-9092}:9092"
     environment:
       # Fixed cluster id so the data volume is reused across restarts
       # (a new id would not match the already-formatted storage).
@@ -179,7 +180,7 @@ services:
         bind:
           create_host_path: false
     ports:
-      - "${SPARK_UI_PORT:-4040}:4040"         # Spark UI: http://localhost:4040
+      - "127.0.0.1:${SPARK_UI_PORT:-4040}:4040"   # Spark UI: http://localhost:4040
     mem_limit: ${SPARK_MEM_LIMIT:-3g}
     init: true                                # forwards SIGTERM so the job stops cleanly
     stop_grace_period: 60s                    # time to finish/abort the current batch
