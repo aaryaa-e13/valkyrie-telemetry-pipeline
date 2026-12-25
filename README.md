@@ -503,9 +503,8 @@ cases it lists, not for every failure. It is effectively-once via idempotent sin
   would keep the cleanup on, with a retention that fits its audits (D4.1).
 - **Kills leave files behind** that no table uses: small data files, some of them empty, and four
   temporary log files. They stay until a VACUUM with the owner's OK (D3.11, D4.7).
-- **Memory is still close to the limits.** The job peaked at 2.705 GiB of 3 GiB in the Kafka round, and at
-  2.891 in Phase 8's two hours of steady work (D8.5); a smoke run is stopped above 2.8 GiB. Up to about 0.4 GiB of the job's memory is in no counter, and its cause
-  is not known (D4.6, D4.8).
+- **The job's memory has room again, measured for an hour at a time.** It had reached 2.891 of 3 GiB in Phase 8's two hours of steady work (D8.5). With a smaller heap and fewer memory pools of the C library it is 2.35 GiB
+  at most, with Avro (D5.2). The part that was in no counter (D4.6, D4.8) was mostly those pools. No run was longer than an hour, and a smoke run is still stopped above 2.8 GiB.
 - **R4/R5 on a run in many batches assume one clock** for the simulator, Kafka and Spark. That holds
   on one laptop (D4.2).
 - **Small scale.** A smoke or a chaos round sends up to about 310 messages, `make demo` about 1,250

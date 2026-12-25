@@ -152,8 +152,8 @@ services:
   # ---------------------------------------------------------------------------
   # Spark Structured Streaming: Kafka -> bronze Delta table (profile: spark).
   # Local mode inside one container: driver + executors share one JVM.
-  # Memory: 1536m JVM heap + ~1.2g headroom (metaspace, JVM native, Python) = 3g limit.
-  # With 2g, G1 could grow the heap until the container hit its 3g limit (DECISIONS D3.6).
+  # Memory: 1280m JVM heap + about 0.9g beside it (metaspace, code, threads, Python); 3g limit.
+  # Measured over hours of steady work: DECISIONS D5.2 (before: 1536m, D3.6).
   # Test containers set their own 2g (Makefile SPARK_TEST_DRIVER_MEMORY).
   # ---------------------------------------------------------------------------
   spark:
@@ -168,7 +168,10 @@ services:
         condition: service_healthy
     environment:
       SPARK_MASTER: ${SPARK_MASTER:-local[4]}
-      SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-1536m}
+      SPARK_DRIVER_MEMORY: ${SPARK_DRIVER_MEMORY:-1280m}
+      # At most two pools of the C library (arenas). Without this every thread may get one, up to 64
+      # here, and freed memory stays in them: about 0.5 GiB with the job's 500 threads (D5.2).
+      MALLOC_ARENA_MAX: "2"
       # "summary" = the JVM counts its own native memory (make ... NMT=1; e2e/nmt.py, D4.6).
       # Empty = off. A changed value makes `up -d` recreate the job's container.
       SPARK_NMT: ${SPARK_NMT:-}

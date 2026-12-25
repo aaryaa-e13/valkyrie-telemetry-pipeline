@@ -4614,6 +4614,25 @@ its own evidence, it fired within its waiting time plus 60 s, it cleared after t
 - **"Recovers" has a better question, for the next run only:** the oldest message waits at most 30 s again, within 180 s of the restart. Measured first, on last night's 318 moments without a kill: the new question misses none, the old
   one 3.1 %. The three kills of that night would have needed 94.8, 89.2 and 95.2 s. That night's result stays "missed".
 
+### D5.2 Slice 5.0b: the job's memory, three hours side by side (2026-12-25)
+- **The question:** the job had reached 2.891 of its 3 GiB (D8.5), and Avro needs room. The line: highest value under 2.7 GiB, batches at most 10 % slower.
+- **How it was measured** (`bench/memory_hour.py`): two jobs at a time read the same messages for an hour, each into its own copy of the real lake, and differ in one setting. The expected number was written down before each hour.
+
+  | Setting | Highest | Expected |
+  |---|---|---|
+  | heap 1536m (before) | 2.962 GiB | 2.85 |
+  | heap 1280m | 2.735 GiB | 2.64 |
+  | heap 1280m, `MALLOC_ARENA_MAX=2` | 2.206 GiB | 2.50 |
+  | the same and `-XX:TrimNativeHeapInterval=10000` | 2.172 GiB | 2.40 |
+  | heap 1280m, new Avro code and Avro messages | 2.829 GiB | 2.78 |
+  | **heap 1280m, `MALLOC_ARENA_MAX=2`, Avro (now)** | **2.352 GiB** | 2.25 |
+
+- **Decision: heap 1280m and `MALLOC_ARENA_MAX=2`.** The limit stays 3 GiB and the budget line 8.6.
+- **Why the second setting does so much:** the C library gives threads memory from up to 64 pools (arenas) here, and what is freed stays in its pool. The job has about 500 threads. The memory that Java itself does not count went from about 600 MiB to 86.
+- **The price:** silver's middle batch 1.5 % slower through the heap and 2.9 % through the arenas, so about 4.5 % together.
+- **Not taken: the trim setting.** 0.03 GiB more is not worth one more setting to explain. A limit of 3.5 GiB was the fallback, and is not needed.
+- **Only the two jobs of one hour may be compared.** In hour 2 the same job's middle batch took 21.4 s in one quarter and 16.0 s in another, and the job beside it did the same: that is the laptop.
+
 ### D5.3 Slice 5.1: the registry, and how an event lies in Kafka (2026-12-25)
 - **Karapace 6.2.4** (Apache licence, 114 to 128 MiB here) in place of Confluent's registry. It speaks the same protocol, so a change back is one image. It runs only while something is sent or the job starts, and keeps its schemas in Kafka.
 - **An Avro message is: a zero byte, the schema's number (4 bytes), the event.** JSON never starts with a zero byte, so both can lie in the same topic, and no old message has to be converted. The simulator sends Avro unless told otherwise.

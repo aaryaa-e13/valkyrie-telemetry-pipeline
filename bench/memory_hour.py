@@ -6,6 +6,8 @@
 Both jobs read the same messages of one scratch topic at the same time, each into its own copy of
 the real lake (an empty one would need less memory). So the difference between them is the setting,
 not the hour. The load is that of the two hours of D8.5: config.soak.yaml, 2 small matches a minute.
+It is sent as JSON, or as Avro with --format avro; then the registry must know the schemas before
+the jobs start: make registry-up TOPIC=game-events-p5-memory REGISTRY_TOPIC=<a scratch topic>.
 
 Every 15 s: what the dashboard calls "used" (memory without the files' pages that were not used
 lately). Every 5 min: where it goes, if SPARK_NMT is on (e2e/nmt.py). At the end: how long the
@@ -128,14 +130,15 @@ def ends(kind: str, lake: str) -> Any:
             if t == TOPIC}
 
 
-def hour(label: str, jobs: Sequence[tuple[str, str, dict[str, str]]], minutes: float, seed: int
-         ) -> dict[str, Any]:
+def hour(label: str, jobs: Sequence[tuple[str, str, dict[str, str]]], minutes: float, seed: int,
+         fmt: str = "json") -> dict[str, Any]:
     out = Path("data/e2e") / f"memory_{label}_{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
     out.mkdir(parents=True)
     names = {lake: f"valkyrie-mem-{lake}" for lake, _, _ in jobs}
     samples: dict[str, list[tuple[float, int]]] = {lake: [] for lake in names}
     found = {lake: nmt.ContainerNmt(n) for lake, n in names.items()}
-    result: dict[str, Any] = {"label": label, "minutes": minutes, "seed": seed, "jobs": {}}
+    result: dict[str, Any] = {"label": label, "minutes": minutes, "seed": seed, "format": fmt,
+                              "jobs": {}}
     sim: subprocess.Popen[bytes] | None = None
     began = time.time()
     since = datetime.fromtimestamp(began + WARM_UP_S, UTC).isoformat(timespec="milliseconds")
@@ -147,7 +150,7 @@ def hour(label: str, jobs: Sequence[tuple[str, str, dict[str, str]]], minutes: f
             sim = subprocess.Popen(
                 [sys.executable, "-m", "simulator.main", "--config", "simulator/config.soak.yaml",
                  "--seed", str(seed), "--matches", str(max(2, int(minutes * 2))), "--pace",
-                 "realtime", "--format", "json", "--topic", TOPIC, "--manifest-dir", str(out)],
+                 "realtime", "--format", fmt, "--topic", TOPIC, "--manifest-dir", str(out)],
                 stdout=log, stderr=subprocess.STDOUT)
         turn = 0
         while time.time() < began + 60 * minutes:
@@ -213,10 +216,11 @@ def main(argv: list[str] | None = None) -> int:
                    help="<copy a or b>:<name>:<SETTING=value,...>")
     r.add_argument("--minutes", type=float, default=60)
     r.add_argument("--seed", type=int, required=True)
+    r.add_argument("--format", choices=("json", "avro"), default="json")
     a = p.parse_args(argv)
     if a.step == "prepare":
         return prepare(a.lake)
-    result = hour(a.label, a.job, a.minutes, a.seed)
+    result = hour(a.label, a.job, a.minutes, a.seed, a.format)
     for what, j in result["jobs"].items():
         print(f"{what:12} highest {j['highest_gib']} GiB, median {j['steady_median_gib']}, share "
               f"over {j['steady_share_over']}, silver {j['batch_seconds']['silver']}, bronze "
