@@ -422,8 +422,10 @@ def r15_check(bad_copies: Iterable[tuple[str, bool]], run_ids: Iterable[str],
         key = r["dlq_key"]
         if key != f"id:{eid}":
             bad("lake", f"{key}: valid_copy resolution for event {eid}")
-        if r.get("replay_id") is not None or r.get("resolved_query_id") is None \
-                or r.get("resolved_batch_id") is None:
+        # Phase 5: a replay may bring the valid copy (its schema number was unknown), D5.4.
+        by_replay = r.get("replay_id") is not None
+        batch = (r.get("resolved_query_id"), r.get("resolved_batch_id"))
+        if (batch != (None, None)) if by_replay else (None in batch):
             bad("lake", f"{key}: replay {r.get('replay_id')}, batch "
                         f"({r.get('resolved_query_id')}, {r.get('resolved_batch_id')})")
         if key not in have_dlq:
@@ -433,8 +435,11 @@ def r15_check(bad_copies: Iterable[tuple[str, bool]], run_ids: Iterable[str],
             bad("lake", f"{key}: in {len(rows)} rows of S ∪ L, want exactly 1")
             continue
         table, q, b, origin = rows[0]
-        if (table, q, b, origin) != (r.get("resolved_to"), r.get("resolved_query_id"),
-                                     r.get("resolved_batch_id"), None):
+        if by_replay:
+            if (table, origin) != (r.get("resolved_to"), "replay"):
+                bad("lake", f"{key}: row ({table}, origin {origin}) != resolution "
+                            f"({r.get('resolved_to')}, by replay {r.get('replay_id')})")
+        elif (table, q, b, origin) != (r.get("resolved_to"), *batch, None):
             bad("lake", f"{key}: row ({table}, {q}, {b}, origin {origin}) != resolution "
                         f"({r.get('resolved_to')}, {r.get('resolved_query_id')}, "
                         f"{r.get('resolved_batch_id')}, origin None)")

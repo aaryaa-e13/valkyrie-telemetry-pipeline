@@ -64,7 +64,7 @@ def test_phase3_env_names() -> None:
 
 
 @pytest.mark.parametrize("env", [
-    {"QUALITY_RULES_VERSION": "3"},
+    {"QUALITY_RULES_VERSION": "4"},
     {"QUALITY_RULES_VERSION": "0"},
     {"SILVER_DLQ_PATH": "/data/lake/silver/late_events"},          # DLQ == late
     {"DLQ_RESOLUTIONS_PATH": "/data/lake/_control/silver_batches"},  # == control

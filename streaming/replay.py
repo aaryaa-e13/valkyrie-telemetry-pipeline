@@ -11,7 +11,8 @@ flight, and takes the writer lease (streaming/lease.py). Slice 3 plan, section 4
        replay_id;
     2. the before cut (4 Delta versions) and the before counts;
     3. the selection: D_open rows (keyed, no resolution) at the before cut with
-       reason_code in REASONS and rules_version < target; keyless rows are only counted;
+       reason_code in REASONS and rules_version < target; keyless rows are only counted,
+       but for `unknown_schema_id` (below);
     4. the `started` row in _control/replays (insert-if-absent on replay_id + phase);
     5. re-check: each entry's ONE bronze row (by lineage), through the stream's own
        with_gates(target) and to_silver_rows, so a replayed row is built like a stream row;
@@ -20,6 +21,15 @@ flight, and takes the writer lease (streaming/lease.py). Slice 3 plan, section 4
        original silver_query_id / silver_batch_id;
     8. resolutions: insert-if-absent on dlq_key;
     9. end check (C and P unchanged), then the `completed` row with the after cut.
+
+Healing (Phase 5, D5.4). An `unknown_schema_id` entry is an Avro message whose schema number the
+job did not know. It is keyless, but its bytes are kept. If the job knows the number by now, the
+message is decoded again from bronze's bytes, and goes on like any selected entry; the same rules
+version will do. Three things are different, because nobody knew its event id until now:
+    * the event may be there already, or two entries may hold it: the entry is resolved as
+      `duplicate`, and no row is written;
+    * its id may be open in the DLQ (a damaged copy): that entry is resolved too, `valid_copy`;
+    * its time never fed the watermark (verify's R6d leaves these rows out).
 
 Every commit carries commitInfo.userMetadata = "replay:<id>" (pinned, test_slice3_pins
 U1), so verify can tell the replay's commits from anyone else's (R12h).
@@ -43,16 +53,20 @@ import logging
 import os
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from common.logging_setup import setup_logging
-from streaming import dlq, faults, gates, lease
+from streaming import dlq, faults, gates, known_schemas, lease
 from streaming import log_protection as lp
-from streaming.config import SilverJobConfig, delta_snapshot_partitions_from_env
-from streaming.start_guard import read_checkpoint_state
+from streaming.config import (
+    BronzeJobConfig,
+    SilverJobConfig,
+    delta_snapshot_partitions_from_env,
+)
+from streaming.start_guard import BronzeStartupError, read_checkpoint_state
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
@@ -62,7 +76,6 @@ log = logging.getLogger("streaming.replay")
 EXIT_OK, EXIT_FAILED, EXIT_REFUSED = 0, 1, 2
 USER_METADATA_CONF = "spark.databricks.delta.commitInfo.userMetadata"
 PHASE_STARTED, PHASE_COMPLETED = "started", "completed"
-RESOLVED_BY_REPLAY = "replay"
 STEPS = ("started", "silver", "late", "resolutions", "completed")
 REPLAY_VIEW = "valkyrie_replay_rows"
 
@@ -136,14 +149,18 @@ def log_protected_tables(cfg: SilverJobConfig) -> dict[str, str]:
 
 
 def check_replay_columns(spark: SparkSession, cfg: SilverJobConfig) -> None:
+    from streaming.schemas import DECODE_ERROR, RAW_BYTES, SCHEMA_ID
     from streaming.silver import REPLAY_FIELDS
 
-    need = {f.name for f in REPLAY_FIELDS}
-    for what, path in (("silver", cfg.table_path), ("late", cfg.late_path)):
+    origin, avro = {f.name for f in REPLAY_FIELDS}, {RAW_BYTES.name, SCHEMA_ID.name}
+    for what, path, need in (("silver", cfg.table_path, origin), ("late", cfg.late_path, origin),
+                             ("bronze", cfg.bronze_path, {*avro, DECODE_ERROR.name}),
+                             ("dead letter", cfg.dlq_path, avro)):
         missing = need - set(spark.read.format("delta").load(path).columns)
         if missing:
             raise ReplayRefused(f"{what} table {path} lacks {sorted(missing)}: start the "
-                                "streaming job once so its start-up upgrade adds them (D3.8)")
+                                "streaming job once so its start-up upgrade adds them (D3.8, "
+                                "D5.4)")
 
 
 # --- reads -----------------------------------------------------------------------------
@@ -172,10 +189,9 @@ def replay_rows(spark: SparkSession, cfg: SilverJobConfig,
 
 def open_entries(spark: SparkSession, cfg: SilverJobConfig, dlq_v: int | None,
                  res_v: int | None) -> DataFrame:
-    """D_open at the given versions: keyed DLQ rows without a resolution."""
-    from pyspark.sql import functions as F
-
-    d = _at(spark, cfg.dlq_path, dlq_v).where(F.col("key_kind") == F.lit(dlq.KEY_KIND_ID))
+    """The open entries a replay may resolve, at the given versions: keyed ones and those with
+    an unknown schema number, without a resolution."""
+    d = _at(spark, cfg.dlq_path, dlq_v).where(dlq.replayable())
     if res_v is None:
         return d
     r = _at(spark, cfg.resolutions_path, res_v).select("dlq_key")
@@ -186,7 +202,8 @@ def selected_entries(open_: DataFrame, req: ReplayRequest) -> DataFrame:
     from pyspark.sql import functions as F
 
     return open_.where(F.col("reason_code").isin(*req.reasons)
-                       & (F.col("rules_version") < F.lit(req.target)))
+                       & ((F.col("rules_version") < F.lit(req.target))
+                          | (dlq.healing() & (F.col("rules_version") == F.lit(req.target)))))
 
 
 def keyless_matching(spark: SparkSession, cfg: SilverJobConfig, req: ReplayRequest,
@@ -194,7 +211,7 @@ def keyless_matching(spark: SparkSession, cfg: SilverJobConfig, req: ReplayReque
     from pyspark.sql import functions as F
 
     return (_at(spark, cfg.dlq_path, dlq_v)
-            .where((F.col("key_kind") == F.lit(dlq.KEY_KIND_OFFSET))
+            .where(~dlq.replayable()
                    & F.col("reason_code").isin(*req.reasons)
                    & (F.col("rules_version") < F.lit(req.target))).count())
 
@@ -217,15 +234,18 @@ def table_counts(spark: SparkSession, cfg: SilverJobConfig, silver_v: int | None
 # --- the re-check --------------------------------------------------------------------
 
 def rebuild(spark: SparkSession, cfg: SilverJobConfig, sel: DataFrame, req: ReplayRequest,
-            inserted_at: datetime) -> DataFrame:
+            inserted_at: datetime, schemas: Mapping[int, str]) -> DataFrame:
     """Each selected entry's bronze row, re-gated under the target version and shaped like
-    a stream row (to_silver_rows), plus `_passed`, `_late` and the entry's dlq_key.
+    a stream row (to_silver_rows), plus `_passed`, `_late`, `_healed` and the entry's dlq_key.
+    `_copy` numbers the passing rows of one event id: a keyed entry first, then by offset.
 
-    Refuses unless every entry has exactly ONE bronze row (R0 lineage) whose raw_value
-    equals the DLQ copy, and is still keyed (the parse is deterministic).
+    Refuses unless every entry has exactly ONE bronze row (R0 lineage) with the message the DLQ
+    holds, and is still keyed (the parse is deterministic; an unknown number never was).
     """
+    from pyspark.sql import Window
     from pyspark.sql import functions as F
 
+    from streaming.bronze import decode_again
     from streaming.silver import (
         ORIGIN_REPLAY,
         QUALITY_FLAGS,
@@ -236,8 +256,9 @@ def rebuild(spark: SparkSession, cfg: SilverJobConfig, sel: DataFrame, req: Repl
     )
 
     lineage = ("kafka_topic", "kafka_partition", "kafka_offset")
+    message = F.coalesce(F.col("raw_bytes"), F.col("raw_value").cast("binary"))
     entries = sel.select(*lineage, "dlq_key", F.col("event_id").alias("_dlq_event_id"),
-                         F.col("raw_value").alias("_dlq_raw"),
+                         message.alias("_dlq_message"), dlq.healing().alias("_healed"),
                          F.col("silver_query_id").alias("_qid"),
                          F.col("silver_batch_id").alias("_bid"),
                          F.col("watermark_used").alias("_wm"))
@@ -245,28 +266,32 @@ def rebuild(spark: SparkSession, cfg: SilverJobConfig, sel: DataFrame, req: Repl
     joined = entries.join(bronze, list(lineage), "left").persist()
     try:
         bad = joined.groupBy("dlq_key").agg(
-            F.count("raw_value").alias("n"),
-            F.max(F.when(F.col("raw_value").isNull()
-                         | (F.col("raw_value") != F.col("_dlq_raw")), 1)).alias("diff"),
-            F.max(F.when(~key_ok() | (F.col("event_id") != F.col("_dlq_event_id")), 1))
+            F.count(message).alias("n"),
+            F.max(F.when(message.isNull() | (message != F.col("_dlq_message")), 1))
+            .alias("diff"),
+            F.max(F.when(~F.col("_healed") & (
+                ~key_ok() | (F.col("event_id") != F.col("_dlq_event_id"))), 1))
             .alias("unkeyed")).where((F.col("n") != 1) | F.col("diff").isNotNull()
                                      | F.col("unkeyed").isNotNull()).limit(5).collect()
         if bad:
             raise ReplayRefused(
                 "lineage broken: every selected DLQ entry needs exactly one bronze row "
-                "(topic, partition, offset) with the same raw_value and event_id, still "
+                "(topic, partition, offset) with the same message and event_id, still "
                 f"keyed; e.g. {[(r['dlq_key'], r['n'], r['diff'], r['unkeyed']) for r in bad]}")
-        gated = with_gates(joined, req.target)
+        gated = with_gates(joined.where(~F.col("_healed")).unionByName(
+            decode_again(joined.where(F.col("_healed")), schemas)), req.target)
         rows = (to_silver_rows(gated, "placeholder", -1, inserted_at,
                                keep=(QUALITY_FLAGS.name, REASON, "dlq_key", "_qid", "_bid",
-                                     "_wm"))
+                                     "_wm", "_healed"))
                 .withColumn("silver_query_id", F.col("_qid"))
                 .withColumn("silver_batch_id", F.col("_bid").cast("long"))
                 .withColumn("origin", F.lit(ORIGIN_REPLAY))
                 .withColumn("replay_id", F.lit(req.replay_id))
                 .withColumn("_passed", F.col(REASON).isNull())
                 .withColumn("_late", F.coalesce(F.col("event_time") <= F.col("_wm"),
-                                                F.lit(False))))
+                                                F.lit(False)))
+                .withColumn("_copy", F.when(F.col("_passed"), F.row_number().over(
+                    Window.partitionBy("event_id", "_passed").orderBy("_healed", *lineage)))))
         return rows.persist()
     finally:
         joined.unpersist()
@@ -319,10 +344,11 @@ class _CutVersions:
 
 
 def run_replay(spark: SparkSession, cfg: SilverJobConfig, req: ReplayRequest, *,
-               now: datetime | None = None,
+               schemas: Mapping[int, str] | None = None, now: datetime | None = None,
                after_step: Callable[[str], None] | None = None) -> dict[str, Any]:
     """The replay (module docstring). Returns a summary; raises ReplayRefused (exit 2).
 
+    `schemas`: number -> Avro schema, what the job knows now (streaming/known_schemas.py).
     `after_step(name)` is called after each write step (STEPS); tests raise from it to
     crash the replay at that point (like the D2.4 crash tests).
     """
@@ -388,25 +414,33 @@ def run_replay(spark: SparkSession, cfg: SilverJobConfig, req: ReplayRequest, *,
         hook("started")
 
         sel = selected_entries(open_entries(spark, cfg, before.dlq, before.resolutions), req)
-        rows = rebuild(spark, cfg, sel, req, started_at)
+        rows = rebuild(spark, cfg, sel, req, started_at, schemas or {})
         try:
-            passed = rows.where(F.col("_passed"))
+            every = rows.where(F.col("_passed"))
             acc = _accepted_ids(spark, cfg)
-            present = passed.select("event_id").join(acc, "event_id").persist()
+            present = every.select("event_id", "_healed").join(acc, "event_id").persist()
             try:
-                present_other = (present.where(
+                other = present.where(
                     F.col("origin").isNull() | (F.col("origin") != F.lit("replay"))
                     | (F.col("replay_id") != F.lit(req.replay_id)))
-                    .select("event_id").limit(5).collect())
+                present_other = (other.where(~F.col("_healed"))
+                                 .select("event_id").limit(5).collect())
                 if present_other:
                     raise ReplayRefused(
                         "ids that now pass are already in silver or late, written by "
                         f"someone else: {[r['event_id'] for r in present_other]} (R9 "
                         "broken; nothing written by this step)")
+                theirs = {r["event_id"] for r in other.select("event_id").distinct().collect()}
                 already = {r["event_id"] for r in
-                           present.select("event_id").distinct().collect()}
+                           present.select("event_id").distinct().collect()} - theirs
             finally:
                 present.unpersist()
+            # Copies of an event that is there, or that another entry of this replay brings.
+            is_copy = F.col("_copy") > 1
+            if theirs:
+                is_copy = is_copy | F.col("event_id").isin(*theirs)
+            copies, passed = every.where(is_copy), every.where(~is_copy)
+            n_copies = copies.count()
             agg = passed.agg(F.count(F.lit(1)).alias("passed"),
                              F.sum(F.when(F.col("_late"), 1).otherwise(0)).alias("to_late")
                              ).first()
@@ -430,16 +464,33 @@ def run_replay(spark: SparkSession, cfg: SilverJobConfig, req: ReplayRequest, *,
                                   "t.event_id = s.event_id", l_expected)
             hook("late")
 
-            res_rows = (passed.select(
+            res = passed.select(
                 "dlq_key", "event_id",
                 F.when(F.col("_late"), F.lit("late")).otherwise(F.lit("silver"))
-                .alias("resolved_to"),
-                F.lit(RESOLVED_BY_REPLAY).alias("resolved_by"),
+                .alias("resolved_to"), F.lit(dlq.RESOLVED_BY_REPLAY).alias("resolved_by"))
+            healed = passed.where(F.col("_healed"))
+            n_healed = healed.count()
+            if n_copies or n_healed:
+                there = _accepted_ids(spark, cfg).select(
+                    "event_id", F.col("_table").alias("resolved_to"))
+                res = res.unionByName(
+                    copies.select("dlq_key", "event_id").join(there, "event_id")
+                    .withColumn("resolved_by", F.lit(dlq.RESOLVED_BY_DUPLICATE)))
+                # A damaged copy of a healed event, open under the event's own id.
+                damaged = (open_entries(spark, cfg, before.dlq, before.resolutions)
+                           .where(F.col("key_kind") == F.lit(dlq.KEY_KIND_ID))
+                           .select("dlq_key", "event_id"))
+                res = res.unionByName(
+                    damaged.join(healed.select("event_id"), "event_id").join(there, "event_id")
+                    .withColumn("resolved_by", F.lit(dlq.RESOLVED_BY_VALID_COPY)))
+            res_rows = (res.select(
+                "dlq_key", "event_id", "resolved_to", "resolved_by",
                 F.lit(req.replay_id).alias("replay_id"),
                 F.lit(req.target).cast("int").alias("rules_version_used"),
                 F.lit(None).cast("string").alias("resolved_query_id"),
                 F.lit(None).cast("long").alias("resolved_batch_id"),
                 F.lit(started_at).cast("timestamp").alias("resolved_at")))
+            n_res = res_rows.count()
             res_now = spark.read.format("delta").load(cfg.resolutions_path)
             res_other = (res_rows.alias("n").join(res_now.alias("o"), "dlq_key")
                          .where(F.col("o.replay_id").isNull()
@@ -466,14 +517,16 @@ def run_replay(spark: SparkSession, cfg: SilverJobConfig, req: ReplayRequest, *,
         after_counts = table_counts(spark, cfg, after.silver, after.late, after.dlq,
                                     after.resolutions)
         counts = {**{f"after:{k}": v for k, v in after_counts.items()},
-                  "selected": before_counts["selected"], "passed": n_passed,
+                  "selected": before_counts["selected"], "passed": n_passed + n_copies,
                   "to_silver": n_passed - n_late, "to_late": n_late,
-                  "still_rejected": before_counts["selected"] - n_passed,
+                  "healed": n_healed, "duplicates": n_copies,
+                  "damaged_copies_resolved": n_res - n_passed - n_copies,
+                  "still_rejected": before_counts["selected"] - n_passed - n_copies,
                   "not_replayable_keyless": before_counts["not_replayable_keyless"],
                   "silver_inserted": s_ins, "late_inserted": l_ins,
                   "already_present": len(already),
                   "resolutions_inserted": r_ins,
-                  "resolutions_already_present": n_passed - r_ins}
+                  "resolutions_already_present": n_res - r_ins}
         _replays_row(spark, cfg, req, PHASE_COMPLETED, counts, q.committed, after,
                      now or datetime.now(UTC))
         hook("completed")
@@ -542,9 +595,10 @@ def main(argv: list[str] | None = None) -> int:
     code = EXIT_OK
     summary: dict[str, Any] = {}
     try:
-        summary = run_replay(spark, cfg, req,
+        known = known_schemas.load(BronzeJobConfig.from_env().checkpoint_path)
+        summary = run_replay(spark, cfg, req, schemas={n: k.schema for n, k in known.items()},
                              after_step=faults.step_hook("replay", req.replay_id))
-    except ReplayRefused as exc:
+    except (ReplayRefused, BronzeStartupError) as exc:
         log.error("replay refused", extra={"fields": {"replay_id": req.replay_id,
                                                       "error": str(exc)}})
         code = EXIT_REFUSED

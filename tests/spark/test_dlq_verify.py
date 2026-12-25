@@ -86,7 +86,9 @@ def test_verify_r8_r9_and_good_data_rejected(spark: SparkSession, tmp_path: Path
                               "R10c": "PASS", "R10d": "PASS", "R11": "PASS", "R12": "PASS",
                               "R14": "PASS",
                               "R15": "not checkable: the run has no bad copies (lake-wide: 0 "
-                                     "valid_copy resolutions consistent)"}
+                                     "valid_copy resolutions consistent)",
+                              "R16": "not checkable: the manifest does not say how the messages "
+                                     "lay in Kafka (before v8)"}
 
     assert (dl["phase3_batches"], dl["dlq_rows_for_run"], dl["dlq_total_rows"]) == (1, 0, 2)
     assert dl["versions_after_cut"] == {"silver": 0, "late": 0, "dlq": 0, "resolutions": 0}

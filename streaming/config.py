@@ -22,6 +22,9 @@ class BronzeJobConfig:
 
     bootstrap_servers: str = "kafka:29092"
     topic: str = "game-events"
+    # Asked once per start for the numbers in Avro messages (streaming/known_schemas.py); "" = no
+    # registry. The job goes on without an answer.
+    registry_url: str = ""
     starting_offsets: str = "earliest"     # only used when no checkpoint exists
     max_offsets_per_trigger: int = 50_000  # upper bound on rows per micro-batch
     fail_on_data_loss: bool = True         # stop if Kafka deleted unread data
@@ -60,6 +63,7 @@ class BronzeJobConfig:
         return cls(
             bootstrap_servers=get("KAFKA_BOOTSTRAP_SERVERS", d.bootstrap_servers),
             topic=get("TOPIC_NAME", d.topic),
+            registry_url=get("SCHEMA_REGISTRY_URL", d.registry_url),
             starting_offsets=get("STARTING_OFFSETS", d.starting_offsets),
             max_offsets_per_trigger=int(
                 get("MAX_OFFSETS_PER_TRIGGER", str(d.max_offsets_per_trigger))

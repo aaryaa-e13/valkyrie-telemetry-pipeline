@@ -16,7 +16,7 @@ from simulator import corrupt
 from simulator.events import GameEvent
 from streaming import gates
 from streaming import oracle_gates as og
-from tests.gates_corpus import CORPUS, corrupt_cases, corrupt_events, raw
+from tests.gates_corpus import CORPUS, CORPUS_V3, corrupt_cases, corrupt_events, raw
 
 NOW = datetime.now(UTC)
 TOPIC = "game-events"
@@ -29,10 +29,10 @@ def _verdict(message: object, offset: int = 1, version: int = 1,
                        rules_version=version)
 
 
-@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("version", [1, 2, 3])
 def test_the_corpus(version: int) -> None:
     for off, msg, keyed, reason, reasons, flags in CORPUS:
-        if version == 2 and off == 26:            # v2 accepts region SEA (replay demo)
+        if version >= 2 and off == 26:            # v2 accepts region SEA (replay demo)
             reason, reasons = None, []
         v = _verdict(msg, off, version)
         assert (v.keyed, v.reason_code, list(v.reasons), list(v.flags)) == (
@@ -43,6 +43,24 @@ def test_the_corpus(version: int) -> None:
             assert v.dlq_key == f"id:{v.event_id}" and v.key_kind == "event_id"
         else:
             assert v.dlq_key == f"off:{TOPIC}/0/{off}" and v.key_kind == "offset"
+
+
+@pytest.mark.parametrize("version", [1, 2, 3])
+def test_the_corpus_of_rules_version_3(version: int) -> None:
+    for off, msg, before, after in CORPUS_V3:
+        v = _verdict(msg, off, version)
+        assert (v.reason_code, list(v.flags)) == (after if version == 3 else before), (off, v)
+        assert v.keyed, off
+
+
+def test_an_avro_message_that_gave_no_event() -> None:
+    for version in og.RULES_VERSIONS:
+        for error in ("unknown_schema_id", "bad_avro"):
+            v = og.classify(None, topic=TOPIC, partition=0, offset=5, ingest_time=NOW,
+                            rules_version=version, decode_error=error)
+            assert (v.reason_code, v.dlq_key) == (error, f"off:{TOPIC}/0/5")
+            assert v.reasons == (error, "missing_event_id", "bad_event_time",
+                                 "missing_required_field")
 
 
 def test_independence_imports_nothing_but_the_standard_library() -> None:
@@ -57,14 +75,19 @@ def test_independence_imports_nothing_but_the_standard_library() -> None:
 def test_the_rule_data_matches_the_job_and_the_simulator() -> None:
     """A drift detector only: the three-way test is what proves the behaviour."""
     for name in ("EVENT_TYPES", "ENVELOPE", "REQUIRED_BY_TYPE", "TYPE_FIELDS", "TEAMS",
-                 "REGIONS", "HARD_CODES", "SOFT_CODES", "SCHEMA_VERSIONS"):
+                 "REGIONS", "HARD_CODES", "SOFT_CODES", "SCHEMA_VERSIONS", "MAX_KEY", "MAX_GOLD",
+                 "RULES_VERSIONS"):
         assert getattr(og, name) == getattr(gates, name), name
     assert og.EVENT_TIME_FLOOR == gates.EVENT_TIME_FLOOR
+    assert gates.KEY_FIELDS == og.KEYS
     assert timedelta(seconds=gates.FUTURE_TOLERANCE_S) == og.FUTURE_TOLERANCE
     assert (og.PATCH_RE.pattern, og.PLAYER_RE.pattern) == (gates.PATCH_PATTERN,
                                                            gates.PLAYER_PATTERN)
-    for name in ("ENVELOPE", "REQUIRED_BY_TYPE", "TYPE_FIELDS", "HARD_CODES", "SOFT_CODES"):
+    for name in ("ENVELOPE", "REQUIRED_BY_TYPE", "TYPE_FIELDS", "SOFT_CODES"):
         assert getattr(corrupt, name) == getattr(og, name), name
+    # Its damaged JSON cannot give the others.
+    others = {*corrupt.AVRO_RESULT.values(), "not_storable"}
+    assert tuple(c for c in og.HARD_CODES if c not in others) == corrupt.HARD_CODES
 
 
 # --- three-way test, part 1: corrupt.py's prediction == verify's gates ------------------
@@ -141,6 +164,20 @@ def test_field_conversion(text: str, field: str, want: object) -> None:
     ("2026-11-27 10:00:00.123Z", None),
     ("2026-02-30T10:00:00.000Z", None),                        # not a date
     ("2026-11-27T10:00:00.1234Z", None),
+    ("9999-12-31T23:59:59.999Z", datetime(9999, 12, 31, 23, 59, 59, 999000, tzinfo=UTC)),
+    ("9999-12-31T23:59:59.999-01", None),                      # the year 10000 in UTC
+    ("+10000-02-29T00:00:00.000Z", None),
+    ("10000-01-01T00:00:00.000Z", None),                       # Spark wants the plus sign
+    ("+10000-01-01T00:00:00.000+01", datetime(9999, 12, 31, 23, tzinfo=UTC)),
+    ("+002026-01-02T03:04:05.006Z", datetime(2026, 1, 2, 3, 4, 5, 6000, tzinfo=UTC)),
+    ("+2026-01-02T03:04:05.006Z", None),                       # a sign wants 5 digits
+    ("+999999-01-01T00:00:00.000Z", None),
+    ("0001-01-01T00:00:00.000Z", datetime.min.replace(tzinfo=UTC)),
+    ("0001-01-01T00:00:00.000+01", None),
+    ("0000-12-31T23:30:00.000-01", datetime(1, 1, 1, 0, 30, tzinfo=UTC)),
+    ("0000-02-29T00:00:00.000Z", None), ("-0001-01-01T00:00:00.000Z", None),
+    ("2026-01-02T03:04:05.006-1800", datetime(2026, 1, 2, 21, 4, 5, 6000, tzinfo=UTC)),
+    ("2026-01-02T03:04:05.006+1801", None), ("2026-01-02T03:04:05.006+0160", None),
     (None, None),
 ])
 def test_event_time_format(text: str | None, want: datetime | None) -> None:
@@ -164,4 +201,4 @@ def test_blank_means_spaces_only_as_spark_trim() -> None:
 
 def test_unknown_rules_version_is_refused() -> None:
     with pytest.raises(ValueError, match="unknown rules version"):
-        og.hard_reasons(og.parse("{}"), 3)
+        og.hard_reasons(og.parse("{}"), 4)

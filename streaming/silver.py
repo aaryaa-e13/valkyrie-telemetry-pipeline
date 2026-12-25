@@ -94,9 +94,9 @@ from pyspark.sql.types import (
 from common import delta_log
 from streaming import dlq, faults, gates
 from streaming import log_protection as lp
-from streaming.bronze import table_has_data, table_txn_version
+from streaming.bronze import add_missing_columns, table_has_data, table_txn_version
 from streaming.config import SilverJobConfig
-from streaming.schemas import EVENT_JSON_SCHEMA
+from streaming.schemas import EVENT_JSON_SCHEMA, NEW_EVENT_FIELDS, RAW_BYTES, SCHEMA_ID
 from streaming.silver_merge import merge_bounds, merge_condition
 from streaming.start_guard import BronzeStartupError, decide, read_checkpoint_state
 from streaming.watermark import (
@@ -115,6 +115,7 @@ PARTITION_COLUMN = "event_date"
 APPEND_ONLY_PROPERTY = "delta.appendOnly"
 ORDER_KEY = ("kafka_topic", "kafka_partition", "kafka_offset")
 EVENT_COLUMNS = tuple(f.name for f in EVENT_JSON_SCHEMA.fields)
+NEW_EVENT_COLUMNS = tuple(f.name for f in NEW_EVENT_FIELDS)
 LINEAGE_COLUMNS = ("kafka_key", "kafka_topic", "kafka_partition", "kafka_offset",
                    "kafka_timestamp")
 MERGE_VIEW = "valkyrie_silver_batch"
@@ -191,7 +192,7 @@ REPLAY_FIELDS = (StructField("origin", StringType(), True),
                  StructField("replay_id", StringType(), True))
 REASON, REASONS = "_reason", "_reasons"            # internal plan columns, never written
 # Carried in the plan for the DLQ rows; never written to silver or late.
-PLAN_EXTRA = (REASON, REASONS, "raw_value", "ingest_date")
+PLAN_EXTRA = (REASON, REASONS, "raw_value", "ingest_date", RAW_BYTES.name, SCHEMA_ID.name)
 INTERNAL_COLUMNS = (LATE_FLAG, *PLAN_EXTRA)
 
 class SilverStartupError(BronzeStartupError):
@@ -295,7 +296,7 @@ def with_gates(df: DataFrame, rules_version: int) -> DataFrame:
     """Bronze rows + the hard-rule result (REASON, REASONS) and the soft flags."""
     return (df.withColumn(REASON, gates.reason_code(rules_version))
             .withColumn(REASONS, gates.reasons(rules_version))
-            .withColumn(QUALITY_FLAGS.name, gates.flags()))
+            .withColumn(QUALITY_FLAGS.name, gates.flags(rules_version)))
 
 
 def dedupe_in_batch(df: DataFrame) -> DataFrame:
@@ -322,6 +323,7 @@ def to_silver_rows(df: DataFrame, query_id: str, batch_id: int,
         F.lit(query_id).alias("silver_query_id"),
         F.lit(batch_id).cast("long").alias("silver_batch_id"),
         F.lit(inserted_at).cast("timestamp").alias("silver_inserted_at"),
+        *NEW_EVENT_COLUMNS,
         *[F.col(c) for c in keep],
     )
 
@@ -329,15 +331,15 @@ def to_silver_rows(df: DataFrame, query_id: str, batch_id: int,
 def _base_silver_schema(bronze_df: DataFrame) -> StructType:
     shape = to_silver_rows(bronze_df.limit(0), "q", 0, datetime(2026, 1, 1, tzinfo=UTC))
     return StructType([StructField(f.name, f.dataType, True, f.metadata)
-                       for f in shape.schema.fields])
+                       for f in shape.schema.fields if f.name not in NEW_EVENT_COLUMNS])
 
 
 def silver_schema(bronze_df: DataFrame) -> StructType:
     """Silver schema derived from bronze's, every column nullable (like bronze, D2.2),
-    plus Phase 3's quality_flags and slice 3's origin/replay_id at the end (where
-    ALTER ADD COLUMNS puts them)."""
+    plus Phase 3's quality_flags, slice 3's origin/replay_id and Phase 5's assists at the
+    end (where ALTER ADD COLUMNS puts them)."""
     return StructType([*_base_silver_schema(bronze_df).fields, QUALITY_FLAGS,
-                       *REPLAY_FIELDS])
+                       *REPLAY_FIELDS, *NEW_EVENT_FIELDS])
 
 
 def late_schema(bronze_df: DataFrame) -> StructType:
@@ -423,22 +425,6 @@ def _ensure_table(spark: SparkSession, path: str, schema: StructType,
         raise SilverStartupError(f"{what} table {path}: " + "; ".join(problems))
 
 
-def _add_missing_columns(spark: SparkSession, path: str, schema: StructType,
-                         what: str, why: str) -> None:
-    """ALTER TABLE ADD COLUMNS for the schema's columns the table lacks (nullable).
-
-    Scalar adds on an append-only table: VERIFIED (D2.4); array/map adds: VERIFIED
-    (slice 0, P2). Logged as WARNING "upgrade"."""
-    have = set(spark.read.format("delta").load(path).columns)
-    missing = [f for f in schema.fields if f.name not in have]
-    if not missing:
-        return
-    cols = ", ".join(f"`{f.name}` {f.dataType.simpleString().upper()}" for f in missing)
-    spark.sql(f"ALTER TABLE delta.`{path}` ADD COLUMNS ({cols})")
-    log.warning(f"upgrade: {what} columns added ({why})", extra={"fields": {
-        "table_path": path, "columns": [f.name for f in missing]}})
-
-
 def ensure_silver_tables(spark: SparkSession, cfg: SilverJobConfig) -> None:
     """Create/check silver (partitioned by event_date), control, late, and Phase 3's
     dead-letter, resolutions and replays tables (not partitioned; all append-only).
@@ -448,22 +434,23 @@ def ensure_silver_tables(spark: SparkSession, cfg: SilverJobConfig) -> None:
       * slice 4: control's slice 4 columns; the late table for an existing silver;
       * Phase 3: control's Phase 3 columns; `quality_flags` on silver and late; the
         DLQ, resolutions and replays tables for an existing silver;
-      * slice 3: `origin` and `replay_id` on silver and late (D3.8).
+      * slice 3: `origin` and `replay_id` on silver and late (D3.8);
+      * Phase 5: `assists` on silver and late; the Avro bytes on the DLQ (D5.4).
     """
     from delta.tables import DeltaTable
 
     bronze = spark.read.format("delta").load(cfg.bronze_path)
     _ensure_table(spark, cfg.table_path, silver_schema(bronze), PARTITION_COLUMN, "silver")
-    _add_missing_columns(spark, cfg.table_path, silver_schema(bronze), "silver",
-                         "Phase 3 / slice 3 replay")
+    add_missing_columns(spark, cfg.table_path, silver_schema(bronze), "silver",
+                        "Phase 3 / slice 3 replay / Phase 5")
     control_had_rows = table_has_data(spark, cfg.control_path)
     _ensure_table(spark, cfg.control_path, CONTROL_SCHEMA, None, "silver control")
-    _add_missing_columns(spark, cfg.control_path, CONTROL_SCHEMA, "control",
-                         "slice 4 D2.4 / Phase 3")
+    add_missing_columns(spark, cfg.control_path, CONTROL_SCHEMA, "control",
+                        "slice 4 D2.4 / Phase 3")
     late_existed = DeltaTable.isDeltaTable(spark, cfg.late_path)
     _ensure_table(spark, cfg.late_path, late_schema(bronze), None, "silver late")
-    _add_missing_columns(spark, cfg.late_path, late_schema(bronze), "late",
-                         "Phase 3 / slice 3 replay")
+    add_missing_columns(spark, cfg.late_path, late_schema(bronze), "late",
+                        "Phase 3 / slice 3 replay / Phase 5")
     if not late_existed and control_had_rows:
         log.warning("upgrade: late table created for an existing silver (slice 4, D2.4); "
                     "earlier batches had no watermark", extra={"fields": {
@@ -473,6 +460,7 @@ def ensure_silver_tables(spark: SparkSession, cfg: SilverJobConfig) -> None:
                                (cfg.replays_path, dlq.REPLAYS_SCHEMA, "replays")):
         existed = DeltaTable.isDeltaTable(spark, path)
         _ensure_table(spark, path, schema, None, what)
+        add_missing_columns(spark, path, schema, what, "Phase 5")
         if not existed and control_had_rows:
             log.warning(f"upgrade: {what} table created for an existing silver (Phase 3)",
                         extra={"fields": {"table_path": path}})
@@ -800,6 +788,7 @@ def _to_dlq(df: DataFrame, keyed: bool, plan: BatchPlan, ingest_time: str) -> Da
         (F.timestamp_micros(F.lit(plan.wm_us)) if plan.wm_us is not None
          else F.lit(None).cast("timestamp")).alias("watermark_used"),
         F.lit(plan.in_snapshot).alias("in_initial_snapshot"),
+        RAW_BYTES.name, SCHEMA_ID.name,
     )
 
 
@@ -814,10 +803,17 @@ class DlqResult:
     ms: int = 0
 
 
+def dated(lo: date, hi: date) -> Column:
+    """The table's partitions from lo to hi. The dates go in as texts: PySpark writes a date before
+    the year 1000 without its zeros, and Java refuses that."""
+    return F.col(PARTITION_COLUMN).between(F.lit(lo.isoformat()).cast("date"),
+                                           F.lit(hi.isoformat()).cast("date"))
+
+
 def _in_accepted(spark: SparkSession, cfg: SilverJobConfig, lo: date, hi: date) -> DataFrame:
     """Event ids in S (pruned to [lo, hi], as D2.3) or L (whole; small)."""
     s = (spark.read.format("delta").load(cfg.table_path)
-         .where(F.col(PARTITION_COLUMN).between(F.lit(lo), F.lit(hi))).select("event_id"))
+         .where(dated(lo, hi)).select("event_id"))
     return s.union(spark.read.format("delta").load(cfg.late_path).select("event_id"))
 
 
@@ -918,7 +914,7 @@ def write_late(spark: SparkSession, cfg: SilverJobConfig, plan: BatchPlan) -> La
     lo, hi = merge_bounds(plan.split.late_min_date, plan.split.late_max_date,
                           cfg.dedupe_horizon_days)
     in_silver = (spark.read.format("delta").load(cfg.table_path)
-                 .where(F.col(PARTITION_COLUMN).between(F.lit(lo), F.lit(hi))))
+                 .where(dated(lo, hi)))
     late_rows = plan.rows.where(F.col(LATE_FLAG) & F.col(REASON).isNull())
     cols = _target_columns(plan.rows, tuple(f.name for f in LATE_EXTRA_FIELDS))
     src = (_classify(late_rows, in_silver)
@@ -1008,7 +1004,7 @@ def _batch_rows(spark: SparkSession, path: str, plan: BatchPlan, lo: date | None
     Silver is pruned to the batch's own on-time dates (`lo`, `hi`): its rows have them."""
     df = spark.read.format("delta").load(path)
     if lo is not None and hi is not None:
-        df = df.where(F.col(PARTITION_COLUMN).between(F.lit(lo), F.lit(hi)))
+        df = df.where(dated(lo, hi))
     return (df.where((F.col("silver_query_id") == F.lit(plan.query_id))
                      & (F.col("silver_batch_id") == F.lit(plan.batch_id))
                      & F.col("origin").isNull())

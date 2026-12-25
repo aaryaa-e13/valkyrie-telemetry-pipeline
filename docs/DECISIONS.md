@@ -4601,3 +4601,47 @@ its own evidence, it fired within its waiting time plus 60 s, it cleared after t
 - **Checked by a prediction:** if that is the reason, it clears by itself 10 minutes after the last step, at 23:56:10 UTC. It ended at 23:55:20. The reason holds, my time was 50 s wrong: what counts is the clone's last "0", noted at 23:45:20, and not the step after it.
 - **Not changed.** Only somebody who starts the monitoring from a second folder sees this. A name of its own per folder would allow two Prometheus on the same port. It stands in the README's limits.
 - **`make monitor-status` can show an alert that is over,** for up to 5 minutes after a restart of Prometheus, because it reads the last known value.
+
+## Phase 5: Avro, a schema registry, and a schema that changes
+
+### D5.1 Slice 5.0a: what the review of Phase 8 asked for (2026-12-25)
+- **Kafka and Spark's page answer on this laptop only.** Their ports are bound to 127.0.0.1. Before, anybody in the same network could write into the topic. Kafka's container was made new once for this; its volume stayed. The topic's
+  ID, all offsets and the settings are the same before and after. From WSL's own network address both ports refuse.
+- **A lease's owner that has ended but is not cleared away counts as gone.** Such a process (a "zombie") still has its number, so `make replay` thought its owner was alive and refused for ever. Its state is now read as well.
+- **Three alert rules got a test at their edge.** The mentor broke 26 rules and 3 stayed green: both leases held at once; 2 late rows for 19 on time; `valkyrie:released` at 1,799, 1,800 and 1,801 s. With each rule broken on purpose, its test is red.
+- **Gold's container has ended either way.** Newer Docker versions pass the stop signal on, so our own rule never gets its turn. The test accepts both ways, and a third case with SIGKILL holds only through our rule.
+- **`make venv` updates a folder that has an environment** (`uv venv --allow-existing`, all three).
+- **"Recovers" has a better question, for the next run only:** the oldest message waits at most 30 s again, within 180 s of the restart. Measured first, on last night's 318 moments without a kill: the new question misses none, the old
+  one 3.1 %. The three kills of that night would have needed 94.8, 89.2 and 95.2 s. That night's result stays "missed".
+
+### D5.3 Slice 5.1: the registry, and how an event lies in Kafka (2026-12-25)
+- **Karapace 6.2.4** (Apache licence, 114 to 128 MiB here) in place of Confluent's registry. It speaks the same protocol, so a change back is one image. It runs only while something is sent or the job starts, and keeps its schemas in Kafka.
+- **An Avro message is: a zero byte, the schema's number (4 bytes), the event.** JSON never starts with a zero byte, so both can lie in the same topic, and no old message has to be converted. The simulator sends Avro unless told otherwise.
+- **git holds the schemas** (`common/schemas`), and only `python -m common.registry register` puts them into the registry. The simulator asks for a number and registers nothing: a producer that registers what it sends would make the rule worthless.
+- **The rule is FULL_TRANSITIVE:** every version can read what every other one wrote, because old and new messages lie mixed for as long as Kafka keeps them. The price: only optional fields can come or go.
+- **What the events are does not depend on the format.** The same seed gives the same events, checked byte by byte.
+
+### D5.4 Slice 5.2: the job reads both, and a number it does not know can be healed (2026-12-25)
+- **The job asks the registry once, when it starts,** and keeps number, schema and fingerprint in a file beside its checkpoint. While it runs it needs no registry, and a dead one never stops it. Without an answer at its start it goes on with
+  the file.
+- **A number whose schema is another one now is refused** (exit 2, nothing written). That happens when a registry loses its memory and gives the numbers anew. Reading on would give wrong values without any error.
+- **An unknown number is a dead letter, `unknown_schema_id`,** with its bytes. After a restart that knows the number, `make replay` reads it again and puts the event where its watermark says. So the right order is: register, restart the job, then
+  send. The wrong order costs a replay and loses nothing.
+- **Bytes that are not what their number says are `bad_avro`.** Avro has no checksum: cut or strange bytes can still give an "event". So the job writes each event back into bytes and compares. A message that says "a text of 2 GB follows"
+  must not take that memory: the library's limits stand at 1 MiB.
+- **Bronze keeps the bytes and the number, and the event as JSON text in `raw_value`.** Everything after bronze goes on reading JSON. Four new columns: `assists`, `raw_bytes`, `schema_id` and `decode_error`. The plan had two; without the last one nobody could tell "unknown number" from "broken" later.
+- **Verify reads the bytes with another library** (fastavro, not Spark's) and compares every event of the run: rule R16.
+
+### D5.5 Slice 5.3: rules version 3, what the warehouse cannot hold (2026-12-25)
+- **One new last rule, `not_storable`:** a NUL character in a text, a key over 200 characters, gold over 10^12. Before, such an event passed every check, and then the warehouse's loader refused the whole load (D6.2, F3).
+  Now one event waits as a dead letter, and the rest is loaded.
+- **The fourth value, a time outside the years 1 to 9999, is `bad_event_time`, and under every rules version.** The plan had it in the new rule. But the tests showed that such a message does not reach any rule: it ends the job (WHAT_BROKE). So it is refused where the
+  message is read, the same for JSON and Avro.
+- **It is the last rule,** so a message that was refused before keeps its old reason.
+- **For new messages only.** The live job stays on version 1 until the owner changes it (`QUALITY_RULES_VERSION`). The loader keeps its own check: events accepted under the old rules are still there.
+- **The limits stand in two files,** the job's and the loader's, because neither may import the other. A test compares them.
+
+### D5.6 Slice 5.4: version 2, `assists` (2026-12-25)
+- **`kill` gets `assists`: how many players helped.** Optional and empty by default, so version 1 stays readable and an old reader is not disturbed.
+- **It goes to silver and no further.** The warehouse's loader names the column that it does not know and goes on.
+- **Version 2 events need rules version 3.** Under versions 1 and 2 the old rule `unsupported_schema_version` refuses them, as it should.

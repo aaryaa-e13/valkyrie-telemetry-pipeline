@@ -174,6 +174,9 @@ services:
       SPARK_NMT: ${SPARK_NMT:-}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       TOPIC_NAME: ${TOPIC_NAME:-game-events}
+      # Asked once per start: which number means which schema (streaming/known_schemas.py). The job
+      # goes on without an answer.
+      SCHEMA_REGISTRY_URL: http://schema-registry:8081
       TRIGGER_INTERVAL: ${TRIGGER_INTERVAL:-10 seconds}
       MAX_OFFSETS_PER_TRIGGER: ${MAX_OFFSETS_PER_TRIGGER:-50000}
       BRONZE_PATH: /data/lake/bronze/game_events
@@ -189,6 +192,8 @@ services:
       SILVER_CHECKPOINT_PATH: /data/checkpoints/silver
       SILVER_STATUS_PATH: /data/status/silver.json
       DEDUPE_HORIZON_DAYS: ${DEDUPE_HORIZON_DAYS:-7}
+      # The quality rules (streaming/gates.py). A new version holds for new messages only.
+      QUALITY_RULES_VERSION: ${QUALITY_RULES_VERSION:-1}
       # Watermark W in seconds (D2.4). Fixed per silver query id: start-up refuses a
       # different W; changing it needs a silver checkpoint reset.
       WATERMARK_DELAY_S: ${WATERMARK_DELAY_S:-60}
@@ -276,6 +281,7 @@ services:
       SPARK_DRIVER_MEMORY: ${SPARK_BATCH_DRIVER_MEMORY:-1g}
       SPARK_LOCAL_DIRS: /tmp/spark-local
       BRONZE_PATH: /data/lake/bronze/game_events
+      BRONZE_CHECKPOINT_PATH: /data/checkpoints/bronze   # the schemas that the job knows
       SILVER_PATH: /data/lake/silver/game_events
       SILVER_CONTROL_PATH: /data/lake/_control/silver_batches
       SILVER_LATE_PATH: /data/lake/silver/late_events

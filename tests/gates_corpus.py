@@ -5,11 +5,14 @@ implementations must give exactly these rows:
   * the job's gates (Spark): tests/spark/test_dlq.py;
   * verify's own gates (stdlib, R11/R14): tests/unit/test_oracle_gates.py.
 Moved here from test_dlq.py in Phase 3 slice 2 (rows 45+ added for the slice 2 kinds).
+Phase 5 (D5.5): CORPUS_V3, what rules version 3 changes, and `odd_messages`, random messages on
+which the two must agree (tests/spark/test_avro.py).
 """
 
 from __future__ import annotations
 
 import json
+import random
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -64,6 +67,7 @@ def half(d: dict[str, Any]) -> str:
 
 FUTURE = datetime.now(UTC) + timedelta(days=2)
 # (offset, message, keyed, reason_code, reasons, flags)
+FAR = "+10000-01-01T00:00:00.000Z"
 CORPUS: list[tuple[int, Any, bool, str | None, list[str], list[str]]] = [
     (1, ev("good"), True, None, [], []),
     (2, ev("g-start", kind="match_start"), True, None, [], []),
@@ -135,9 +139,79 @@ CORPUS: list[tuple[int, Any, bool, str | None, list[str], list[str]]] = [
      ["missing_required_field"], []),           # an absent parse field: keyless
     (55, "{}", False, "missing_event_id", ["missing_event_id", "bad_event_time",
                                            "missing_required_field"], []),  # an object
+    # --- times at the calendar's ends: the first five ended the job before Phase 5 ---------
+    (57, ev("t1", event_time=FAR), False, "bad_event_time", ["bad_event_time"], []),
+    (58, ev("t2", event_time="+999999-01-01T00:00:00.000Z"), False, "bad_event_time",
+     ["bad_event_time"], []),
+    (59, ev("t3", event_time="0000-12-31T23:59:59.999Z"), False, "bad_event_time",
+     ["bad_event_time"], []),
+    (60, ev("t4", event_time="9999-12-31T23:59:59.999Z"), True, None, [], ["future_event_time"]),
+    (61, ev("t5", event_time="0001-01-03T00:00:00.000Z"), True, "event_time_implausible",
+     ["event_time_implausible"], []),
     (56, ev("h5b", event_type=7), True, "unknown_event_type", ["unknown_event_type"],
      []),                                       # a number in a string field is its text
 ]
+
+
+GOOD: tuple[str | None, list[str]] = (None, [])
+UNSTORABLE: tuple[str | None, list[str]] = ("not_storable", [])
+OLD_SCHEMA: tuple[str | None, list[str]] = ("unsupported_schema_version", [])
+# (offset, message, (reason_code, flags) under rules versions 1 and 2, the same under 3)
+CORPUS_V3: list[tuple[int, Any, tuple[str | None, list[str]], tuple[str | None, list[str]]]] = [
+    (101, ev("n\0ul"), GOOD, UNSTORABLE),
+    (102, ev("v1", item_id="it\0"), GOOD, UNSTORABLE),             # any text, not only keys
+    (103, ev("k" * 200), GOOD, GOOD),
+    (104, ev("k" * 201), GOOD, UNSTORABLE),
+    (105, ev("\U0001f642" * 200), GOOD, GOOD),                      # characters, not bytes
+    (106, ev("v2", item_id="i" * 201), GOOD, GOOD),                 # no key
+    (107, ev("v3", gold=10**12), GOOD, GOOD),
+    (108, ev("v4", gold=10**12 + 1), GOOD, UNSTORABLE),
+    (111, ev("v7", kind="kill", schema_version=2, assists=3), OLD_SCHEMA, GOOD),
+    (112, ev("v8", kind="kill", schema_version=2, assists=None), OLD_SCHEMA, GOOD),
+    (113, ev("v9", schema_version=2, assists=1), OLD_SCHEMA, (None, ["unexpected_field"])),
+    (114, ev("v10", assists=1), GOOD, (None, ["unexpected_field"])),
+    (115, ev("v11", kind="kill", assists="1"), GOOD, GOOD),          # a text is no number: NULL
+    (116, ev("v12", gold=-1, item_id="\0"), ("out_of_range", []), ("out_of_range", [])),
+]
+
+ODD_TEXTS = [None, "", " ", "a\0b", "x" * 200, "x" * 201, "\U0001f642" * 201, "p_000001", "p_1",
+             "blue", "red", "EUW", "SEA", "14.3", "14.3.1", "kill", "match_end", "h\u00e9", 7]
+ODD_NUMBERS = [None, 0, -1, 1, 2, 3, 10**12, 10**12 + 1, 2**31, 2**63 - 1, 2**63, "7", 7.5, True]
+ODD_TIMES = [None, "", "2026-11-19T12:00:00.000Z", "2026-11-19 12:00:00", FAR,
+             "+10000-02-29T00:00:00.000Z", "+10001-02-29T00:00:00.000Z",
+             "10000-01-01T00:00:00.000Z", "9999-12-31T23:59:59.999Z",
+             "9999-12-31T23:59:59.999-01", "0001-01-01T00:00:00.000Z",
+             "0001-01-01T00:00:00.000+01", "0000-01-01T00:00:00.000Z",
+             "-0001-01-01T00:00:00.000Z", "2019-12-31T23:59:59.999Z",
+             "2020-01-01T00:00:00.000Z", "2020-01-01T00:59:00.000+01",
+             "+294246-12-31T23:59:59.999Z", "+294247-01-01T00:00:00.000Z",
+             "+294248-01-01T00:00:00.000Z", "+999999-01-01T00:00:00.000Z",
+             "+99999999999999999999-01-01T00:00:00.000Z", "-290307-01-01T00:00:00.000Z",
+             "-290308-01-01T00:00:00.000Z", "-999999-01-01T00:00:00.000Z",
+             "0000-02-29T00:00:00.000Z", "-0001-02-29T00:00:00.000Z", "-0000-01-01T00:00:00.000Z",
+             "+002026-01-02T03:04:05.006Z", "+2026-01-02T03:04:05.006Z",
+             "+10000-01-01T00:00:00.000+01", "2026-01-02T03:04:05.006-1800",
+             "2026-01-02T03:04:05.006+1801", "2026-01-02T03:04:05.006+19",
+             "2026-01-02T03:04:05.006+0160", "2026-01-02T03:04:05.006+01:00",
+             "2026-01-02T03:04:05.006-00", 7]
+
+
+def odd_messages(seed: int, n: int) -> list[str]:
+    """Events with one to three fields replaced by odd values, as JSON texts."""
+    rnd = random.Random(seed)
+    kinds = ["item_purchase", "kill", "champion_pick", "match_end", "match_start"]
+    out = []
+    for i in range(n):
+        d = ev(f"odd-{seed}-{i}", kind=rnd.choice(kinds), schema_version=rnd.choice([1, 2]))
+        for name in rnd.sample([*d, "assists"], rnd.randint(1, 3)):
+            pool: list[Any] = ODD_TEXTS
+            if name == "event_time":
+                pool = ODD_TIMES
+            elif name in ("schema_version", "match_seq", "gold", "duration_s", "assists"):
+                pool = ODD_NUMBERS
+            d[name] = rnd.choice(pool)
+        out.append(json.dumps(d))
+    return out
 
 
 # --- every corrupt.py kind on every type it applies to (three-way test) -------------------

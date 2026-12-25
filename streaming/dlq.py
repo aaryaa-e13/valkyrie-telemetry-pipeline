@@ -7,10 +7,13 @@ Three append-only Delta tables (`delta.appendOnly=true`, like bronze, silver and
     - `id:<event_id>`                        keyed rows (key_ok true; hard rules H4-H10)
     - `off:<topic>/<partition>/<offset>`     keyless rows (no usable id or time)
   It is the MERGE key, so a NULL never reaches an ON clause (the D2.3 NULL hazard).
+  Phase 5: `raw_bytes` and `schema_id` keep an Avro message that did not decode (D5.4).
 * resolutions (`_control/dlq_resolutions`): one row per DLQ entry whose decision was
   changed (replay, slice 3; a later valid copy, Phase 4 slice 5b, D3.1 / D4.5: the stream
   writes it in the batch that accepted the copy). Insert-if-absent on `dlq_key`, so an
-  entry resolves at most once.
+  entry resolves at most once. A keyless entry resolves only if its reason is
+  `unknown_schema_id`: a replay decodes it once the number is known (D5.4). If its event was
+  there already, `resolved_by` is `duplicate`, and no row was written.
 * replays (`_control/replays`): the replay audit trail (slice 3). Created now so the
   schema is fixed before any writer exists.
 
@@ -37,6 +40,8 @@ from pyspark.sql.types import (
     StructType,
     TimestampType,
 )
+
+from streaming.schemas import RAW_BYTES, SCHEMA_ID, UNKNOWN_SCHEMA_ID
 
 if TYPE_CHECKING:
     from pyspark.sql import Column, DataFrame, SparkSession
@@ -67,6 +72,7 @@ DLQ_SCHEMA = StructType([
     StructField("dlq_inserted_at", TimestampType(), True),
     StructField("watermark_used", TimestampType(), True),
     StructField("in_initial_snapshot", BooleanType(), True),
+    RAW_BYTES, SCHEMA_ID,                                  # Phase 5, at the end (ALTER)
 ])
 DLQ_COLUMNS: tuple[str, ...] = tuple(f.name for f in DLQ_SCHEMA.fields)
 
@@ -74,7 +80,7 @@ RESOLUTIONS_SCHEMA = StructType([
     StructField("dlq_key", StringType(), True),
     StructField("event_id", StringType(), True),
     StructField("resolved_to", StringType(), True),        # silver | late
-    StructField("resolved_by", StringType(), True),        # replay | valid_copy (Phase 4)
+    StructField("resolved_by", StringType(), True),        # RESOLVED_BY_*
     StructField("replay_id", StringType(), True),
     StructField("rules_version_used", IntegerType(), True),
     StructField("resolved_query_id", StringType(), True),
@@ -98,6 +104,7 @@ REPLAYS_SCHEMA = StructType([
 
 RESOLUTIONS_COLUMNS: tuple[str, ...] = tuple(f.name for f in RESOLUTIONS_SCHEMA.fields)
 RESOLVED_BY_REPLAY, RESOLVED_BY_VALID_COPY = "replay", "valid_copy"
+RESOLVED_BY_DUPLICATE = "duplicate"                        # Phase 5 (D5.4)
 
 DLQ_VIEW = "valkyrie_dlq_batch"
 RESOLUTIONS_VIEW = "valkyrie_resolutions_batch"
@@ -117,6 +124,16 @@ def dlq_key(keyed: Column) -> Column:
                       F.col("kafka_offset").cast("string"))
     return F.when(keyed, F.concat(F.lit("id:"), F.col("event_id"))).otherwise(
         F.concat(F.lit("off:"), off))
+
+
+def healing() -> Column:
+    """Entries that may decode by now: their schema number was unknown (D5.4)."""
+    return F.col("reason_code") == F.lit(UNKNOWN_SCHEMA_ID)
+
+
+def replayable() -> Column:
+    """Entries that a replay may resolve."""
+    return (F.col("key_kind") == F.lit(KEY_KIND_ID)) | healing()
 
 
 def open_keyed_ids(spark: SparkSession, dlq_path: str, resolutions_path: str) -> DataFrame:

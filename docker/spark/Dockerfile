@@ -50,6 +50,21 @@ RUN bash /tmp/fetch_jars.sh "$DELTA_PACKAGE" delta "$DELTA_EXCLUDES"
 ARG JACKSON_JDK8_PACKAGE=com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.21.2
 RUN bash /tmp/fetch_jars.sh "$JACKSON_JDK8_PACKAGE" jackson && rm /tmp/fetch_jars.sh
 
+# Avro for the job (Phase 5, D5.4): from_avro and to_avro. Must match the Spark version exactly; it
+# writes and reads with the avro jar that Spark already ships.
+COPY docker/spark/fetch_jars.sh /tmp/fetch_jars.sh
+ARG SPARK_AVRO_PACKAGE=org.apache.spark:spark-avro_2.13:4.1.4
+RUN bash /tmp/fetch_jars.sh "$SPARK_AVRO_PACKAGE" avro && rm /tmp/fetch_jars.sh
+
+# Avro for verify: another library than the job's.
+COPY requirements/spark-verify.txt requirements/spark-verify.txt
+COPY docker/spark/pip_gate.py /tmp/pip_gate.py
+RUN pip install -r requirements/spark-verify.txt \
+    && cat requirements/spark.txt requirements/spark-verify.txt > /tmp/all.txt \
+    && python /tmp/pip_gate.py /tmp/all.txt --expect pyspark==4.1.4 \
+    && pip freeze > /opt/valkyrie/pip-freeze.txt \
+    && rm /tmp/pip_gate.py /tmp/all.txt
+
 # Integrity gate: every added jar must match the committed SHA-256 lock (Ivy does
 # not verify checksums). Fails on a mismatch, an unlisted jar or a missing jar.
 # JARS_LOCK_VERIFY=0 is ONLY for `make jars-lock` (separate image tag); such an

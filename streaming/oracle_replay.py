@@ -24,6 +24,11 @@ Slice 3 plan, section 6.1:
           resolutions commit between the cuts carries userMetadata "replay:<id>"
     R12i  all cuts (Phase 3 control rows and completed replays) are totally ordered
 
+Phase 5 (D5.4): a replay also heals `off:` entries whose schema number was unknown. Their event id
+and time come from verify's own decoder (DlqRow, Entry). R12c wants the id that the bytes say; the
+copies it resolves as `duplicate`, and the damaged entries it settles as `valid_copy`, have exactly
+one row where they say, and count in R12b's balance per reason.
+
 Scope (slice 3 part 2, option b). R12a, c, d, e, f and i are cheap and always run
 lake-wide, over every replay (R12d reads each resolved entry's DLQ row as it is now: the
 DLQ is append-only). R12b, g and h re-read each replay's cuts by time travel, so verify
@@ -137,6 +142,8 @@ class DlqRow:
     silver_batch_id: int | None
     event_time_us: int | None
     watermark_used_us: int | None
+    event_id: str | None = None         # for an `off:` entry: what its bytes say
+    reason: str | None = None
 
 
 MODES = ("default", "all", "replay-id")
@@ -232,7 +239,9 @@ def r12(audit: Iterable[Mapping[str, Any]], resolutions: Sequence[Mapping[str, A
     for r in replay_res:
         res_by_eid[r["event_id"]] = r
         rows = by_eid.get(r["event_id"], [])
-        if r["dlq_key"] != f"id:{r['event_id']}":
+        entry = dlq_rows.get(r["dlq_key"])
+        says = entry.event_id if entry and r["dlq_key"].startswith("off:") else None
+        if r["dlq_key"] != f"id:{r['event_id']}" and says != r["event_id"]:
             parts["R12c"].add(f"{r['dlq_key']}: resolution for event {r['event_id']}")
         if r["replay_id"] not in ids:
             parts["R12c"].add(f"{r['dlq_key']}: replay {r['replay_id']} has no audit rows")
@@ -247,6 +256,14 @@ def r12(audit: Iterable[Mapping[str, Any]], resolutions: Sequence[Mapping[str, A
         if (a.origin, a.replay_id) != ("replay", r["replay_id"]):
             parts["R12c"].add(f"{r['dlq_key']}: row origin {a.origin} replay_id "
                               f"{a.replay_id}, resolution by {r['replay_id']}")
+    others = [r for r in resolutions
+              if r.get("replay_id") is not None and r.get("resolved_by") != "replay"]
+    for r in others:
+        rows = by_eid.get(r["event_id"], [])
+        if r["resolved_by"] not in ("duplicate", "valid_copy") or r["replay_id"] not in ids \
+                or [a.table for a in rows] != [r["resolved_to"]]:
+            parts["R12c"].add(f"{r['dlq_key']}: {r['resolved_by']} by {r['replay_id']} to "
+                              f"{r['resolved_to']}, rows in {[a.table for a in rows]}")
     # R12e
     for a in accepted:
         if a.origin is None:
@@ -299,6 +316,8 @@ def r12(audit: Iterable[Mapping[str, Any]], resolutions: Sequence[Mapping[str, A
     for x in replays:
         rid, st, co = x.replay_id, x.started, x.completed
         mine = [r for r in replay_res if r["replay_id"] == rid]
+        also = [r for r in others if r["replay_id"] == rid]
+        copies = [r for r in also if r["resolved_by"] == "duplicate"]
         n_s = sum(1 for r in mine if r["resolved_to"] == "silver")
         n_l = sum(1 for r in mine if r["resolved_to"] == "late")
         b = parts["R12b"]
@@ -310,15 +329,16 @@ def r12(audit: Iterable[Mapping[str, Any]], resolutions: Sequence[Mapping[str, A
                 ("recorded |S| after", cc.get("after:silver_rows"), x.s_after),
                 ("recorded |L| before", cb.get("late_rows"), x.l_before),
                 ("recorded |L| after", cc.get("after:late_rows"), x.l_after),
-                ("recorded passed", cc.get("passed"), len(mine)),
+                ("recorded passed", cc.get("passed"), len(mine) + len(copies)),
                 ("recorded to_silver", cc.get("to_silver"), n_s),
                 ("recorded to_late", cc.get("to_late"), n_l),
                 ("recorded selected", cc.get("selected"), len(x.selected))):
             if got != want:
                 b.add(f"{rid}: {what} {got} != {want}")
         res_reason: dict[str, int] = {}
-        for r in mine:
-            reason = x.selected_reason.get(r["dlq_key"])
+        for r in [*mine, *also]:
+            row = dlq_rows.get(r["dlq_key"])
+            reason = x.selected_reason.get(r["dlq_key"], row.reason if row else None)
             res_reason[str(reason)] = res_reason.get(str(reason), 0) + 1
         for reason in sorted(set(x.d_open_before) | set(x.d_open_after) | set(res_reason)):
             drop = x.d_open_before.get(reason, 0) - x.d_open_after.get(reason, 0)
@@ -327,7 +347,7 @@ def r12(audit: Iterable[Mapping[str, Any]], resolutions: Sequence[Mapping[str, A
                       f"{res_reason.get(reason, 0)}")
         # R12g
         sel = {e.dlq_key: e for e in x.selected}
-        resolved_keys = {r["dlq_key"] for r in mine}
+        resolved_keys = {r["dlq_key"] for r in [*mine, *copies]}
         for e in x.selected:
             if e.accepted_by_verify and e.dlq_key not in resolved_keys:
                 parts["R12g"].add(f"{rid}: {e.dlq_key} passes under the target version, "

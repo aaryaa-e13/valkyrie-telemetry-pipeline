@@ -298,3 +298,63 @@ def test_a_failing_part_still_fails_next_to_an_unreadable_cut() -> None:
     v, notes = orp.r12_verdict(out)
     assert v == "FAIL" and any(n.startswith("R12f") for n in notes)
     assert any(n.startswith("R12b, g, h not checkable") for n in notes)
+
+
+# --- a replay that heals messages whose schema number was unknown (Phase 5, D5.4) ----------
+
+def _healed() -> dict[str, Any]:
+    """rp-1 also heals off:t/0/7 (event h), finds a second copy of it, and settles h's damaged
+    entry."""
+    w = _world()
+    more = [("off:t/0/7", "replay"), ("off:t/0/8", "duplicate"), ("id:h", "valid_copy")]
+    w["res"] += [{"dlq_key": k, "event_id": "h", "resolved_to": "silver", "resolved_by": by,
+                  "replay_id": "rp-1", "rules_version_used": 2} for k, by in more]
+    w["acc"].append(orp.Accepted("h", "silver", "replay", "rp-1", Q, 1, None, ()))
+    w["dlq"] = {k: orp.DlqRow(k, Q, 1, t, WM, eid, why) for k, t, eid, why in (
+        ("id:e-on", WM + 5, "e-on", "bad_enum"), ("id:e-late", WM - 5, "e-late", "bad_enum"),
+        ("off:t/0/7", WM + 5, "h", "unknown_schema_id"),
+        ("off:t/0/8", WM + 5, "h", "unknown_schema_id"), ("id:h", WM + 5, "h", "bad_enum"))}
+    x = w["x"]
+    sel = [*x.selected, *(orp.Entry(k, "h", Q, 1, WM + 5, WM, True, ())
+                          for k in ("off:t/0/7", "off:t/0/8"))]
+    w["audit"][1] = {**x.completed, "counts": {
+        **x.completed["counts"], "after:silver_rows": 12, "selected": 5, "passed": 4,
+        "to_silver": 2}}
+    return _with(w, completed=w["audit"][1], selected=sel, s_after=12,
+                 d_open_before={"bad_enum": 4, "bad_type": 1, "unknown_schema_id": 2},
+                 selected_reason={**x.selected_reason, "off:t/0/7": "unknown_schema_id",
+                                  "off:t/0/8": "unknown_schema_id"})
+
+
+def _failing_healed(w: dict[str, Any]) -> set[str]:
+    out = orp.r12(w["audit"], w["res"], w["acc"], w["wm"], [w["x"]], w["cuts"], w["dlq"])
+    return {p for p in orp.PARTS if out[p]["violations"]}
+
+
+def test_a_healing_replay_passes() -> None:
+    assert _failing_healed(_healed()) == set()
+
+
+def test_the_bytes_say_another_event_than_the_resolution() -> None:
+    w = _healed()
+    w["dlq"]["off:t/0/7"] = orp.DlqRow("off:t/0/7", Q, 1, WM + 5, WM, "other",
+                                       "unknown_schema_id")
+    assert _failing_healed(w) == {"R12c"}
+
+
+def test_a_copy_called_double_whose_event_is_nowhere() -> None:
+    w = _healed()
+    w["res"][3]["event_id"] = "nowhere"
+    assert "R12c" in _failing_healed(w)
+
+
+def test_a_copy_that_was_dropped_without_a_word() -> None:
+    w = _healed()
+    del w["res"][3]
+    assert _failing_healed(w) == {"R12b", "R12g"}
+
+
+def test_an_unknown_way_to_resolve() -> None:
+    w = _healed()
+    w["res"][4]["resolved_by"] = "magic"
+    assert "R12c" in _failing_healed(w)

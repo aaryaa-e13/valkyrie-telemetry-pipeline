@@ -8,6 +8,9 @@ What it guarantees (Phase 2 slice 2, DECISIONS D2.2):
       batch it already committed (D2.1, C8/C9). Verify rule R0 checks it:
       (topic, partition, offset) is unique in bronze.
     * Unparseable messages are kept (parse_ok = false, raw_value preserved).
+    * JSON and Avro lie mixed in one topic; the first byte tells them apart (`decode`, D5.4).
+      An Avro message becomes JSON text in raw_value, so everything after bronze sees one
+      format; its bytes stay in raw_bytes.
     * The table is append-only (delta.appendOnly = true): Delta refuses any
       UPDATE/DELETE/MERGE that would remove rows.
     * Start-up guard, both directions: the table's newest txn version for the
@@ -35,7 +38,7 @@ import logging
 import os
 import signal
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial, reduce
 from types import FrameType
 from typing import Any
@@ -43,15 +46,27 @@ from typing import Any
 from pyspark.sql import Column, DataFrame, SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.streaming import StreamingQuery
-from pyspark.sql.types import StructField, StructType
+from pyspark.sql.types import StringType, StructField, StructType
 
 from common.delta_log import latest_txn_in_commits, newest_checkpoint_files
 from common.logging_setup import setup_logging
+from common.registry import Registry
+from streaming import known_schemas, topic_guard
 from streaming import log_protection as lp
-from streaming import topic_guard
 from streaming.config import BronzeJobConfig, delta_snapshot_partitions_from_env
 from streaming.progress import ProgressLogger
-from streaming.schemas import EVENT_JSON_SCHEMA, EVENT_TIME_FORMAT, REQUIRED_FIELDS
+from streaming.schemas import (
+    BAD_AVRO,
+    DECODE_ERROR,
+    EVENT_JSON_SCHEMA,
+    EVENT_TIME_FORMAT,
+    JSON_SCHEMA,
+    NEW_EVENT_COLUMNS,
+    RAW_BYTES,
+    REQUIRED_FIELDS,
+    SCHEMA_ID,
+    UNKNOWN_SCHEMA_ID,
+)
 from streaming.spark_session import build_spark
 from streaming.start_guard import BronzeStartupError, decide, read_checkpoint_state
 
@@ -62,53 +77,132 @@ APPEND_ONLY_PROPERTY = "delta.appendOnly"
 EXIT_REFUSED = 2  # start-up refused (guard or table check); 1 = runtime failure
 
 
-def to_raw_rows(kafka_df: DataFrame) -> DataFrame:
+TEXT_TIME = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"     # the sessions' time zone is UTC (spark_session)
+FIRST_TIME, END_OF_TIME = "0001-01-01 00:00:00", "10000-01-01 00:00:00"
+
+
+def in_calendar(time: Column) -> Column:
+    return ((time >= F.lit(FIRST_TIME).cast("timestamp"))
+            & (time < F.lit(END_OF_TIME).cast("timestamp")))
+
+
+def _event_as_json(event: Column) -> Column:
+    """A decoded Avro event as the JSON text that a JSON sender would have written. A time outside
+    the years 1 to 9999 has no such text: its number of milliseconds goes in, which no reader takes
+    for a time (dead letter bad_event_time)."""
+    time = event["event_time"]
+    text = F.when(in_calendar(time), F.date_format(time, TEXT_TIME)).otherwise(
+        F.unix_millis(time).cast("string"))
+    return F.to_json(event.withField("event_time", text), {"ignoreNullFields": "false"})
+
+
+def decode(df: DataFrame, schemas: Mapping[int, str]) -> DataFrame:
+    """`value` (Kafka's bytes) -> raw_value, raw_bytes, schema_id, decode_error (D5.4).
+
+    Not Avro (no zero byte first): raw_value is the text, the other three are NULL.
+    Avro: raw_bytes is the whole value, schema_id its number, and
+        the number is not in `schemas`           unknown_schema_id, raw_value NULL
+        the bytes are not one event of it        bad_avro, raw_value NULL
+        else                                     raw_value is the event as JSON
+    "Not one event" also means too many bytes: the event, written again, must give the same bytes.
+    Without that check a message with a wrong number could pass for an event with odd values.
+    """
+    from pyspark.sql.avro.functions import from_avro, to_avro
+
+    value, number, body = F.col("value"), F.col(SCHEMA_ID.name), F.col("_body")
+    is_avro = F.coalesce(F.substring(value, 1, 1) == F.expr("X'00'"), F.lit(False))
+    out = (df.withColumn(RAW_BYTES.name, F.when(is_avro, value))
+           .withColumn(SCHEMA_ID.name, F.when(is_avro & (F.length(value) >= 5), F.conv(
+               F.hex(F.substring(value, 2, 4)), 16, 10).cast("long")))
+           .withColumn("_body", F.when(is_avro, F.expr("substring(value, 6)"))))
+    for n, schema in sorted(schemas.items()):
+        event = F.col(f"_event_{n}")
+        # Bytes that do not decode give an event whose every field is NULL, also the required ones.
+        out = out.withColumn(f"_event_{n}", F.when(number == n, from_avro(
+            body, schema, {"mode": "PERMISSIVE"})))
+        good = event["event_id"].isNotNull() & (to_avro(event, schema) == body)
+        for f in out.schema[f"_event_{n}"].dataType.fields:      # type: ignore[attr-defined]
+            if isinstance(f.dataType, StringType):               # JSON would hide broken text
+                good = good & F.coalesce(F.is_valid_utf8(event[f.name]), F.lit(True))
+        out = out.withColumn(f"_text_{n}", F.when(good, _event_as_json(event)))
+    event_text = F.coalesce(F.lit(None).cast("string"), *(f"_text_{n}" for n in schemas))
+    known = number.isin(*schemas) if schemas else F.lit(False)
+    out = out.withColumn("raw_value", F.when(is_avro, event_text).otherwise(value.cast("string")))
+    return out.withColumn(DECODE_ERROR.name, F.when(
+        is_avro & ~F.coalesce(known, F.lit(False)), UNKNOWN_SCHEMA_ID).when(
+        is_avro & F.col("raw_value").isNull(), BAD_AVRO)).drop(
+        "_body", *(f"_{what}_{n}" for n in schemas for what in ("event", "text")))
+
+
+def with_event(df: DataFrame) -> DataFrame:
+    """raw_value -> `_e`, the event's fields as JSON gives them (event_time still a text)."""
+    return df.withColumn("_e", F.from_json(F.col("raw_value"), JSON_SCHEMA,
+                                           {"mode": "PERMISSIVE"}))
+
+
+def event_column(name: str) -> Column:
+    """One field of `_e`. try_to_timestamp returns NULL on bad input instead of raising (ANSI).
+    But it does raise on a year that Spark's 64 bits do not hold, and Python and Postgres have no
+    year outside 1 to 9999. Each of these ended the job, at every start again (WHAT_BROKE, Phase 5).
+    So a time outside those years is no time."""
+    if name == "event_time":
+        text = F.col("_e.event_time")
+        # A year of more than 4 digits has a sign. An offset can bring the year 10000 back to 9999.
+        year = F.regexp_extract(text, "^[+]([0-9]+)-", 1).try_cast("long")
+        odd = text.startswith("-") | F.coalesce(year > 10000, F.lit(False))
+        time = F.try_to_timestamp(F.when(~odd, text), F.lit(EVENT_TIME_FORMAT))
+        return F.when(in_calendar(time), time).alias(name)
+    return F.col(f"_e.{name}").alias(name)
+
+
+def parse_ok() -> Column:
+    return F.coalesce(reduce(lambda acc, c: acc & c,
+                             [F.col(name).isNotNull() for name in REQUIRED_FIELDS]), F.lit(False))
+
+
+def to_raw_rows(kafka_df: DataFrame, schemas: Mapping[int, str] | None = None) -> DataFrame:
     """Turn Kafka records into raw event rows. Pure transformation (no I/O).
 
     Input columns (Kafka source): key, value, topic, partition, offset, timestamp.
     Output: parsed event fields, parse_ok, Kafka metadata, raw_value,
-    ingest_time and ingest_date.
+    ingest_time and ingest_date; then the fields of schema version 2 and what `decode` keeps of
+    an Avro message. `schemas`: number -> Avro schema (streaming/known_schemas.py); none: every
+    Avro message is an unknown_schema_id.
 
     Malformed JSON or bad field types never fail the batch: the affected
     fields become NULL and parse_ok is false. The raw message is always kept.
     """
-    raw = kafka_df.select(
+    raw = decode(kafka_df.select(
+        "value",
         F.col("key").cast("string").alias("kafka_key"),
-        F.col("value").cast("string").alias("raw_value"),
         F.col("topic").alias("kafka_topic"),
         F.col("partition").alias("kafka_partition"),
         F.col("offset").alias("kafka_offset"),
         F.col("timestamp").alias("kafka_timestamp"),
-    )
-    parsed = raw.withColumn(
-        "_e", F.from_json(F.col("raw_value"), EVENT_JSON_SCHEMA, {"mode": "PERMISSIVE"})
-    )
-
-    event_cols: list[Column] = []
-    for field in EVENT_JSON_SCHEMA.fields:
-        if field.name == "event_time":
-            # try_to_timestamp returns NULL on bad input instead of raising (ANSI mode).
-            event_cols.append(
-                F.try_to_timestamp(F.col("_e.event_time"), F.lit(EVENT_TIME_FORMAT))
-                .alias("event_time")
-            )
-        else:
-            event_cols.append(F.col(f"_e.{field.name}").alias(field.name))
-
-    with_events = parsed.select(
-        *event_cols,
+    ), schemas or {})
+    kept = (RAW_BYTES.name, SCHEMA_ID.name, DECODE_ERROR.name)
+    rows = with_event(raw).select(
+        *(event_column(f.name) for f in EVENT_JSON_SCHEMA.fields),
         "kafka_key", "kafka_topic", "kafka_partition", "kafka_offset", "kafka_timestamp",
-        "raw_value",
+        "raw_value", *(event_column(name) for name in NEW_EVENT_COLUMNS), *kept,
     )
-    parse_ok = reduce(
-        lambda acc, c: acc & c, [F.col(name).isNotNull() for name in REQUIRED_FIELDS]
-    )
-    ingest_time = F.current_timestamp()  # one value per micro-batch
-    return (
-        with_events.withColumn("parse_ok", F.coalesce(parse_ok, F.lit(False)))
-        .withColumn("ingest_time", ingest_time)
-        .withColumn("ingest_date", F.to_date(F.col("ingest_time")))
-    )
+    rows = (rows.withColumn("parse_ok", parse_ok())
+            .withColumn("ingest_time", F.current_timestamp())      # one value per micro-batch
+            .withColumn("ingest_date", F.to_date(F.col("ingest_time"))))
+    last = (*NEW_EVENT_COLUMNS, *kept)
+    return rows.select(*(c for c in rows.columns if c not in last), *last)
+
+
+def decode_again(rows: DataFrame, schemas: Mapping[int, str]) -> DataFrame:
+    """Bronze rows of Avro messages, decoded from their bytes once more (a replay, D5.4). What
+    does not come from the message, like ingest_time, stays."""
+    made = {*(f.name for f in JSON_SCHEMA.fields), RAW_BYTES.name, SCHEMA_ID.name,
+            DECODE_ERROR.name, "raw_value", "parse_ok"}
+    kept = [c for c in rows.columns if c not in made]
+    raw = decode(rows.select(*kept, F.col(RAW_BYTES.name).alias("value")), schemas)
+    return with_event(raw).select(
+        *kept, *(event_column(f.name) for f in JSON_SCHEMA.fields), "raw_value",
+        RAW_BYTES.name, SCHEMA_ID.name, DECODE_ERROR.name).withColumn("parse_ok", parse_ok())
 
 
 def bronze_schema(source_df: DataFrame) -> StructType:
@@ -197,8 +291,8 @@ def check_checkpoint_guard(spark: SparkSession, table_path: str, checkpoint_path
 def ensure_bronze_table(spark: SparkSession, table_path: str, schema: StructType) -> None:
     """Create the bronze table if absent; check partitioning and appendOnly either way.
 
-    Creates only when no table exists, so a table whose schema has grown since
-    (Phase 5: added nullable columns) is accepted as it is.
+    A table from before Phase 5 gets the columns it lacks (nullable, at the end; WARNING). Columns
+    that this code does not know are left alone.
 
     Raises:
         BronzeStartupError: the existing table is not partitioned by
@@ -219,6 +313,23 @@ def ensure_bronze_table(spark: SparkSession, table_path: str, schema: StructType
         problems.append(f"{APPEND_ONLY_PROPERTY} is not 'true'")
     if problems:
         raise BronzeStartupError(f"bronze table {table_path}: " + "; ".join(problems))
+    add_missing_columns(spark, table_path, schema, "bronze", "Phase 5")
+
+
+def add_missing_columns(spark: SparkSession, path: str, schema: StructType, what: str,
+                        why: str) -> None:
+    """ALTER TABLE ADD COLUMNS for the schema's columns the table lacks (nullable).
+
+    Scalar adds on an append-only table: VERIFIED (D2.4); array/map adds: VERIFIED
+    (slice 0, P2). Logged as WARNING "upgrade"."""
+    have = set(spark.read.format("delta").load(path).columns)
+    missing = [f for f in schema.fields if f.name not in have]
+    if not missing:
+        return
+    cols = ", ".join(f"`{f.name}` {f.dataType.simpleString().upper()}" for f in missing)
+    spark.sql(f"ALTER TABLE delta.`{path}` ADD COLUMNS ({cols})")
+    log.warning(f"upgrade: {what} columns added ({why})", extra={"fields": {
+        "table_path": path, "columns": [f.name for f in missing]}})
 
 
 def topic_check(spark: SparkSession, cfg: BronzeJobConfig, listener: ProgressLogger,
@@ -239,7 +350,8 @@ def prepare_bronze(spark: SparkSession, cfg: BronzeJobConfig, source_df: DataFra
     read from its JSON log, before any write), then the guard (it must see the table as it
     was), then `check_topic(mode)` (`topic_check`; the job always gives it, tests without
     Kafka leave it out), then create/check the table (a new one gets the property from the
-    session default). Returns the guard's mode. Raises BronzeStartupError, and what
+    session default). Before the table, the registry is asked for the schemas' numbers
+    (streaming/known_schemas.py). Returns the guard's mode. Raises BronzeStartupError, and what
     streaming.topic_guard raises when Kafka does not answer."""
     if problems := lp.unprotected({"bronze": cfg.table_path}):
         raise BronzeStartupError(lp.refusal("bronze", problems))
@@ -249,13 +361,16 @@ def prepare_bronze(spark: SparkSession, cfg: BronzeJobConfig, source_df: DataFra
         log.warning("the topic's ID was not checked: prepare_bronze got no check")
     else:
         check_topic(mode)
+    known_schemas.at_start(cfg.checkpoint_path, cfg.topic,
+                           Registry(cfg.registry_url) if cfg.registry_url else None)
     ensure_bronze_table(spark, cfg.table_path, bronze_schema(source_df))
     return mode
 
 
 def start_bronze_query(source_df: DataFrame, cfg: BronzeJobConfig,
                        trigger: dict[str, Any] | None = None) -> StreamingQuery:
-    """Start the append-only Delta streaming write of to_raw_rows(source_df).
+    """Start the append-only Delta streaming write of to_raw_rows(source_df), with the schemas
+    that `prepare_bronze` left beside the checkpoint.
 
     Args:
         source_df: Kafka-shaped streaming DataFrame (key, value, topic,
@@ -264,8 +379,9 @@ def start_bronze_query(source_df: DataFrame, cfg: BronzeJobConfig,
         trigger: Spark trigger kwargs; default processingTime=cfg.trigger_interval.
             Tests pass {"availableNow": True}.
     """
+    known = known_schemas.load(cfg.checkpoint_path)
     writer = (
-        to_raw_rows(source_df)
+        to_raw_rows(source_df, {n: k.schema for n, k in known.items()})
         .writeStream.queryName(cfg.query_name)
         .format("delta")
         .outputMode("append")

@@ -39,8 +39,9 @@ CONTROL = ("silver_query_id string, batch_id long, rules_version int, silver_ver
 
 def append(spark: SparkSession, path: str, rows: list[dict[str, Any]]) -> None:
     schema = spark.read.format("delta").load(path).schema
-    df: DataFrame = spark.createDataFrame([tuple(r[f.name] for f in schema.fields)
-                                           for r in rows], schema)
+    df: DataFrame = spark.createDataFrame(          # assists: Phase 5, no row of ours has it
+        [tuple(None if f.name == "assists" else r[f.name] for f in schema.fields) for r in rows],
+        schema)
     df.coalesce(1).write.format("delta").mode("append").save(path)
 
 

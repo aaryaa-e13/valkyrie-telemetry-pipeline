@@ -35,7 +35,8 @@ def merge_bounds(min_date: object, max_date: object, horizon_days: int) -> tuple
     """(lo, hi) = (min_date - H, max_date + H) for the target `event_date` filter.
 
     `+ H` on the upper side too: a re-stamped duplicate can be OLDER than the
-    copy already in silver (parent plan D2).
+    copy already in silver (parent plan D2). At the calendar's ends the bound stops there: no
+    row has a date beyond (streaming/bronze.py, event_column).
 
     Raises:
         MergeBoundsError: a bound is None or not a date, min > max, or H < 0.
@@ -46,7 +47,8 @@ def merge_bounds(min_date: object, max_date: object, horizon_days: int) -> tuple
         raise MergeBoundsError(f"horizon_days must be an int >= 0, got {horizon_days!r}")
     if lo > hi:
         raise MergeBoundsError(f"min_date {lo} is after max_date {hi}")
-    return lo - timedelta(days=horizon_days), hi + timedelta(days=horizon_days)
+    h = timedelta(days=horizon_days)
+    return (lo - h if lo - date.min > h else date.min, hi + h if date.max - hi > h else date.max)
 
 
 def merge_condition(lo: object, hi: object) -> str:

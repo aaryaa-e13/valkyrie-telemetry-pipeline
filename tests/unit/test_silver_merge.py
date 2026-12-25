@@ -17,6 +17,15 @@ def test_bounds_add_horizon_on_both_sides_across_month_end() -> None:
     assert merge_bounds(D1, D1, 0) == (D1, D1)
 
 
+def test_bounds_stop_at_the_calendars_ends() -> None:
+    first, last = date(1, 1, 3), date(9999, 12, 30)
+    assert merge_bounds(first, last, 7) == (date.min, date.max)
+    assert merge_bounds(date(1, 1, 8), date(9999, 12, 24), 7) == (date.min, date.max)
+    assert merge_bounds(date(1, 1, 9), date(9999, 12, 23), 7) == (
+        date(1, 1, 2), date(9999, 12, 30))
+    assert "DATE'0001-01-01' AND DATE'9999-12-31'" in merge_condition(date.min, date.max)
+
+
 @pytest.mark.parametrize(("lo", "hi"), [(None, D2), (D1, None), (None, None)])
 def test_none_bound_is_refused(lo: object, hi: object) -> None:
     with pytest.raises(MergeBoundsError, match="NULL bound"):
