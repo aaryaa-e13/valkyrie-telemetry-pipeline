@@ -37,7 +37,8 @@ dirs: ## Create bind-mount folders owned by you (Docker would create them as roo
 	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes smoke-mixed smoke-validcopy e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop smoke-recreate chaos chaos-broker chaos-gate faults-config-check replay replay-unlock smoke-replay \
 	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
 	delta-compat jars-lock warehouse-up warehouse-stop test-warehouse test-warehouse-kills dbt-docs warehouse warehouse-load \
-	warehouse-build warehouse-compare warehouse-release warehouse-rebuild
+	warehouse-build warehouse-compare warehouse-release warehouse-rebuild venv-airflow airflow-up \
+	airflow-stop airflow-status test-airflow test-airflow-runs test-airflow-kills
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
@@ -87,6 +88,14 @@ venv-dbt: ## Create .venv-dbt (Python 3.11 via uv): dbt and its 60 pinned packag
 	fi
 	$(UV) venv --python 3.11 .venv-dbt
 	$(UV) pip install --python .venv-dbt/bin/python -r requirements/dbt.txt
+
+venv-airflow: ## Create .venv-airflow (Python 3.11 via uv): Airflow and its 141 pinned packages, with checksums
+	@if [ -z "$(UV)" ]; then \
+		echo "uv not found on PATH. Install it (https://docs.astral.sh/uv/) or pass UV=/path/to/uv." >&2; \
+		exit 1; \
+	fi
+	$(UV) venv --python 3.11 .venv-airflow
+	$(UV) pip install --python .venv-airflow/bin/python --require-hashes -r requirements/airflow.txt
 
 sim-dry: ## Print tiny-run events without Kafka (SEED=42)
 	$(PY) -m simulator.main --config simulator/config.tiny.yaml --seed $(SEED) --dry-run
@@ -139,9 +148,15 @@ spark-image: ## Rebuild the Spark image quietly if code changed (cached: a few s
 
 # verify depends on spark-image: the manifest reader is baked into the image, so a
 # stale image would verify with old code (it once rejected v3 manifests; WHAT_BROKE).
+# The DAG's steps and verify never run side by side: their memory is too much for the laptop (D7.4).
+# The steps share the lock, verify wants it alone: a running step makes verify refuse with exit 2,
+# and a running verify makes the next step wait.
+HEAVY_LOCK := $(or $(VALKYRIE_HEAVY_LOCK),$(HOME)/.local/state/valkyrie/heavy.lock)
 verify: dirs spark-image ## Compare bronze+silver with a manifest (MANIFEST=... [LAYER=bronze|silver|all|gold] [VERIFY_ARGS=--gold])
 	@test -n "$(MANIFEST)" || (echo "usage: make verify MANIFEST=manifests/run_X.json" && exit 2)
-	$(COMPOSE) --profile tools run --rm -T spark-tools \
+	@mkdir -p $(dir $(HEAVY_LOCK)); flock --nonblock $(HEAVY_LOCK) true || (echo "make verify: refused: a step of the DAG" \
+		"gold_warehouse or another verify is running, and two need too much memory. Try again when it is done" >&2 && exit 2)
+	flock --nonblock --conflict-exit-code 2 $(HEAVY_LOCK) $(COMPOSE) --profile tools run --rm -T spark-tools \
 		python -m streaming.verify_manifest --manifest /app/$(MANIFEST) --layer $(or $(LAYER),all) \
 		$(VERIFY_ARGS)
 
@@ -289,8 +304,8 @@ warehouse-build warehouse-compare warehouse-release: warehouse-up ## One later s
 warehouse-rebuild: warehouse-up ## Drop raw, staging and marts and do everything again from the lake (needs CONFIRM=1)
 	@$(WAREHOUSE) rebuild --confirm "$(CONFIRM)" --lake $(LAKE)
 
-# Three test files at a time (Postgres allows 20 connections). xargs exits with an error if any
-# file fails, and every file runs to its end.
+# Three test files at a time (Postgres allows 40 connections, 15 of them for Airflow). xargs exits
+# with an error if any file fails, and every file runs to its end.
 test-warehouse: warehouse-up ## Warehouse tests on the fixture lake, in scratch databases (needs Postgres and .venv-dbt)
 	@test -x .venv-dbt/bin/dbt || (echo "dbt is not installed: run make venv-dbt first" >&2 && exit 2)
 	@ls tests/warehouse/test_*.py | xargs -P 3 -n 1 $(PY) -m pytest -q
@@ -306,6 +321,34 @@ test-warehouse-kills: warehouse-up ## SIGKILL loader, dbt, wrapper and Postgres 
 	@printf '%s\n' loader dbt wrapper | KILL_LAKE=$(KILL_LAKE) xargs -P 3 -I{} \
 		$(PY) -m pytest -q tests/warehouse/kill_points.py -k test_{}
 	@KILL_LAKE=$(KILL_LAKE) $(PY) -m pytest -q tests/warehouse/kill_points.py -k test_postgres
+
+# --- Airflow (Phase 7, D7.x) ----------------------------------------------------
+# Three services of your own systemd, together at most 1.5 GiB. The DAG calls the commands behind
+# the targets above, not make: make exits 2 for "failed" and for "refused".
+
+airflow-up: warehouse-up ## Start Airflow on http://127.0.0.1:8080; its DAG stays paused until you start it
+	@$(PY) -m airflow.service up
+
+airflow-stop: ## Stop Airflow and its tasks (keeps its database and its folder)
+	@$(PY) -m airflow.service stop
+
+airflow-status: ## Is Airflow running, and how much memory does it use?
+	@$(PY) -m airflow.service status
+
+test-airflow: ## The DAG file: loads, five steps in the right order, right tries (needs .venv-airflow)
+	@test -x .venv-airflow/bin/airflow || (echo "Airflow is not installed: run make venv-airflow first" >&2 && exit 2)
+	@AIRFLOW_HOME=$$(mktemp -d) .venv-airflow/bin/python -m pytest -q -p no:cacheprovider tests/airflow
+
+# Real runs on the fixture lake, in a scratch database, with an Airflow of their own (D7.2). Your own
+# Airflow must be stopped, because both use the same three services.
+test-airflow-runs: warehouse-up ## Real DAG runs: an old build is refused once, a wrong table is never released; and gold's container ends with its task (about 3 min)
+	@$(PY) -m pytest -q tests/airflow/gold_container.py tests/airflow/runs.py
+
+# Kills every level of a running task, the scheduler, Postgres, and all at once; puts everything to
+# sleep; and lets a human work in between (D7.3). It stops and kills valkyrie-postgres, so nothing
+# else may use it now. On battery Windows puts the laptop to sleep in the middle. KILLS="-k p1".
+test-airflow-kills: warehouse-up ## SIGKILL, sleep and power cut in the middle of real DAG runs, then heal (about 31 min, mains power)
+	@$(PY) -m pytest -q tests/airflow/kills.py $(KILLS)
 
 # --- End-to-end (laptop orchestrator, see e2e/orchestrator.py) -----------------
 # Exit codes of the orchestrator: 0 pass, 1 verify failed, 2 setup problem,

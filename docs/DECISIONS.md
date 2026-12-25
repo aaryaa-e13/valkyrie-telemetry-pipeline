@@ -3821,8 +3821,8 @@ gold run's cut of silver and late into `raw.events`. Tests: `make test-warehouse
   the number of rows, counted by Postgres and compared with the Delta log; and each file's size.
 - **It refuses (exit 2, nothing written):** no gold run, or an unfinished one; an older cut; another table id; a commit that removes
   rows; a deletion vector; an unknown protocol or action; a gap in the log; a file that is gone, has another size, no row
-  count or is added twice; a needed column that is missing, has another type or is a partition column; a second load
-  at the same time; a character that Postgres cannot store (below).
+  count or is added twice; a needed column that is missing, has another type or is a partition column; a character that
+  Postgres cannot store (below). A second load at the same time was a refusal too, until D7.2b: now exit 1, "busy".
 - **A new column in the lake does not stop the load,** but the output names it (`unknown_columns`). Stopping would turn every
   added column into an outage; saying nothing would hide it.
 - **Two traps that the quality gates let through:**
@@ -3967,7 +3967,8 @@ and prints one line, so that Airflow can run and repeat it. Exit codes: 0 done, 
   during the build; "the newest gold" would then compare two different cuts.
 - **Nothing compared is a failure.** Two empty tables have no difference, but they mean that something was lost.
 - **One run at a time:** the run's session holds an advisory lock, which goes away with the session. If a run is killed, the kernel kills
-  its dbt too (`setpriv --pdeathsig`), and the next run waits for the last session of it to end, 15 s at most, or refuses.
+  its dbt too (`setpriv --pdeathsig`), and the next run waits for the last session of it to end, 15 s at most, or ends (since D7.2b with
+  exit 1, "busy").
 - **Rebuild** (`make warehouse-rebuild CONFIRM=1`) drops `raw`, `staging` and `marts` and loads everything in one transaction. Load ids go
   on. Tried on purpose: if they start at 1 again while the marts remember load 2, every later build stays red. `ops` keeps its
   history. If the rebuild is killed before dbt starts, a normal `make warehouse` finishes it.
@@ -4265,3 +4266,214 @@ On `7d6e1b1`. The measurement came last, after everything else was green, and ra
 | `make test-warehouse` | 140 passed |
 | `make test-warehouse-kills` | 13 of 13 healed |
 | Planted faults | 20 of 20 red (flags, history, measuring, clean-up), 7 of 7 red (simulator, manifest) |
+
+## Phase 7: Airflow runs the batch steps
+
+### D7.0 The questions before Airflow (2026-12-24)
+Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No answer changed one of the plan's seven decisions.
+
+| Question | Answer |
+|---|---|
+| Where does it run? | In a Python environment of its own (`.venv-airflow`), as dbt does. In containers it would need the Docker socket to start our commands, and who has that socket is root on the laptop |
+| Memory of the three processes | 581 MiB idle, 703 MiB while a small task runs. The limit is 1.5 GiB, so all parts together may take 8.0 GiB of WSL's 10.7 |
+| Does the memory limit kill? | Only with `MemorySwapMax=0`. Without that line a process that takes 2 GB moves to disk and lives on |
+| A task's command takes too much | It is killed and the task fails. By default systemd then starts the whole scheduler again; with `OOMPolicy=continue` only the command dies |
+| The scheduler gets SIGKILL | The running command is gone within 1.5 s (`setpriv --pdeathsig`), the scheduler is back after 5 s, and the task is tried again |
+| Postgres is killed | Scheduler and Dag processor end and are started again; all healthy without help |
+| Connections to Postgres | 3 idle, 4 during a task; at most 15 |
+| Does it contact anybody? | Nothing seen in one look at the open connections during a task, with the usage statistics switched off |
+
+- **Honest sentence:** for one pipeline on one laptop a systemd timer would be enough. Airflow is here because a team with many pipelines needs one place to
+  see them, and because a killed run then shows which step it was.
+
+### D7.1 Slice 7.1: Airflow starts and stops (2026-12-24)
+- **Three services of the user's own systemd, in one slice** (`airflow/service.py`): scheduler, Dag processor, API server with the page. A scope was the
+  other way: there one process over the limit ends all of it, and nothing starts it again. A service comes back by itself.
+- **The limits stand on the slice,** so they cover the three services and every task's command together: `MemoryMax=1536M`, `MemorySwapMax=0`.
+- **It runs while WSL has an open session of yours.** When the last one ends, systemd may end the services too. "Linger" would change that, and
+  it stays off: nothing should run on this laptop that nobody started. The next `make airflow-up` goes on where it stopped.
+- **The page answers on 127.0.0.1 only,** with one login. Airflow makes a password on its first start and prints it into its log, so the script makes it
+  before. All secrets are in a folder outside the repo, for the owner only (mode 600), and on no command line.
+- **The metadata database is `airflow` in our Postgres,** with a login of its own that nobody gave a right in the warehouse. `max_connections` goes from 20 to 40.
+- **141 packages, pinned with checksums.** The installer refuses a package whose content differs from the one that was tried here.
+- **The script runs as `python -m airflow.service` with the repo's `.venv`.** Our folder has the same name as the package. That works because the package is
+  in `.venv-airflow` only, and because our folder has no `__init__.py`; a test holds that.
+- **Checked for real, up and down twice** (18 s to start, 2 s to stop): the page listens on 127.0.0.1 only, and the laptop's other address is refused; the limits stand;
+  no secret is in a command line or in the journal; Airflow's login can read no table of the warehouse; the second start keeps all secrets; `up` while it is up
+  changes nothing; after `stop` no process is left. 565 MiB idle, 3 connections.
+- **Planted faults, all red:** the page open to the network; no swap limit; a password on a command line; no page password made before the first start.
+
+### D7.2 Slice 7.2: the DAG `gold_warehouse` (2026-12-24)
+- **Five tasks in one line:** gold, load, build, compare, release. Each starts one command that also works without Airflow. Airflow adds the order, the tries,
+  the history and the page. **It adds no correctness:** the commands refuse, repeat safely and hold their own locks, as before. Nothing under
+  `streaming/`, `common/`, `simulator/` or `warehouse/` changed for it.
+- **Not `make`, but the command behind it.** `make` ends with 2 for every failed command, so "failed" and "refused" look the same. A test compares the tasks'
+  commands with what the make targets run.
+- **One helper runs them all** (`airflow/dags/commands.py`) and translates the exit code: 0 is done; 2 is a refusal and never tried again, because the
+  answer would be the same; everything else may heal and is tried again.
+- **Tries:** gold 1 more (since D7.2c: 2), load, build and release 2 more, compare none: the same tables against the same gold give the same answer. (Compare: changed in D7.2b.)
+- **A command dies with its task** (`setpriv --pdeathsig KILL`). Otherwise the next try would meet the one before.
+- **Release waits for compare,** and if somebody starts release alone, our own command refuses. Two locks, and the second one is ours.
+- **The day of a run has no meaning for the data.** A run always takes the newest cut, because late events change old matches. The DAG's page says so.
+- **Paused until you start it,** one run at a time. **Switching it on starts one run at once,** the last 03:00 that was missed, also with `catchup=False`; earlier ones are not
+  made up for. Found in a test, see WHAT_BROKE.
+- **Gold refuses if the other steps read another lake** (`VALKYRIE_LAKE`): gold is always made on the live lake, so the steps would not belong together.
+- **The gold task does not build the Spark image,** which `make gold` does first. After a change in the code, run `make spark-image` or `make gold` once.
+- **Tests:** the helper without Airflow; the DAG file with Airflow but without a scheduler (also in CI); and two real runs (`make test-airflow-runs`) on the fixture
+  lake in a scratch database, with an Airflow database, folder and port of their own. There the gold step is marked as done by hand, because it knows only the live lake.
+- **Real runs, 81 s in all:** two runs release two loads after each other. Then the first run's build again: refused, **one** try, no row changed. Then a row of the marts is
+  changed between build and compare: compare fails once, release never starts, and `ops.status` says "not released".
+- **Planted faults, all red:** 15 against the fast tests, and two against the real Airflow: a refusal that is tried again, and a release that always runs. In the second
+  one Airflow did start the release, and our own command refused it: the second lock holds.
+
+### D7.2b A busy lock is not a refusal (2026-12-24)
+- **What the mentor found, with a real Airflow:** a human's run held the warehouse for 20 s when the DAG's load started. Load ended with 2, "refused", was never tried again, and
+  the whole run was lost. But 2 means "trying again cannot help", and here it can.
+- **Now exit 1 and status "busy"** for: another warehouse run at work; a killed run that still has sessions in Postgres; another load; gold's lease while its run or its container
+  lives; the writer lease of a replay that lives. The commands still never wait for the other one, and still do nothing.
+- **Still exit 2:** the lease of a crashed replay, an old build, and everything else. Somebody has to act first, or the answer would stay the same.
+- **"Lives" must be proven:** the lease's pid runs on this host, or a container of its service runs. A lease from another host, or one that cannot be read, stays a refusal: nobody
+  knows whether waiting would ever help. A lease that vanishes while we look belonged to a run that has just ended, so that is busy.
+- **Compare may be tried again now (2 more), but never after a difference.** With no second try, a human at work at that moment would still have cost the whole run.
+- **Not covered:** a run that is busy for longer than all three tries (over 2 minutes for the warehouse's steps) still loses the DAG's run. The next one heals it.
+
+### D7.2c A task that ends early ends everything it started (2026-12-24)
+- **What the mentor found:** the time limit killed only the command. With gold its container went on working, the next try found the lease held, and nobody stopped the container.
+- **The command and all it starts are one process group.** At the limit, or when Airflow ends the task early: SIGTERM to all of them, SIGKILL to what is left after 30 s. Airflow
+  signals only the task's own group, so the task passes the signal on. Airflow's own limit is 60 s later than ours, which leaves time for the 30 s.
+- **From the bottom up, not all at once.** Measured with Docker 29.9.3 and Compose 5.7.0: if `docker` and its child `docker compose run` get SIGTERM together, `docker` cuts off the
+  child, and the container works on. If only the child gets it, the container is gone after 0.4 s. So a process gets SIGTERM when none of its children runs any more.
+- **A child that keeps the output open delays nothing.** The output is read in a thread of its own. Before, a limit of 2 s came after 12 s.
+- **Gold gets 2 more tries instead of 1,** because the first one after a kill may only find that the old container is still at work.
+- **Not solved here: SIGKILL of the task.** Nobody is left to tell the container, and `make airflow-stop` during gold has the same effect, because systemd signals all processes at once.
+  Solved in D7.4b.
+- **"Not healthy" says what goes on:** when `make airflow-up` gives up waiting, systemd still starts each service again every 5 s. The message now says so, and names `make airflow-stop`.
+- **Tests:** the group without Docker, and three with the real wrapper, the real leases and a real container that only sleeps (`tests/airflow/gold_container.py`, part of
+  `make test-airflow-runs`). **Planted faults, all 14 red** (with those of D7.2b), among them: SIGTERM to all at once; no group; the signal not passed on; no SIGKILL.
+
+### D7.3 Slice 7.3: the kills, on a real Airflow (2026-12-24)
+- **`make test-airflow-kills`:** 17 cases (18 since D7.3b), about 31 min, on the test lake with a warehouse and an Airflow of its own. After each one: the marts equal the ones of an undisturbed build, row by
+  row; one row per load; `ops.status` says "released" for the right build, and said "not released" in between; and a watcher that looked every 0.1 s never saw two builds at once.
+- **Nothing had to be repaired by hand.** What was killed, and how long until the run had ended well:
+
+| What is killed, in the middle of a build | What is left of the try | Tries | Healed after |
+|---|---|---|---|
+| Airflow's supervisor of the task | nothing after 0.1 s | 2 | 70.9 s |
+| the task's process | nothing after 0.1 s | 2 | 71.5 s |
+| our command | nothing after 0.6 s | 2 | 72.1 s |
+| dbt | nothing after 0.6 s | 2 | 72.0 s |
+| the scheduler, during the load | nothing after 0.1 s; a new scheduler after 20 s | 2 | 74.7 s |
+| Postgres, away for 43 s | nothing | 2 | 11.7 s |
+| sleep for 90 s, all wake together | the old build ends, then the next try starts | 2 | 12.6 s |
+| sleep for 90 s, the task wakes later | Airflow has given the try up; nothing 0.9 s after it woke | 2 | 72.0 s |
+| everything at once (power cut), then the start commands: 29 s | nothing | 2 | 42.3 s |
+
+  60 s of each "72 s" are our pause between two tries. There is no pause when the try could not report its own end (Postgres, sleep, power cut): then Airflow finds the lost task and starts
+  it again at once. It counts as lost when its scheduler has been silent for 30 s, and Airflow looks every 30 s. So a power cut takes up to 30 s longer.
+
+- **Two gaps in Airflow, closed by us:**
+  - *Nothing ties a task to the process that watches over it.* When the watcher ("supervisor") is killed, the task and our build work on, unseen, next to the next try. Our lock would turn that
+    one away. Now the task asks the kernel to be killed with its parent (`die_with_parent`), as our commands already do with `setpriv`.
+  - *A new scheduler finds the tasks of a dead one only through one check, and that comes every 300 s.* Its first look, at its start, finds nothing if the old scheduler was alive less than
+    30 s ago. That is so when only the scheduler dies and systemd starts it after 5 s. `ORPHANED_TASKS_CHECK_INTERVAL` is 30 now. (After a real power cut the start takes longer, and the first
+    look finds them.)
+- **One gap between Airflow and systemd:** Airflow's idle workers ignore SIGTERM. After a kill of the scheduler alone, systemd waited its default 90 s for them before it started a new one.
+  `TimeoutStopSec=15` now.
+- **Two checks of Airflow, two jobs.** The heartbeat limit (60 s here, 300 by default) finds a task that hangs, but only one of the same scheduler. The check for lost tasks finds those of a
+  dead scheduler. **After sleep both fire in the same second,** because the scheduler was silent too and calls itself dead. If the second one comes first, the next try starts next to the old
+  build. Our lock turns it away as "busy", and the third try heals. So sleep can use up all three tries of a step (seen twice). Before D7.2b, "busy" would have cost the run here.
+- **P12, a human in between.** `make warehouse` by hand next to a DAG run:
+
+| The human runs load to release | Who is turned away | Exit code | What the page shows |
+|---|---|---|---|
+| while a step runs | the human | 1, busy | the run succeeds, nothing to see |
+| between two steps, no newer gold run | nobody | 0 | the run succeeds; the same load is released twice |
+| between two steps, with a newer gold run | the DAG's build, one try | 2, refused | build failed, compare and release "upstream failed". Right: the human's newer release stays |
+| and is still at work when the next step starts | the DAG's step | 1, busy | "up for retry", then success after 60 s |
+
+- **What it does not show:** gold's step is not killed here, because it needs Spark and the live lake (its container: D7.2c). And "sleep" is SIGSTOP and `docker pause`: the clocks go on, as they do
+  for a program on a laptop that slept, but it is no real standby.
+- **Planted faults, all 7 red:** no `setpriv`; `max_active_runs=2`; exit 2 treated like exit 1; the heartbeat limit back at Airflow's default; and three that show Airflow without what we
+  closed here: the task not tied to its supervisor, 300 s between two looks for lost tasks, systemd's 90 s.
+
+### D7.3b A task waits for Airflow's API server (2026-12-24)
+- **What happened:** the third full run of the kills was red in P11, the power cut. The run healed, but in three tries instead of two, and three is all there are.
+- **Why:** a task asks Airflow's API server before it starts our command. After a start the scheduler is ready first and finds the lost task at once; the port of the API server opens about 5 s later,
+  and its first answers are slow. With the default of 5 requests a task gives up after 5 to 12 s when the port is closed. In the first two runs it was just fast enough.
+- **Now 10 requests** (`EXECUTION_API_RETRIES`). The pauses between them grow, so a task goes on asking for 85 s or more. It helps in the same way when Postgres comes back late.
+- **Alternative, not taken:** start the scheduler only when the API server answers. That would cover `make airflow-up`, but not a restart by systemd.
+- **A case of its own, P11c:** the port stays closed for 25 s after the scheduler is there. So the task always meets a closed port, not only by bad luck. Exactly two tries are demanded, and
+  that is what it took: well again 39 s after the server was allowed to start.
+- **Planted fault:** back to 5 requests: red, with `failed, failed, success`.
+
+### D7.4 Slice 7.4, first half: a step of the DAG and `make verify` never run side by side (2026-12-24)
+- **Why:** the limits of verify (2.5 GiB), gold (2), Kafka and the streaming job (4), Postgres and Airflow (2) add up to 10.5 GiB. WSL has 10.7 in all, and our line is 8.0. The kernel would
+  kill somebody.
+- **One lock file for the laptop** (`~/.local/state/valkyrie/heavy.lock`), not one per checkout: they share the memory. The DAG's steps share it, verify wants it alone (`flock`).
+- **A running step makes verify refuse** at once: exit 2, with the reason. A human stands there and can try again.
+- **A running verify makes the next step wait,** 15 minutes at most, and the task's log says so. It does not end "busy", because verify takes about 5 minutes on the live lake, longer
+  than all tries together. After 15 minutes it is "failed", which is tried again.
+- **For verify Postgres should be stopped, and then Airflow does nothing anyway,** because its own database is there. The lock is for the day somebody forgets that.
+- **The kernel frees the lock when its holder dies,** also after SIGKILL. No file has to be cleaned up.
+- **What it does not cover:** (1) if the task or verify's `docker compose run` is killed with SIGKILL, the lock is free although the container may still work; (2) the chaos and
+  smoke scripts call verify's module themselves, without `make`, and do not ask for the lock. Both need Airflow to be stopped, as their instructions say.
+- **Tests:** the real `make verify` with a stand-in for its Spark container, and once with a real Airflow (P9, in `make test-airflow-runs`): the load waits until verify has ended, and
+  verify is refused while the build runs. No live run yet: that is 7.4's second half.
+- **Planted faults, all red:** verify does not ask; verify does not hold the lock; another path in the Makefile; a step refuses instead of waiting; steps want the lock alone; the
+  DAG does not take it (this one with a real Airflow).
+
+### D7.4b A dead gold run's container is stopped by whoever comes next (2026-12-24)
+- **The gap** (D7.2c): after a SIGKILL of the gold task its container works on, and nobody waits for it any more. The next try was "busy" and spent itself.
+- **The rule, in `e2e/gold_run.py`:** a try that finds the gold lease held looks at its owner. Is that process dead, on this laptop? Then it stops the container of exactly that run, takes the
+  lease over and does the work. Delta commits a table whole or not at all, and gold goes on with a run that was left in the middle (D3.2), so stopping it loses nothing.
+- **"Exactly that run":** each container carries the token of its run as a label (`valkyrie.gold.token`). The lease names the same token. The container of any other run is left alone, and
+  then the answer is still "busy".
+- **A run that lives, or that belongs to another host, is never touched.** Not being able to see somebody is no proof that they are dead.
+- **`make airflow-stop` does the same at its end,** when its tasks are surely dead. So no container is left behind. A `make gold` that a human started lives, so it goes on.
+- **It also holds for `make gold` by hand,** because the rule sits in the wrapper and not in the DAG.
+- **Alternative, not taken:** a small guard process inside the container that notices when the client is gone. It would act at once, but it is one more thing that can break, in a container that works
+  well today.
+- **One gap was left:** after a restart of the laptop another process may have the dead owner's number. Closed in D7.4c.
+- **Tests:** three without Docker; three with a real container that only sleeps and the real wrapper. One changed expectation: the try after a killed one is no longer "busy", it does its work.
+- **Planted faults:** all 7 red. A run that lives is stopped too; a run on another host is stopped too; `make gold` does not pass the rule on; the container has no label; any gold container is
+  stopped; the next try does not stop it; `make airflow-stop` does not look.
+
+### D7.4c A lease knows its owner by more than a number (2026-12-24)
+- **What the mentor found:** a lease named its owner only by the process number. After a power cut the numbers start again from the bottom, so a stranger can have the old one. A gold lease from
+  yesterday then said "busy, that run is at work", every night, until a human helped. The same held for the lease of a crashed replay.
+- **Two more facts in the lease:** the boot (`/proc/sys/kernel/random/boot_id`; Linux makes a new one at every start) and the start of the process (field 22 of `/proc/<pid>/stat`). The owner is
+  alive only if the number, the boot and the start all fit (`owner_alive` in `streaming/lease.py`). The boot catches a restart, the start catches a number that was given out again without one.
+- **Only a contradiction proves a death.** An older lease does not have the two facts, and it is judged as before. The same goes for a `/proc` that cannot be read. A wrong "alive" costs a night,
+  a wrong "dead" could cost two writers at once.
+- **One rule for all leases:** the takeover (gold, replay, maintenance), "busy or refused", and stopping a dead run's container all ask `owner_alive`.
+- **`streaming/lease.py` is part of the Spark image,** so there is a new one. The jobs in the containers only read who holds the lease; what they do is unchanged.
+- **Not changed:** an owner that has ended, but whose parent never asked how (a zombie), still counts as alive, because all three facts fit. On this laptop systemd clears such entries away at once.
+- **Changed expectation:** one test lists the exact content of the lease file. It has two more entries now.
+- **Planted faults, all 11 red.** One stayed green at first: the lease of a crashed replay had no test with a stranger. It has one now.
+
+### D7.5 Slices 7.4 and 7.5: the DAG on the live lake (2026-12-24)
+- **The question:** do the five steps do under Airflow on the real data what they did on the test lake? Expected numbers were written down before each run, from silver and late themselves.
+- **Before:** Airflow off, a backup of the lake (16,329 files, every checksum compared twice).
+
+| Run | What happened | Tries | Every number as written down |
+|---|---|---|---|
+| 1. The DAG is switched on | one run started at once, for the last 03:00 UTC; gold had nothing new | one each | yes; build 14 released |
+| 2. By hand | the same again | one each | yes; build 15 released |
+| 3. By hand, SIGKILL for gold's task 25 s into gold's work | see below | gold two, the others one | yes; gold run 31, load 11, build 16 released |
+
+- **After each run:** every live event of the lake is in the warehouse, one row per load, both tables equal gold in every column, the marts equal a build from nothing in another database, and no
+  session or lock is left (E1 to E5).
+- **Between 2 and 3** ran `make smoke-gold` and `make smoke-faults --point replay_after_start`, once each, both PASS. They use the changed lease (D7.4c), and they brought the new events that gave
+  run 3 something to do. That is why they came before it and not after it: without new events gold only says "up to date".
+- **The kill:** the task and its wrapper were gone after 0.1 s. The container worked on, because it is Docker's, and ended by itself after 42 s. The next try took the dead run's lease over, found
+  the work done and said "up to date". One new gold run, not two. From the kill to the release: 3 min 47 s, 2 min of them our pause between two tries of gold.
+- **So the live run did not show the stopping of a container** (D7.4b): gold was done before the next try came. That is shown with a stand-in container only.
+- **What was not as expected:** (1) gold with nothing new takes 35 to 49 s, not seconds, because it starts Spark to find that out. (2) Airflow called the killed try failed only when the container
+  had ended. Our command had inherited the task's channel to Airflow, its standard input. **It has an empty input now** (`stdin=DEVNULL` in `run_command`, see WHAT_BROKE), with two tests that were
+  red before. This one line came after the live runs; the full gate ran again on it, the live runs did not.
+- **`make verify LAYER=all VERIFY_ARGS=--gold` at the end, with Airflow and Postgres stopped: PASS.** Two rules about late events and the one about bad copies are "not checkable" for this
+  manifest: the smoke run sends bad data on purpose, and no bad copies.
+- **The DAG is off.** It is the owner's switch, and it starts one run at once.
+
+**The final gate, at `9dc9c56`:** lint; 1678 unit tests in UTC and in Kolkata time; 14 DAG tests; 146 warehouse tests; 9 real DAG runs; all 18 kills in one go (29 min), each in the tries that were
+written down; a fresh clone with the README's commands only (its Python packages came from this laptop's cache). The lease's four Spark test files (48 passed) ran at `0f2edde`; nothing under `streaming/` changed after it.

@@ -1,0 +1,53 @@
+== first round, 13:21 to 13:40 UTC
+no setpriv | RED | 2 failed, 13 deselected in 271.15s (0:04:31) | ['test_p1_build_killed[task]', 'test_p10_the_laptop_sleeps[task_last]']
+>       soon(f"no process of the try is left of {ours}", lambda: all(gone(pids[n]) for n in ours),
+>       raise AssertionError(f"not within {limit_s:.0f} s: {what}{last}")
+E       AssertionError: not within 5 s: no process of the try is left of ['task', 'command', 'dbt']
+>           assert how["tries"] == ["failed", "success"]
+E           AssertionError: assert ['failed', 'f...d', 'success'] == ['failed', 'success']
+E             
+E             At index 1 diff: 'failed' != 'success'
+E             Left contains one more item: 'success'
+E             Use -v to get more diff
+max_active_runs=2 | RED | 1 failed, 14 deselected in 119.81s (0:01:59) | ['test_p8_two_runs_together']
+>       assert states == ["queued", "running"]
+E       AssertionError: assert ['running', 'running'] == ['queued', 'running']
+E         
+E         At index 0 diff: 'running' != 'queued'
+E         Use -v to get more diff
+exit 2 like exit 1 | NOT RED AS EXPECTED (1) | 1 failed, 14 deselected in 186.29s (0:03:06) | ['test_p12_human_between_two_steps[newer]']
+>       page = refused_once(airflow, run, "the marts were built for load 2 already, load 1 is older")
+>       assert [t["state"] for t in tries(airflow, run, "build")] == ["failed"]
+E       AssertionError: assert ['failed', 'failed', 'failed'] == ['failed']
+E         
+E         Left contains 2 more items, first extra item: 'failed'
+E         Use -v to get more diff
+heartbeat limit at Airflow's default | RED | 1 failed, 14 deselected in 232.04s (0:03:52) | ['test_p10_the_laptop_sleeps[task_last]']
+>       assert heartbeat_limit(airflow) < SLEEP_S          # otherwise this run proved nothing
+E       assert 300 < 90
+E        +  where 300 = heartbeat_limit(<tests.airflow.runs.Airflow object at 0x774f1df89790>)
+extra: systemd waits its default 90 s | RED | 1 failed, 14 deselected in 129.59s (0:02:09) | ['test_p2_scheduler_killed_during_the_load']
+>       soon("systemd started it again", lambda: scheduler() not in (0, old))
+>       raise AssertionError(f"not within {limit_s:.0f} s: {what}{last}")
+E       AssertionError: not within 60 s: systemd started it again
+extra: the task is not tied to Airflow's process | RED | 1 failed, 14 deselected in 80.59s (0:01:20) | ['test_p1_build_killed[supervisor]']
+>       soon(f"no process of the try is left of {ours}", lambda: all(gone(pids[n]) for n in ours),
+>       raise AssertionError(f"not within {limit_s:.0f} s: {what}{last}")
+E       AssertionError: not within 5 s: no process of the try is left of ['supervisor', 'task', 'command', 'dbt']
+extra: lost tasks looked for every 300 s | NOT RED AS EXPECTED (0) | 1 passed, 14 deselected in 114.17s (0:01:54) | []
+KILL {"case": "p11_the_power_goes_off", "start_commands_took_s": 38.4, "counted_from": "Airflow is up again", "tries": ["failed", "success"], "healed_after_s": 11.4, "next_try_after_s": -12.8}
+
+== second round with the two new cases, 13:51 to 13:59 UTC
+heartbeat limit at Airflow's default | RED | 1 failed, 16 deselected in 156.08s (0:02:36) | ['test_p10b_only_the_task_hangs']
+>           soon("the scheduler calls the try dead",
+>       raise AssertionError(f"not within {limit_s:.0f} s: {what}{last}")
+E       AssertionError: not within 100 s: the scheduler calls the try dead
+exit 0
+extra: lost tasks looked for every 300 s | RED | 1 failed, 16 deselected in 301.23s (0:05:01) | ['test_p11b_the_whole_scheduler_service_killed']
+>       how = healed(airflow, db, lake, tmp_path, watcher, "p11b", killed)
+>       raise AssertionError(f"not within {limit_s:.0f} s: {what}{last}")
+E       AssertionError: not within 240 s: p11b ended
+exit 0
+13:59:31
+
+[exited with code 0]

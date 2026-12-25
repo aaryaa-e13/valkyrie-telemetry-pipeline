@@ -1,0 +1,243 @@
+##### kills-run1.txt
+docker compose --profile warehouse up -d --wait postgres
+Postgres accepts the password from .env
+
+KILL {"case": "p1_build_killed[supervisor]", "gone_after_s": 0.1, "tries": ["failed", "success"], "healed_after_s": 72.3, "next_try_after_s": 61.2}
+.
+KILL {"case": "p1_build_killed[task]", "gone_after_s": 0.1, "tries": ["failed", "success"], "healed_after_s": 71.9, "next_try_after_s": 60.7}
+.
+KILL {"case": "p1_build_killed[command]", "gone_after_s": 0.6, "tries": ["failed", "success"], "healed_after_s": 73.3, "next_try_after_s": 61.6}
+.
+KILL {"case": "p1_build_killed[dbt]", "gone_after_s": 0.6, "tries": ["failed", "success"], "healed_after_s": 72.8, "next_try_after_s": 61.5}
+.F
+KILL {"case": "p3_postgres_killed", "postgres_away_s": 45.0, "counted_from": "Postgres is back", "tries": ["failed", "failed", "success"], "healed_after_s": 74.7, "next_try_after_s": 63.6}
+.
+KILL {"case": "p10_the_laptop_sleeps[together]", "counted_from": "everything is awake", "tries": ["failed", "success"], "healed_after_s": 12.4, "next_try_after_s": 1.3}
+.
+KILL {"case": "p10_the_laptop_sleeps[task_last]", "counted_from": "everything is awake", "tries": ["failed", "success"], "healed_after_s": 71.8, "next_try_after_s": 60.3, "dead_try_gone_after_s": 1.0}
+.
+KILL {"case": "p11_the_power_goes_off", "start_commands_took_s": 30.2, "counted_from": "Airflow is up again", "tries": ["failed", "failed", "success"], "healed_after_s": 82.1, "next_try_after_s": 71.0}
+.
+KILL {"case": "p4_the_same_day_twice", "second_run_s": 13.0}
+.F
+KILL {"case": "p12_human_while_a_step_runs", "turned_away": "human, busy", "exit": 1, "page": {"load": "success", "gold": "success", "build": "success", "compare": "success", "release": "success"}}
+.
+KILL {"case": "p12_human_between_two_steps[same]", "turned_away": "nobody", "exit": 0, "page": {"load": "success", "gold": "success", "build": "success", "compare": "success", "release": "success"}}
+.
+KILL {"case": "p12_human_between_two_steps[newer]", "turned_away": "DAG, refused", "exit": 2, "page": {"load": "success", "gold": "success", "build": "failed", "compare": "upstream_failed", "release": "upstream_failed"}}
+.
+KILL {"case": "p12_human_still_at_work_when_a_step_starts", "turned_away": "DAG, busy", "exit": 1, "page_meanwhile": {"load": "success", "gold": "success", "compare": null, "release": null, "build": "up_for_retry"}, "page": {"load": "success", "gold": "success", "compare": "success", "release": "success", "build": "success"}, "tries": ["failed", "success"], "healed_after_s": 71.9, "next_try_after_s": 61.8}
+.                                                          [100%]
+=================================== FAILURES ===================================
+___________________ test_p2_scheduler_killed_during_the_load ___________________
+
+airflow = <tests.airflow.runs.Airflow object at 0x70881b5d1650>
+db = {'host': '127.0.0.1', 'port': 5433, 'user': 'valkyrie', 'password': '***', ...}
+lake = PosixPath('<tmp>/pytest-89/lake0/lake3')
+tmp_path = PosixPath('<tmp>/pytest-89/test_p2_scheduler_killed_durin0')
+watcher = <Watcher(Thread-5, started daemon 123729266857664)>
+say = <function say.<locals>.line at 0x70881430f9c0>
+
+    def test_p2_scheduler_killed_during_the_load(airflow: Airflow, db: dict[str, Any],  # noqa: F811
+                                                 lake: Path, tmp_path: Path, watcher: Watcher,
+                                                 say: Any) -> None:
+        make_slow(db, "raw.events")
+        airflow.start("p2")
+        in_the_middle_of(db, "warehouse", "copy raw.events")
+        [command] = [p for p in all_of_airflow() if "warehouse.pipeline load" in command_line(p)]
+        old = scheduler()
+        os.kill(old, signal.SIGKILL)
+        killed = time.time()
+        soon("the load is gone", lambda: gone(command), GONE_WITHIN_S, 0.05)
+        gone_after = round(time.time() - killed, 1)
+        make_quick(db)
+        assert status(db) == (1, True, 1)                  # nothing of the load was kept
+>       soon("systemd started it again", lambda: scheduler() not in (0, old))
+
+tests/airflow/kills.py:329: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+what = 'systemd started it again'
+ready = <function test_p2_scheduler_killed_during_the_load.<locals>.<lambda> at 0x708816548400>
+limit_s = 60, every_s = 0.2
+
+    def soon(what: str, ready: Callable[[], Any], limit_s: float = 60, every_s: float = 0.2) -> Any:
+        """Waits. A page or a Postgres that is away counts as "not yet"."""
+        end, last = time.monotonic() + limit_s, ""
+        while time.monotonic() < end:
+            try:
+                if answer := ready():
+                    return answer
+            except (OSError, AssertionError, psycopg.Error) as exc:
+                last = f" ({type(exc).__name__}: {str(exc)[:200]})"
+            time.sleep(every_s)
+>       raise AssertionError(f"not within {limit_s:.0f} s: {what}{last}")
+E       AssertionError: not within 60 s: systemd started it again
+
+tests/airflow/kills.py:75: AssertionError
+__________________________ test_p8_two_runs_together ___________________________
+
+airflow = <tests.airflow.runs.Airflow object at 0x70881b5d1650>
+db = {'host': '127.0.0.1', 'port': 5433, 'user': 'valkyrie', 'password': '***', ...}
+lake = PosixPath('<tmp>/pytest-89/lake0/lake3')
+tmp_path = PosixPath('<tmp>/pytest-89/test_p8_two_runs_together0')
+watcher = <Watcher(Thread-12, started daemon 123729266857664)>
+say = <function say.<locals>.line at 0x7088143a32e0>
+
+    def test_p8_two_runs_together(airflow: Airflow, db: dict[str, Any], lake: Path,  # noqa: F811
+                                  tmp_path: Path, watcher: Watcher, say: Any) -> None:
+        make_slow(db, "marts.fct_player_match")            # time enough for the other one
+        airflow.create("p8_a")
+        airflow.create("p8_b")
+        started = time.time()
+        airflow.scheduling("draining")
+        in_the_middle_of(db, "dbt", "fct_player_match")
+        states = sorted(run_state(airflow, r) for r in ("p8_a", "p8_b"))
+        make_quick(db)
+        assert [ended(airflow, r) for r in ("p8_a", "p8_b")] == ["success", "success"]
+        spans = sorted((seconds(airflow.tasks(r)["load"]["start_date"]),
+                        seconds(airflow.tasks(r)["release"]["end_date"])) for r in ("p8_a", "p8_b"))
+        assert spans[1][0] >= spans[0][1]                  # one after the other
+        assert states == ["queued", "running"]
+>       assert all(t["try_number"] == 1 for r in ("p8_a", "p8_b")
+                   for t in airflow.tasks(r).values())
+E       assert False
+E        +  where False = all(<generator object test_p8_two_runs_together.<locals>.<genexpr> at 0x708814348b80>)
+
+tests/airflow/kills.py:495: AssertionError
+=========================== short test summary info ============================
+FAILED tests/airflow/kills.py::test_p2_scheduler_killed_during_the_load - Ass...
+FAILED tests/airflow/kills.py::test_p8_two_runs_together - assert False
+2 failed, 13 passed in 1391.46s (0:23:11)
+make: *** [Makefile:341: test-airflow-kills] Error 1
+
+##### kills-run2.txt
+docker compose --profile warehouse up -d --wait postgres
+Postgres accepts the password from .env
+
+KILL {"case": "p1_build_killed[supervisor]", "gone_after_s": 0.1, "tries": ["failed", "success"], "healed_after_s": 70.9, "next_try_after_s": 60.6}
+.
+KILL {"case": "p1_build_killed[task]", "gone_after_s": 0.1, "tries": ["failed", "success"], "healed_after_s": 71.5, "next_try_after_s": 60.5}
+.
+KILL {"case": "p1_build_killed[command]", "gone_after_s": 0.6, "tries": ["failed", "success"], "healed_after_s": 72.1, "next_try_after_s": 61.0}
+.
+KILL {"case": "p1_build_killed[dbt]", "gone_after_s": 0.6, "tries": ["failed", "success"], "healed_after_s": 72.0, "next_try_after_s": 61.6}
+.
+KILL {"case": "p2_scheduler_killed_during_the_load", "gone_after_s": 0.1, "scheduler_back_after_s": 20.3, "tries": ["failed", "success"], "healed_after_s": 74.7, "next_try_after_s": 61.1}
+.
+KILL {"case": "p3_postgres_killed", "postgres_away_s": 42.5, "counted_from": "Postgres is back", "tries": ["failed", "success"], "healed_after_s": 11.7, "next_try_after_s": 1.0}
+.
+KILL {"case": "p10_the_laptop_sleeps[together]", "counted_from": "everything is awake", "tries": ["failed", "success"], "healed_after_s": 12.6, "next_try_after_s": 1.6}
+.
+KILL {"case": "p10_the_laptop_sleeps[task_last]", "counted_from": "everything is awake", "tries": ["failed", "success"], "healed_after_s": 72.0, "next_try_after_s": 60.3, "dead_try_gone_after_s": 0.9}
+.
+KILL {"case": "p11_the_power_goes_off", "start_commands_took_s": 28.7, "counted_from": "Airflow is up again", "tries": ["failed", "success"], "healed_after_s": 42.3, "next_try_after_s": 23.5}
+.
+KILL {"case": "p4_the_same_day_twice", "second_run_s": 12.0}
+.
+KILL {"case": "p8_two_runs_together", "second_waited": ["queued", "running"], "both_done_after_s": 56.6}
+.
+KILL {"case": "p12_human_while_a_step_runs", "turned_away": "human, busy", "exit": 1, "page": {"load": "success", "gold": "success", "build": "success", "compare": "success", "release": "success"}}
+.
+KILL {"case": "p12_human_between_two_steps[same]", "turned_away": "nobody", "exit": 0, "page": {"load": "success", "gold": "success", "build": "success", "compare": "success", "release": "success"}}
+.
+KILL {"case": "p12_human_between_two_steps[newer]", "turned_away": "DAG, refused", "exit": 2, "page": {"load": "success", "gold": "success", "build": "failed", "compare": "upstream_failed", "release": "upstream_failed"}}
+.
+KILL {"case": "p12_human_still_at_work_when_a_step_starts", "turned_away": "DAG, busy", "exit": 1, "page_meanwhile": {"load": "success", "gold": "success", "compare": null, "release": null, "build": "up_for_retry"}, "page": {"load": "success", "gold": "success", "compare": "success", "release": "success", "build": "success"}, "tries": ["failed", "success"], "healed_after_s": 74.2, "next_try_after_s": 63.0}
+.                                                          [100%]
+15 passed in 1297.71s (0:21:37)
+
+##### kills-new-cases.txt
+
+KILL {"case": "p11b_the_whole_scheduler_service_killed", "gone_after_s": 0.1, "scheduler_back_after_s": 5.2, "tries": ["failed", "success"], "healed_after_s": 50.2, "next_try_after_s": 39.5}
+.
+KILL {"case": "p10_the_laptop_sleeps[together]", "counted_from": "everything is awake", "tries": ["failed", "success"], "healed_after_s": 12.4, "next_try_after_s": 1.4}
+.
+KILL {"case": "p10_the_laptop_sleeps[task_last]", "counted_from": "everything is awake", "tries": ["failed", "success"], "healed_after_s": 72.0, "next_try_after_s": 60.3, "dead_try_gone_after_s": 0.9}
+.
+KILL {"case": "p10b_only_the_task_hangs", "called_dead_after_s": 69.0, "counted_from": "it was called dead", "tries": ["failed", "success"], "healed_after_s": 71.6, "next_try_after_s": 60.4}
+.
+4 passed, 13 deselected in 585.38s (0:09:45)
+
+##### kills-run3-17-cases.txt
+
+KILL {"case": "p1_build_killed[supervisor]", "gone_after_s": 0.1, "tries": ["failed", "success"], "healed_after_s": 73.6, "next_try_after_s": 61.1}
+.
+KILL {"case": "p1_build_killed[task]", "gone_after_s": 0.0, "tries": ["failed", "success"], "healed_after_s": 72.4, "next_try_after_s": 61.1}
+.
+KILL {"case": "p1_build_killed[command]", "gone_after_s": 0.6, "tries": ["failed", "success"], "healed_after_s": 73.8, "next_try_after_s": 61.7}
+.
+KILL {"case": "p1_build_killed[dbt]", "gone_after_s": 0.7, "tries": ["failed", "success"], "healed_after_s": 74.1, "next_try_after_s": 61.5}
+.
+KILL {"case": "p2_scheduler_killed_during_the_load", "gone_after_s": 0.1, "scheduler_back_after_s": 20.1, "tries": ["failed", "success"], "healed_after_s": 75.9, "next_try_after_s": 61.1}
+.
+KILL {"case": "p11b_the_whole_scheduler_service_killed", "gone_after_s": 0.1, "scheduler_back_after_s": 5.2, "tries": ["failed", "success"], "healed_after_s": 51.0, "next_try_after_s": 40.0}
+.
+KILL {"case": "p3_postgres_killed", "postgres_away_s": 43.5, "counted_from": "Postgres is back", "tries": ["failed", "success"], "healed_after_s": 16.3, "next_try_after_s": 4.4}
+.
+KILL {"case": "p10_the_laptop_sleeps[together]", "counted_from": "everything is awake", "tries": ["failed", "success"], "healed_after_s": 13.5, "next_try_after_s": 1.3}
+.
+KILL {"case": "p10_the_laptop_sleeps[task_last]", "counted_from": "everything is awake", "tries": ["failed", "success"], "healed_after_s": 71.9, "next_try_after_s": 60.2, "dead_try_gone_after_s": 1.0}
+.
+KILL {"case": "p10b_only_the_task_hangs", "called_dead_after_s": 68.8, "counted_from": "it was called dead", "tries": ["failed", "success"], "healed_after_s": 71.5, "next_try_after_s": 60.4}
+.F
+KILL {"case": "p4_the_same_day_twice", "second_run_s": 13.6}
+.
+KILL {"case": "p8_two_runs_together", "second_waited": ["queued", "running"], "both_done_after_s": 53.4}
+.
+KILL {"case": "p12_human_while_a_step_runs", "turned_away": "human, busy", "exit": 1, "page": {"load": "success", "gold": "success", "build": "success", "compare": "success", "release": "success"}}
+.
+KILL {"case": "p12_human_between_two_steps[same]", "turned_away": "nobody", "exit": 0, "page": {"load": "success", "gold": "success", "build": "success", "compare": "success", "release": "success"}}
+.
+KILL {"case": "p12_human_between_two_steps[newer]", "turned_away": "DAG, refused", "exit": 2, "page": {"load": "success", "gold": "success", "build": "failed", "compare": "upstream_failed", "release": "upstream_failed"}}
+.
+KILL {"case": "p12_human_still_at_work_when_a_step_starts", "turned_away": "DAG, busy", "exit": 1, "page_meanwhile": {"load": "success", "gold": "success", "compare": null, "release": null, "build": "up_for_retry"}, "page": {"load": "success", "gold": "success", "compare": "success", "release": "success", "build": "success"}, "tries": ["failed", "success"], "healed_after_s": 73.2, "next_try_after_s": 61.8}
+.
+=================================== FAILURES ===================================
+_________________________ test_p11_the_power_goes_off __________________________
+
+airflow = <tests.airflow.runs.Airflow object at 0x732901efa310>
+db = {'host': '127.0.0.1', 'port': 5433, 'user': 'valkyrie', 'password': '***', ...}
+lake = PosixPath('<tmp>/pytest-132/lake0/lake3')
+tmp_path = PosixPath('<tmp>/pytest-132/test_p11_the_power_goes_off0')
+watcher = <Watcher(Thread-11, stopped daemon 126619251369664)>
+say = <function say.<locals>.line at 0x73290039a480>
+
+    def test_p11_the_power_goes_off(airflow: Airflow, db: dict[str, Any], lake: Path,  # noqa: F811
+                                    tmp_path: Path, watcher: Watcher, say: Any) -> None:
+        building(airflow, db, "p11")
+        nobody_else_uses_postgres(db, airflow)
+        group, killed = cgroup(), time.time()
+        postgres = threading.Thread(target=kill_postgres)
+        try:
+            postgres.start()
+            (group / "cgroup.kill").write_text("1")        # SIGKILL for all of them, at once
+            airflow_off = time.time() - killed
+            postgres.join(20)
+            assert not postgres.is_alive() and time.time() - killed < 3 and airflow_off < 1
+            # After a power cut systemd does not start them again after 5 s, as it does after a kill.
+            for name in service.SERVICES:
+                service.systemctl("stop", service.unit(name), check=False)
+            service.systemctl("stop", service.SLICE, check=False)
+            assert dbt_builds() == [] and scheduler() == 0
+        finally:
+            # `make airflow-up` is these two. The second one needs this test's settings, and Compose
+            # must not see them: it would make another Postgres.
+            start_postgres(killed)
+            left = status(db)
+            make_quick(db)
+            make("up", airflow.env)
+        up = time.time()
+        assert left == (2, False, 2)
+        how = healed(airflow, db, lake, tmp_path, watcher, "p11", up)
+>       assert how["tries"] == ["failed", "success"]
+E       AssertionError: assert ['failed', 'f...d', 'success'] == ['failed', 'success']
+E         
+E         At index 1 diff: 'failed' != 'success'
+E         Left contains one more item: 'success'
+E         Use -v to get more diff
+
+tests/airflow/kills.py:499: AssertionError
+=========================== short test summary info ============================
+FAILED tests/airflow/kills.py::test_p11_the_power_goes_off - AssertionError: ...
+1 failed, 16 passed in 1596.74s (0:26:36)

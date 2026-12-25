@@ -8,7 +8,8 @@
     make warehouse-rebuild CONFIRM=1     everything again from the lake, then the same steps
 
 Every step can be run again, and asks no question. It prints one line `STEP {json}`.
-Exit codes: 0 done, 1 failed (trying again can help), 2 refused (trying again cannot).
+Exit codes: 0 done, 1 failed or busy (trying again can help), 2 refused (trying again cannot).
+"busy": another run, another load or a killed run's last session is at work. Nothing was done.
 
 `make warehouse` always builds and compares, also if there is nothing new to load: a build that
 was killed, or a changed seed, then heals. Whether the marts can be trusted stands in ops.status:
@@ -33,7 +34,7 @@ import psycopg
 from warehouse.compare import compare
 from warehouse.config import ConfigError, WarehouseConfig
 from warehouse.dbt_run import LOCK_TIMEOUT_S, PROJECT, lock_option, run_dbt
-from warehouse.loader.errors import LoadFailed, Refused
+from warehouse.loader.errors import Busy, LoadFailed, Refused
 from warehouse.loader.load import CUT_COLUMNS, load, prepare_database, replace_warehouse
 
 EXIT_OK, EXIT_FAILED, EXIT_REFUSED = 0, 1, 2
@@ -104,14 +105,14 @@ class Run:
     def take_lock(self) -> None:
         row = self.conn.execute("select pg_try_advisory_lock(%s)", (PIPELINE_LOCK,)).fetchone()
         if row != (True,):
-            raise Refused("another warehouse run is working")
+            raise Busy("another warehouse run is working")
         until = time.monotonic() + self.wait_s
         while left := self.conn.execute(
                 "select pid, application_name from pg_stat_activity "
                 "where datname = current_database() and application_name = any(%s)",
                 (list(WORKERS),)).fetchall():
             if time.monotonic() > until:
-                raise Refused(f"a killed run still has sessions in Postgres: {left}")
+                raise Busy(f"a killed run still has sessions in Postgres: {left}")
             time.sleep(0.3)
 
     def blocked(self, **more: Any) -> StepFailed:
@@ -232,6 +233,8 @@ def step(name: str, run: Callable[[], dict[str, Any]], say: Callable[[str], None
         out, code = run(), EXIT_OK
     except Refused as exc:
         out, code = {"status": "refused", "why": str(exc)}, EXIT_REFUSED
+    except Busy as exc:
+        out, code = {"status": "busy", "why": str(exc)}, EXIT_FAILED
     except StepFailed as exc:
         out, code = {"status": "failed", "why": str(exc), **exc.more}, EXIT_FAILED
     except subprocess.TimeoutExpired as exc:

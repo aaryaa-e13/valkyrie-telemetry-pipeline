@@ -1,0 +1,6 @@
+gold     try 1: success      start 16:35:41 seconds 35.1
+load     try 1: success      start 16:36:17 seconds 1.2
+build    try 1: success      start 16:36:20 seconds 8.1
+compare  try 1: success      start 16:36:29 seconds 1.2
+release  try 1: success      start 16:36:30 seconds 1.1
+by_hand_1 success

@@ -234,6 +234,6 @@ def test_a_second_load_at_the_same_time(db: dict[str, Any], conn: psycopg.Connec
     lake = lake_at(1, tmp_path)
     conn.execute("select pg_advisory_lock(%s)", (LOAD_LOCK,))
     code, out = run_load(db, lake)
-    assert (code, out["status"]) == (2, "refused") and "another load" in out["why"]
+    assert (code, out["status"]) == (1, "busy") and "another load" in out["why"]
     conn.execute("select pg_advisory_unlock(%s)", (LOAD_LOCK,))
     assert run_load(db, lake)[0] == 0

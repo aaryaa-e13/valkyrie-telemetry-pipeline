@@ -61,7 +61,7 @@ def scratch_database(template: str | None = None) -> Iterator[dict[str, Any]]:
     source = f" template {template}" if template else ""
 
     def admin(*statements: str) -> None:
-        # Not kept open while the test runs: Postgres allows 20 connections for all of them.
+        # Not kept open while the test runs: Postgres allows 40 connections for all of them.
         with psycopg.connect(**cfg.connect_args("postgres"), autocommit=True) as conn:
             for statement in statements:
                 conn.execute(statement)                            # type: ignore[arg-type]

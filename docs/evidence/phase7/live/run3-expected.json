@@ -1,0 +1,27 @@
+{
+ "written_at": "2026-12-24T17:06:34+00:00",
+ "before": {
+  "silver": 21011,
+  "late": 1697,
+  "raw.loads": 2,
+  "raw.events": 22515,
+  "ops.builds": 15,
+  "ops.releases": 14,
+  "marts.fct_match": 949,
+  "marts.fct_player_match": 5357,
+  "gold run": 28,
+  "newest gold run": 30
+ },
+ "after": {
+  "silver": 21011,
+  "late": 1697,
+  "raw.loads": 3,
+  "raw.events": 22708,
+  "ops.builds": 16,
+  "ops.releases": 15,
+  "marts.fct_match": 959,
+  "marts.fct_player_match": 5398,
+  "gold run": 31,
+  "newest gold run": 31
+ }
+}

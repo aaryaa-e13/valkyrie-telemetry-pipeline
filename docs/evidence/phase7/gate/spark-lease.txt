@@ -1,0 +1,14 @@
+mkdir -p data data/status data/lake/gold manifests
+== tests/spark/test_silver_stream.py (started 15:24:45 UTC)
+.......                                                                  [100%]
+7 passed in 338.00s (0:05:38)
+== tests/spark/test_gold.py (started 15:30:27 UTC)
+................                                                         [100%]
+16 passed in 445.23s (0:07:25)
+== tests/spark/test_replay.py (started 15:37:56 UTC)
+................                                                         [100%]
+16 passed in 655.40s (0:10:55)
+== tests/spark/test_maintenance.py (started 15:48:56 UTC)
+.........                                                                [100%]
+9 passed in 707.47s (0:11:47)
+== all Spark test files: 2164 s

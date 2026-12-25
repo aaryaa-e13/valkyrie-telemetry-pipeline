@@ -7,7 +7,7 @@ Slice 4 plan 6.2. Steps:
        R13 PASS; snapshot both gold tables (pyarrow over the live files)
     3. stop the job; e2e.replay_run settles if needed and takes the writer lease; while it
        holds the lease: the job's lease probe (as smoke-replay) and the GOLD LEASE PROBE
-       (`make gold` must exit 2 "writer lease held by rp-<run_id>", gold/_runs unchanged)
+       (`make gold` must exit 1, busy: "writer lease held by rp-<run_id>"; gold/_runs unchanged)
     4. the replay rp-<run_id> (spark-batch)
     5. G2: `make gold` (job stopped); its cut must be the replay's; then one verify with
        --gold: R12, R13 and every smoke-replay "after" rule PASS
@@ -106,14 +106,17 @@ def judge_gold_run(rep: Mapping[str, Any], *, want: str) -> list[str]:
 
 
 def judge_gold_probe(rep: Mapping[str, Any], replay_id: str,
-                     before: Mapping[str, int | None], after: Mapping[str, int | None]
-                     ) -> list[str]:
+                     before: Mapping[str, int | None], after: Mapping[str, int | None],
+                     *, lives: bool) -> list[str]:
+    """`lives`: the replay is at work, so gold is busy (exit 1); a crashed one refuses (2)."""
     out = []
-    if rep.get("exit_code") != 2:
-        out.append(f"gold lease probe: exit {rep.get('exit_code')}, expected 2")
-    if f"writer lease held by {replay_id}" not in (rep.get("refused") or ""):
+    code, status = (1, "busy") if lives else (2, "refused")
+    if (rep.get("exit_code"), rep.get("status")) != (code, status):
+        out.append(f"gold lease probe: exit {rep.get('exit_code')} {rep.get('status')}, "
+                   f"expected {code} {status}")
+    if f"writer lease held by {replay_id}" not in (rep.get(status) or ""):
         out.append(f"gold lease probe: no 'writer lease held by {replay_id}': "
-                   f"{rep.get('refused')}")
+                   f"{rep.get(status)}")
     if before != after:
         out.append(f"gold lease probe: gold versions changed {before} -> {after}")
     if rep.get("gold_exit") is not None:
@@ -243,11 +246,12 @@ def run_gold_smoke(run: Run, args: argparse.Namespace) -> int:
                         before_replay=before_replay))
     run.summary.update(probe=probe, replay=rep,
                        gold_probe={"exit_code": (gprobe.get("report") or {}).get("exit_code"),
-                                   "refused": (gprobe.get("report") or {}).get("refused"),
+                                   "busy": (gprobe.get("report") or {}).get("busy"),
                                    "versions_unchanged": gprobe.get("before")
                                    == gprobe.get("after")})
     problems = sr.judge_probe(probe, rid) if probe else ["job lease probe did not run"]
-    problems += (judge_gold_probe(gprobe["report"], rid, gprobe["before"], gprobe["after"])
+    problems += (judge_gold_probe(gprobe["report"], rid, gprobe["before"], gprobe["after"],
+                                  lives=True)
                  if gprobe else ["gold lease probe did not run"])
     problems += sr.judge_replay(rep, rid, again=False)
     if rep["exit_code"] == rr.EXIT_REFUSED:

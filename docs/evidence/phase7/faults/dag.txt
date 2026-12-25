@@ -1,0 +1,15 @@
+1 a refusal is tried again (exit 2 like exit 1), in the DAG | RED | 2 failed, 6 passed in 2.54s | test_only_a_refusal_ends_the_tries[error0-AirflowFailException], test_gold_is_refused_next_to_another_lake
+1b the same in the command's helper | RED | 1 failed, 14 passed in 1.40s | test_only_exit_2_is_a_refusal[2-Refused]
+2 release runs always | RED | 1 failed, 7 passed in 2.64s | test_every_step_waits_until_all_before_it_were_successful
+3 two runs at a time | RED | 1 failed, 7 passed in 2.94s | test_one_run_at_a_time_nothing_made_up_for_and_paused_at_first
+4 the command outlives its task | RED | 1 failed, 14 passed in 16.32s | test_the_command_dies_with_its_task
+5 compare is tried again | RED | 1 failed, 7 passed in 2.96s | test_tries_and_limits
+6 missed days are made up for | RED | 1 failed, 7 passed in 2.99s | test_one_run_at_a_time_nothing_made_up_for_and_paused_at_first
+7 compare does not wait for build | RED | 1 failed, 7 passed in 2.93s | test_five_steps_in_one_line
+8 the task calls another step than make does | RED | 4 failed, 11 passed in 1.47s | test_the_same_commands_as_the_make_targets[warehouse-load-command1], test_the_same_commands_as_the_make_targets[warehouse-build-command2], test_the_sa
+9 Airflow's settings reach our commands | RED | 1 failed, 14 passed in 1.47s | test_airflows_settings_do_not_reach_our_commands
+9b gold runs next to another lake | RED | 1 failed, 7 passed in 2.52s | test_gold_is_refused_next_to_another_lake
+10 the page is open to the network | RED | 1 failed, 8 passed in 1.27s | test_the_settings_that_must_not_get_lost
+11 no swap limit | RED | 1 failed, 8 passed in 1.29s | test_three_services_in_one_limited_slice_and_no_secret_on_a_command_line
+12 a password on a command line | RED | 1 failed, 8 passed in 1.28s | test_three_services_in_one_limited_slice_and_no_secret_on_a_command_line
+13 Airflow makes and prints the page's password | RED | 1 failed, 8 passed in 1.34s | test_three_services_in_one_limited_slice_and_no_secret_on_a_command_line

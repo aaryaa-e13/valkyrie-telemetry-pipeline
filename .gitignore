@@ -4,6 +4,7 @@ CLAUDE.local.md
 .env
 .venv/
 .venv-dbt/
+.venv-airflow/
 __pycache__/
 *.pyc
 .pytest_cache/

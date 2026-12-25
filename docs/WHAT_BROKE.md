@@ -1143,3 +1143,90 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **What happened:** three scratch databases stayed in Postgres. The clean-up stands at the end of a test, and a killed process has no end.
 - **Fix:** the next run drops the databases whose process is gone (D6b.1b).
 - **Lesson:** clean up at the start too. The start always happens.
+
+## Phase 7: Airflow
+
+### Airflow started once and never again
+- **What happened:** the first `make airflow-up` worked. The second one ended with "role airflow already exists".
+- **Why:** the script asked "is the login there?" with `select from pg_roles where ...`. Postgres allows a select without columns. The answer is a row with nothing in
+  it, and Python takes an empty row for "no". So the script always made the login, and the second time that is an error.
+- **How it was found:** the gate says "up and down **twice**". Six unit tests were green, because they replace the database.
+- **Fix:** `select 1`. **Test:** `test_the_second_start_finds_the_login_and_the_database`, with a real Postgres.
+- **Lesson:** a start-up that makes things has two cases: nothing is there, and everything is there. Test both.
+
+### A test on the fixture lake started a real gold step
+- **What happened:** the first real test run marked its gold step as done by hand and switched the DAG on. Airflow then started a second run by itself, with
+  a real `gold`. It ended with "no such file", because that copy of the repo has no lake. In the main folder it would have made gold on the live lake.
+- **Why:** `catchup=False` does not mean "no missed run". It means "only the last one": at the moment a DAG is switched on, its last missed run starts.
+- **How it was found:** by reading Airflow's log while the test ran. The test itself would only have said "not within 150 s".
+- **Fix, twice:** the test lets the DAG "drain", so only its own runs go on. And gold itself refuses when the other steps are set to another lake.
+- **Test:** `test_gold_is_refused_next_to_another_lake`.
+- **Lesson:** a test that must not touch something needs a lock in the code, not only care in the test.
+
+### A busy lock cost a whole run
+- **What happened:** a human's run held the warehouse for 20 s when the DAG's load started. Load ended with 2, "refused", was never tried again, and the whole run was lost (found by
+  the mentor, with a real Airflow).
+- **Why:** 2 means "trying again cannot help". For a lock that somebody holds for 20 s that is not true. The command line did not show it: there a human simply tries again.
+- **Fix:** exit 1 and status "busy" (D7.2b). **Tests:** `test_one_run_at_a_time_and_never_next_to_a_killed_runs_dbt`, `test_gold_run.py`, and P12 of the kill tests.
+- **Lesson:** an exit code is a promise to a program. Ask of each one what the program will do with it.
+
+### The time limit left gold's container at work
+- **What happened:** the limit killed the command, but not the container that it had started. The next try found the lease held (found by the mentor, with a stand-in container).
+- **The first fix did not work here:** SIGTERM to the whole process group. `docker` got the signal too, and cut off its own child before that one could tell the container. With real
+  containers the test was red; a test with plain processes was green.
+- **Fix:** SIGTERM from the bottom up (D7.2c). **Test:** `tests/airflow/gold_container.py`.
+- **Lesson:** a container is no child process. Whoever wants to end it must reach the one who can tell it. And test that with a real container.
+
+### Killing the scheduler alone was worse than killing everything
+- **What happened:** after SIGKILL of the scheduler, a new one came only after 95 s. After a power cut that killed everything, the start commands had it back after 30 s.
+- **Why:** systemd first sends SIGTERM to what is left of the service, and waits up to 90 s. Airflow's idle worker processes inherit the scheduler's signal handler, and that one does nothing in a
+  child. So they sat there until systemd's limit.
+- **How it was found:** I had written down "starts again after 5 s" before the run, and the test waited 60 s for it.
+- **Fix:** `TimeoutStopSec=15` (D7.3). **Test:** P2 of `make test-airflow-kills`; it was red without that line.
+- **Lesson:** write the expectation down first. "It heals" was true all the time; only the number showed that something was wrong.
+
+### A green test hid a failed try
+- **What happened:** after the kill of Postgres the run healed, but in three tries instead of two. The second one had failed with `duplicate key ... builds_pkey`.
+- **Why:** the test's database is a copy of another one (`create database ... template`). Postgres writes a sequence's number to its log only now and then, and a fresh copy believes that this has
+  been done. After a crash the copy gives out the same number again. Tried with a Postgres of its own: the copy repeated a number, the original did not (it skipped to 35).
+- **Does it touch the real warehouse?** No, that database is no copy. **Fix:** the test makes a checkpoint after each copy, and P3 and P11 now demand exactly two tries.
+- **Lesson:** "it ended well" is not enough. Count the tries.
+
+### A task outlived the one who watched over it
+- **What happened:** kill Airflow's supervisor of a task, and the task, our command and dbt work on. Airflow calls the try failed and starts the next one after 60 s, next to the old one.
+- **How it was found:** by reading Airflow's source before the kills, and shown by a run without the fix.
+- **Fix:** the task asks the kernel to be killed when its parent dies, and checks once whether that has happened already (`die_with_parent`). **Test:** P1 "supervisor".
+- **Lesson:** a chain of processes is only as good as each link. Kill every level once, not only the lowest.
+
+### Two protections that my kill tests did not test
+- **What happened:** all 15 kill cases were green. Then I put two settings back to Airflow's defaults, and the cases that should have caught it healed as before.
+- **Why:** after sleep, another check of Airflow does the same job a moment earlier or later. And after the power cut the start commands took over 30 s, so the first look for lost tasks was
+  late enough by luck; in an earlier run they took 29 s, and it was not.
+- **Fix:** one case for each setting, where nothing else can help: only the task hangs (P10b); only the scheduler's service is killed (P11b). P10 allows both orders now, and looks into the log
+  that the extra try was "busy".
+- **Lesson:** a green test shows that it healed, not what healed it. Take each protection away once and look. And a test that is red by a guard in the test itself is not red.
+
+### After a power cut one try was lost before it began
+- **What happened:** twice the power-cut case healed in two tries, the third time it needed three, and three is all there are.
+- **Why:** Airflow's scheduler is ready before its API server. The task asked that server five times, got no answer, and gave up. Our command never started.
+- **Fix:** ten requests instead of five, and a case in which the server is always late (D7.3b).
+- **Lesson:** a test that is green twice can still depend on luck. Write into the test how it should heal, not only that it heals; that is why the third run was red.
+
+### A lease believed a stranger (found by the mentor)
+- **What happened:** a lease named its owner by the process number only. After a power cut a new process can have that number, and gold said "busy" to every night's run.
+- **Fix:** the lease also says in which boot and when its owner started (D7.4c).
+- **Lesson:** a process number is a seat, not a name. Somebody else can sit there tomorrow.
+
+### Tests that were green only on my laptop (found by the mentor)
+- **What happened:** six tests asked whether `/proc/<pid>` was gone. An ended process stays there as a zombie until its parent, or the system's first process, asks how it ended. On my laptop that
+  happens at once. On the mentor's machine nobody does it, and four of the six were red.
+- **Fix:** one function for all tests, `gone()` in `tests/processes.py`, that knows a zombie when it sees one. Shown in a process space without a cleaner: 6 red before, all green after.
+- **Lesson:** the right function was in the project already, 200 lines away in another test file. Look for it before you write the short version.
+
+### Airflow heard 41 seconds late that a task was dead
+- **What happened:** in the first live kill the gold task was dead after 0.1 s, but its try stood on "running" for 41 s more, until the container had finished its work by itself. The run healed.
+- **Why:** Airflow talks with a task over the task's standard input. Our command got the same input, because nobody said otherwise, and so did `docker compose run` below it, which outlived the
+  killed task. Airflow's supervisor waits until that channel is closed everywhere, 60 s at most.
+- **Worse, but it never happened:** our command could have read Airflow's answers away. The new test shows that it did exactly that when it looked.
+- **Fix:** the command has an empty input of its own (D7.5). **Tests:** one with a real container, one without Docker; both red before the fix.
+- **Lesson:** "it healed" was as expected; the time was not. A child gets everything that you do not take away from it.
