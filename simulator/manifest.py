@@ -51,6 +51,11 @@ Versions:
     7  adds `cheating` (Phase 6b, DECISIONS D6b.1): null when off, else the settings, the
        cheaters' player ids and how many delivered kills got another player. The key is always
        written, and readers refuse a v7 file without it: "nobody cheated" must be said.
+    8  adds `wire` (Phase 5, DECISIONS D5.3, D5.6): how the events lay in Kafka. Always written.
+       `format` json or avro, `schema_version` 1 or 2; for Avro also the schema's number in the
+       registry and its fingerprint. For version 2 `assists` names every delivered kill and how
+       many players helped (null: not recorded), or is left out with a reason.
+       `bad_data` may also list the four damages of an Avro message (`avro_...`).
 Readers must accept all versions (see common/manifest_reader.py).
 """
 
@@ -66,10 +71,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from common import avro_wire
 from common.topic_id import canonical_topic_id
 from simulator.cheating import Planted
 from simulator.corrupt import KINDS, RULES_VERSION_EXPECTED, BadEvent, check_kinds
-from simulator.events import GameEvent
+from simulator.events import SCHEMA_VERSION, EventType, GameEvent
 from simulator.schedule import (
     BAND_SLIGHT,
     BAND_VERY,
@@ -86,15 +92,17 @@ from simulator.schedule import (
 )
 from simulator.sender import SendStats
 
-MANIFEST_VERSION = 7
+MANIFEST_VERSION = 8
 # Above this many late events the per-event list is left out (about 20 MB of JSON).
 MAX_LATE_EVENTS_LISTED = 100_000
 MAX_BAD_EVENTS_LISTED = 100_000
 MAX_COPIES_LISTED = 100_000
+MAX_ASSISTS_LISTED = 100_000
 OMITTED_NO_IDS = "no_manifest_ids"
 OMITTED_TOO_MANY = "too_many_late_events"
 OMITTED_TOO_MANY_BAD = "too_many_bad_events"
 OMITTED_TOO_MANY_COPIES = "too_many_copies"
+OMITTED_TOO_MANY_ASSISTS = "too_many_assists"
 CHECKSUM_ALGORITHM = "sha256(sorted event_ids joined by newline)"
 
 
@@ -224,6 +232,7 @@ def _bad_section(
             })
     return {
         "bad_fraction": float(config.get("bad_fraction", 0.0)),
+        "avro_damage_fraction": float(config.get("avro_damage_fraction", 0.0)),
         "enabled_kinds": list(check_kinds(config.get("bad_kinds") or KINDS)),
         "rules_version_expected": RULES_VERSION_EXPECTED,
         "new_region_match": region[0] if region else None,
@@ -300,6 +309,28 @@ def _copy_sections(
     return out
 
 
+def _wire_section(config: Mapping[str, Any], number: int | None, events: Sequence[GameEvent],
+                  delivered: set[str], include_event_ids: bool) -> dict[str, Any]:
+    """The v8 `wire` block. ValueError: an Avro run without its schema's number."""
+    is_avro = config.get("message_format") == "avro"
+    if is_avro and number is None:
+        raise ValueError("an Avro run must say its schema's number")
+    version = int(config.get("event_schema") or SCHEMA_VERSION)
+    kills = {e.event_id: e.assists for e in events
+             if version >= 2 and e.event_type is EventType.KILL and e.event_id in delivered}
+    reason = (None if version < 2 else OMITTED_NO_IDS if not include_event_ids
+              else OMITTED_TOO_MANY_ASSISTS if len(kills) > MAX_ASSISTS_LISTED else None)
+    return {
+        "format": "avro" if is_avro else "json",
+        "schema_version": version,
+        "schema_number": number if is_avro else None,
+        "schema_fingerprint": (avro_wire.fingerprint(avro_wire.schema_text(version))
+                               if is_avro else None),
+        "assists_omitted_reason": reason,
+        "assists": None if version < 2 or reason else kills,
+    }
+
+
 def build_manifest(
     *,
     run_id: str,
@@ -321,6 +352,7 @@ def build_manifest(
     bad_copies: Mapping[str, BadEvent] | None = None,
     bad_copy_offsets: Mapping[str, tuple[int, int]] | None = None,
     cheating: Planted | None = None,
+    schema_number: int | None = None,
 ) -> dict[str, Any]:
     """Assemble the manifest dict.
 
@@ -350,9 +382,12 @@ def build_manifest(
         bad_copy_offsets: event_id -> (partition, offset) of each acknowledged bad copy
             (DeliveryTracker.copy_offsets).
         cheating: Who cheated (simulator.generator.planted_cheating); None = off.
+        schema_number: The registry's number of the schema that the run was written with; None =
+            the run was sent as JSON.
 
     Raises:
-        ValueError: the settings say that players cheat, and `cheating` is None.
+        ValueError: the settings say that players cheat, and `cheating` is None; or that the run
+            was sent as Avro, and `schema_number` is None.
     """
     if cheating is None and float(config.get("cheater_fraction", 0.0) or 0.0) > 0:
         raise ValueError("cheater_fraction is over 0, but nothing says who cheated")
@@ -417,6 +452,7 @@ def build_manifest(
             "cheaters": sorted(cheating.cheaters),
             "kills_changed": len(cheating.changed & delivered),
         },
+        "wire": _wire_section(config, schema_number, events, delivered, include_event_ids),
         "matches": matches,
         "failed_event_ids": failed,
     }

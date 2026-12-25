@@ -106,7 +106,7 @@ class _Harness:
 
         def simulate(config: str, seed: int, extra: list[str], gate: Any = None) -> int:
             argv = ["--config", config, "--seed", str(seed), "--manifest-dir", str(tmp_path),
-                    *extra]
+                    "--format", "json", *extra]
             over = {k: v for k, v in vars(parse_args(argv)).items()
                     if k not in {"config", "dry_run", "two_phase"}}
             Producer.who = NAMES[seed]

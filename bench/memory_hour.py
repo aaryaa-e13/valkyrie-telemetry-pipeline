@@ -147,7 +147,7 @@ def hour(label: str, jobs: Sequence[tuple[str, str, dict[str, str]]], minutes: f
             sim = subprocess.Popen(
                 [sys.executable, "-m", "simulator.main", "--config", "simulator/config.soak.yaml",
                  "--seed", str(seed), "--matches", str(max(2, int(minutes * 2))), "--pace",
-                 "realtime", "--topic", TOPIC, "--manifest-dir", str(out)],
+                 "realtime", "--format", "json", "--topic", TOPIC, "--manifest-dir", str(out)],
                 stdout=log, stderr=subprocess.STDOUT)
         turn = 0
         while time.time() < began + 60 * minutes:

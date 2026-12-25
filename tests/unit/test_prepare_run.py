@@ -210,7 +210,7 @@ SEED_REUSE_TEXT = "seed was used before"
 
 def _tiny(tmp_path: Path, seed: int) -> SimulatorConfig:
     return SimulatorConfig(seed=seed, num_matches=1, players_per_team=1,
-                           manifest_dir=str(tmp_path))
+                           manifest_dir=str(tmp_path), message_format="json")
 
 
 def test_reusing_a_seed_warns_but_still_runs(

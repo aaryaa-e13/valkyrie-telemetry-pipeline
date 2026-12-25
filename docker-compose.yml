@@ -84,6 +84,39 @@ services:
     restart: "no"
 
   # ---------------------------------------------------------------------------
+  # The schema registry (profile: registry, D5.3): which number in an Avro message means which
+  # schema. It keeps them in a Kafka topic, so it needs no volume. On only while something is sent
+  # or the job starts; the job goes on without it. `make registry-up` starts it and registers the
+  # schemas in common/schemas.
+  # ---------------------------------------------------------------------------
+  schema-registry:
+    profiles: ["registry"]
+    image: ghcr.io/aiven-open/karapace@sha256:005eda40272a09f34e60605ae40b1c205c0a5119164b8a090a51ad7f939f79f3  # 6.2.4
+    container_name: valkyrie-schema-registry
+    command: ["python3", "-m", "karapace"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${REGISTRY_PORT:-8081}:8081"
+    environment:
+      KARAPACE_KARAPACE_REGISTRY: "true"
+      KARAPACE_BOOTSTRAP_URI: kafka:29092
+      KARAPACE_HOST: 0.0.0.0
+      KARAPACE_PORT: 8081
+      KARAPACE_ADVERTISED_HOSTNAME: schema-registry
+      KARAPACE_TOPIC_NAME: ${REGISTRY_TOPIC:-_schemas}
+      KARAPACE_REPLICATION_FACTOR: 1
+      KARAPACE_LOG_LEVEL: WARNING
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as r; r.urlopen('http://localhost:8081/subjects', timeout=5)"]
+      interval: 5s
+      timeout: 6s
+      retries: 24
+    mem_limit: ${REGISTRY_MEM_LIMIT:-400m}
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
   # Event simulator (profile: sim). One-shot: generates a run, sends it, writes
   # the manifest to ./manifests, then exits. Usage:
   #   docker compose --profile sim run --rm simulator --config simulator/config.tiny.yaml
@@ -101,6 +134,8 @@ services:
       # Inside the Docker network we use the INTERNAL listener, not localhost.
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       TOPIC_NAME: ${TOPIC_NAME:-game-events}
+      SCHEMA_REGISTRY_URL: http://schema-registry:8081
+      SIM_MESSAGE_FORMAT: ${SIM_MESSAGE_FORMAT:-}           # avro or json; empty = the simulator's default
       LOG_LEVEL: ${SIM_LOG_LEVEL:-INFO}
     volumes:
       # Long syntax with create_host_path: false -> fail loudly if the folder is

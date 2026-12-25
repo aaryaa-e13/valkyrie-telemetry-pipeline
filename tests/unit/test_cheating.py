@@ -21,7 +21,7 @@ from simulator.manifest import build_manifest
 from simulator.producer import PartitionOffsets
 
 START = datetime(2026, 11, 14, 12, 0, 0, tzinfo=UTC)
-CHEAT = load_config("simulator/config.cheat.yaml", env={})
+CHEAT = load_config("simulator/config.cheat.yaml", env={}, overrides={"message_format": "json"})
 HONEST = dataclasses.replace(CHEAT, cheater_fraction=0.0)
 # Captured on 2026-12-23 from commit b690f7e, before this module existed: 5 matches at START,
 # every message in send order. (config file, seed) -> (messages, sha256 of all their bytes)
@@ -139,7 +139,7 @@ def test_the_manifest_names_the_cheaters(runs: tuple[list[GameEvent], list[GameE
 def test_an_honest_run_must_say_that_nobody_cheated(
         runs: tuple[list[GameEvent], list[GameEvent]]) -> None:
     m = manifest(HONEST, runs[0], cheating=planted_cheating(HONEST, runs[0]))
-    assert m["manifest_version"] == 7 and m["cheating"] is None
+    assert m["manifest_version"] == 8 and m["cheating"] is None
     assert parse_manifest(m).cheating is None
     del m["cheating"]                                    # not said is not "nobody"
     with pytest.raises(ManifestError, match="invalid cheating"):

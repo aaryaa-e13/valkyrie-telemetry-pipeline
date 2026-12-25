@@ -1,4 +1,4 @@
-"""Game telemetry event model (schema version 1).
+"""Game telemetry event model (schema versions 1 and 2).
 
 Every event shares an *envelope* (identity, time, match position, game version).
 Type-specific fields are nullable and only set for the event types that use them.
@@ -13,6 +13,7 @@ from enum import StrEnum
 from typing import Any
 
 SCHEMA_VERSION = 1
+SCHEMA_VERSIONS = (1, 2)              # 2 adds `assists` to kills (Phase 5, D5.6)
 
 
 class EventType(StrEnum):
@@ -51,6 +52,7 @@ class GameEvent:
         winning_team: "blue" or "red" (match end).
         duration_s: Match length in seconds (match end).
         schema_version: Version of this event format.
+        assists: How many players helped (kills, version 2 only); None: not recorded.
     """
 
     event_id: str
@@ -69,12 +71,15 @@ class GameEvent:
     winning_team: str | None = None
     duration_s: int | None = None
     schema_version: int = SCHEMA_VERSION
+    assists: int | None = None
 
     def __post_init__(self) -> None:
         if self.event_time.tzinfo is None:
             raise ValueError("event_time must be timezone-aware (UTC)")
         if self.match_seq < 1:
             raise ValueError(f"match_seq must be >= 1, got {self.match_seq}")
+        if self.assists is not None and self.schema_version < 2:
+            raise ValueError("schema version 1 has no assists")
 
     @property
     def key(self) -> bytes:
@@ -83,7 +88,7 @@ class GameEvent:
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-ready dict. Envelope first; nullable fields always present."""
-        return {
+        out: dict[str, Any] = {
             "event_id": self.event_id,
             "event_type": self.event_type.value,
             "schema_version": self.schema_version,
@@ -101,6 +106,9 @@ class GameEvent:
             "winning_team": self.winning_team,
             "duration_s": self.duration_s,
         }
+        if self.schema_version >= 2:              # a version 1 message stays as it always was
+            out["assists"] = self.assists
+        return out
 
     def to_json_bytes(self) -> bytes:
         """Serialize to compact UTF-8 JSON (the Kafka message value)."""

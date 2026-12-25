@@ -3,7 +3,7 @@
 Precedence (later wins): dataclass defaults < YAML file < environment < CLI flags.
 
 Environment variables:
-    KAFKA_BOOTSTRAP_SERVERS, TOPIC_NAME, LOG_LEVEL, and SIM_<FIELD_NAME_UPPER>
+    KAFKA_BOOTSTRAP_SERVERS, TOPIC_NAME, LOG_LEVEL, SCHEMA_REGISTRY_URL, and SIM_<FIELD_NAME_UPPER>
     for any other field, e.g. SIM_SEED=7, SIM_NUM_MATCHES=100.
 """
 
@@ -21,9 +21,10 @@ from typing import Any
 
 import yaml
 
+from common.registry import DEFAULT_URL
 from simulator import corrupt
 from simulator.catalog import CHAMPIONS
-from simulator.events import GameEvent
+from simulator.events import SCHEMA_VERSION, SCHEMA_VERSIONS, GameEvent
 from simulator.schedule import (
     BAD_COPY_ORDERS,
     DUP_REALTIME_MAX_W,
@@ -36,6 +37,8 @@ from simulator.schedule import (
 PACE_BACKFILL = "backfill"
 PACE_REALTIME = "realtime"
 PACES = (PACE_BACKFILL, PACE_REALTIME)
+FORMAT_AVRO, FORMAT_JSON = "avro", "json"
+FORMATS = (FORMAT_AVRO, FORMAT_JSON)
 
 MAX_PLAYERS = 1_000_000          # the quality gates know player ids as p_ and six digits
 
@@ -44,6 +47,7 @@ _ENV_ALIASES = {
     "bootstrap_servers": "KAFKA_BOOTSTRAP_SERVERS",
     "topic": "TOPIC_NAME",
     "log_level": "LOG_LEVEL",
+    "registry_url": "SCHEMA_REGISTRY_URL",
 }
 
 
@@ -75,6 +79,11 @@ class SimulatorConfig:
     flush_timeout_s: float = 30.0
     rate_per_s: float = 0.0  # 0 = send as fast as possible (backfill pace only)
 
+    # How an event lies in Kafka (Phase 5, D5.3). What the events are does not depend on it.
+    message_format: str = FORMAT_AVRO   # "avro" (needs the registry at the start) or "json"
+    registry_url: str = DEFAULT_URL
+    event_schema: int = SCHEMA_VERSION  # 2: kills carry `assists` (needs rules version 3 or later)
+
     # Pacing (when events are sent; never changes what the events are)
     pace: str = PACE_BACKFILL     # "backfill" or "realtime"
     time_scale: float = 1.0       # 10 = game time runs ten times faster
@@ -87,6 +96,7 @@ class SimulatorConfig:
     # Deliberate bad data (Phase 3 slice 2, simulator/corrupt.py); 0 = off
     bad_fraction: float = 0.0           # share of events that get one fault
     bad_kinds: tuple[str, ...] = ()     # enabled fault kinds; empty = every kind
+    avro_damage_fraction: float = 0.0   # share of events whose Avro message is damaged (Phase 5)
 
     # Duplicates, shuffle, bad copies (Phase 4 slice 5a, manifest v5, D4.4); 0 = off
     dup_fraction: float = 0.0           # share of events sent twice (exact byte copy)
@@ -131,6 +141,12 @@ class SimulatorConfig:
             errors.append("match_duration_s_min must be >= 1")
         if self.rate_per_s < 0:
             errors.append("rate_per_s must be >= 0")
+        if self.message_format not in FORMATS:
+            errors.append(f"message_format must be one of {list(FORMATS)}")
+        if self.event_schema not in SCHEMA_VERSIONS:
+            errors.append(f"event_schema must be one of {list(SCHEMA_VERSIONS)}")
+        if self.avro_damage_fraction > 0 and self.message_format != FORMAT_AVRO:
+            errors.append("avro_damage_fraction needs message_format avro")
         if self.pace not in PACES:
             errors.append(f"pace must be one of {list(PACES)}")
         if not self.time_scale > 0:
@@ -154,7 +170,8 @@ class SimulatorConfig:
             if "new_region" in kinds and corrupt.NEW_REGION in self.regions:
                 errors.append(f"bad kind new_region needs a region that is not in regions "
                               f"({corrupt.NEW_REGION!r} is)")
-        for name in ("dup_fraction", "bad_copy_fraction", "cheater_fraction", "cheat_strength"):
+        for name in ("dup_fraction", "bad_copy_fraction", "cheater_fraction", "cheat_strength",
+                     "avro_damage_fraction"):
             if not 0.0 <= getattr(self, name) <= 1.0:
                 errors.append(f"{name} must be in [0, 1]")
         if self.shuffle_window_s < 0:
@@ -190,6 +207,8 @@ class SimulatorConfig:
         from ids and types only, so they do not depend on where the timeline is placed."""
         bad = frozenset(corrupt.choose(events, self.seed, self.bad_fraction,
                                        self.enabled_bad_kinds()))
+        bad |= frozenset(corrupt.choose_avro(events, self.seed, self.avro_damage_fraction,
+                                             exclude=bad))
         copies = frozenset(corrupt.choose_bad_copies(events, self.seed, self.bad_copy_fraction,
                                                      exclude=bad))
         return MixConfig(

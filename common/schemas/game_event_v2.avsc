@@ -1,0 +1,25 @@
+{
+  "type": "record",
+  "name": "GameEvent",
+  "namespace": "valkyrie",
+  "doc": "One game event. The fields and their meaning: simulator/events.py. Content is checked by the quality rules, not here: an enum for event_type or team would turn every new value into a new schema.",
+  "fields": [
+    {"name": "event_id", "type": "string"},
+    {"name": "event_type", "type": "string"},
+    {"name": "schema_version", "type": "int"},
+    {"name": "event_time", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+    {"name": "match_id", "type": "string"},
+    {"name": "match_seq", "type": "int"},
+    {"name": "patch_version", "type": "string"},
+    {"name": "region", "type": "string"},
+    {"name": "player_id", "type": ["null", "string"], "default": null},
+    {"name": "champion_id", "type": ["null", "string"], "default": null},
+    {"name": "team", "type": ["null", "string"], "default": null},
+    {"name": "victim_id", "type": ["null", "string"], "default": null},
+    {"name": "item_id", "type": ["null", "string"], "default": null},
+    {"name": "gold", "type": ["null", "long"], "default": null},
+    {"name": "winning_team", "type": ["null", "string"], "default": null},
+    {"name": "duration_s", "type": ["null", "int"], "default": null},
+    {"name": "assists", "type": ["null", "int"], "default": null, "doc": "Kills only: how many players helped. Null: not recorded."}
+  ]
+}

@@ -21,7 +21,8 @@ from simulator.main import run
 from simulator.producer import DeliveryTracker, EventProducer, PartitionOffsets
 
 START = datetime(2026, 11, 28, 12, 0, 0, tzinfo=UTC)
-CFG = dataclasses.replace(load_config("simulator/config.bad.yaml"), seed=157)
+CFG = dataclasses.replace(load_config("simulator/config.bad.yaml"), seed=157,
+                          message_format="json")
 
 
 def _build(cfg: Any = CFG, include_ids: bool = True, drop_offset: str | None = None,
@@ -44,13 +45,13 @@ def _build(cfg: Any = CFG, include_ids: bool = True, drop_offset: str | None = N
 
 def test_v4_roundtrip_with_bad_events(tmp_path: Path) -> None:
     m, events, bad = _build()
-    assert m["manifest_version"] == 7     # the writer is v7 (Phase 6b); bad_data as in v4
+    assert m["manifest_version"] == 8     # the writer is v8 (Phase 5); bad_data as in v4
     bd = m["bad_data"]
     assert bd["bad_fraction"] == 0.2 and bd["enabled_kinds"] == list(corrupt.KINDS)
     assert bd["rules_version_expected"] == 1 and bd["bad_events_omitted_reason"] is None
     assert len(bd["bad_events"]) == len(bad)
     r = load_manifest(mf.write_manifest(m, tmp_path))
-    assert r.version == 7 and r.bad_data is not None and r.bad_data.bad_events is not None
+    assert r.version == 8 and r.bad_data is not None and r.bad_data.bad_events is not None
     assert r.bad_copies is None and r.messages_delivered == r.events_delivered
     rb = r.bad_data
     assert set(rb.bad_events) == set(bad) and set(rb.bad_events) <= r.event_ids
@@ -80,7 +81,7 @@ def test_bad_data_is_null_when_bad_mode_is_off(tmp_path: Path) -> None:
     m, _, _ = _build(dataclasses.replace(CFG, bad_fraction=0.0))
     assert m["bad_data"] is None
     r = load_manifest(mf.write_manifest(m, tmp_path))
-    assert r.version == 7 and r.bad_data is None and r.expected_dlq_ids == frozenset()
+    assert r.version == 8 and r.bad_data is None and r.expected_dlq_ids == frozenset()
 
 
 def test_only_delivered_bad_events_are_counted_and_listed() -> None:
