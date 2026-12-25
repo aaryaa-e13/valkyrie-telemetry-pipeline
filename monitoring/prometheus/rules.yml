@@ -1,0 +1,146 @@
+# The alerts (Phase 8, slice 8.2; why these: the plan's section 8 and D8.2).
+#   - Each one has three cases with planted numbers in rules_test.yml: fires, stays quiet, clears.
+#   - "Should run" comes from a marker: `make spark-up` writes yes, `make spark-stop` writes no.
+#   - `first` in the text is the first thing to do, `why` names the decision that explains the rule.
+groups:
+  - name: job
+    rules:
+      - alert: JobDown
+        expr: valkyrie_up{what="job"} == 0 and on (what) valkyrie_expected{what="job"} == 1
+        for: 60s
+        labels: {severity: page}
+        annotations:
+          summary: The streaming job should run, and does not. Kafka keeps the messages meanwhile
+          first: docker logs --tail 50 valkyrie-spark, then make spark-up
+          why: D8.2; the job does not start again by itself
+
+      - alert: DataNotFresh
+        expr: valkyrie_oldest_waiting_seconds > 120 and on () valkyrie_expected{what="job"} == 1
+        for: 60s
+        labels: {severity: page}
+        annotations:
+          summary: 'A message has waited {{ $value | humanizeDuration }} and silver has not read it'
+          first: Is JobDown or KafkaDown there too? If not, look at the batch times
+          why: SLO "Fresh", D8.3
+
+      - alert: JobMemoryHigh
+        expr: valkyrie_container_memory_bytes{name="valkyrie-spark",kind="used"} > 2.8 * 1024^3
+        for: 30s
+        labels: {severity: page}
+        annotations:
+          summary: 'The job uses {{ $value | humanize1024 }}B of its 3 GiB'
+          first: make spark-stop, then make spark-up. Its checkpoint keeps the place
+          why: SLO "Within memory", D4.8
+
+      - alert: StaleLease
+        expr: valkyrie_lease_age_seconds > 600 and on (lease) valkyrie_lease_owner_alive == 0
+        labels: {severity: page}
+        annotations:
+          summary: 'Whoever took the {{ $labels.lease }} lease is dead, and nobody else may write'
+          first: Run the same replay (or make gold) again. It takes the lease over by itself
+          why: D3.10, D7.4c
+
+      - alert: TopicRecreated
+        expr: valkyrie_topic_id_match == 0
+        labels: {severity: page}
+        annotations:
+          summary: The topic was deleted and made again. The job's offsets belong to the old one
+          first: make spark-stop, and do not start it again before you have read D4.9
+          why: D4.9
+
+  - name: data
+    rules:
+      - alert: DeadLetters
+        expr: increase(valkyrie_rows_total{outcome="rejected"}[10m]) > 0
+        labels: {severity: ticket}
+        annotations:
+          summary: 'About {{ $value | humanize }} messages were refused in the last 10 minutes'
+          first: Look at the reasons (dashboard Pipeline), mend the sender, then make replay
+          why: SLO "Clean", D3.4
+
+      - alert: ManyLateEvents
+        expr: >-
+          increase(valkyrie_rows_total{outcome="late"}[10m])
+          / ignoring (outcome) sum without (outcome) (increase(valkyrie_rows_total[10m])) > 0.1
+        labels: {severity: ticket}
+        annotations:
+          summary: '{{ $value | humanizePercentage }} of the last 10 minutes came after the watermark'
+          first: Nothing is lost, they are in late_events. Is a sender's clock wrong?
+          why: D2.4
+
+  - name: services
+    rules:
+      - alert: KafkaDown
+        expr: valkyrie_source_up{source="kafka"} == 0
+        for: 60s
+        labels: {severity: page}
+        annotations:
+          summary: Kafka does not say how many messages it has
+          first: docker logs --tail 50 valkyrie-kafka, then make up
+          why: D8.2
+
+      - alert: PostgresDown
+        expr: valkyrie_warehouse_up == 0 and on () valkyrie_expected{what="postgres"} == 1
+        for: 60s
+        labels: {severity: page}
+        annotations:
+          summary: The warehouse should run, and does not answer. Airflow's database is in it too
+          first: docker logs --tail 50 valkyrie-postgres, then make warehouse-up
+          why: D6.1, D7.1
+
+      - alert: AirflowDown
+        expr: valkyrie_up{what="airflow"} == 0 and on (what) valkyrie_expected{what="airflow"} == 1
+        for: 120s
+        labels: {severity: ticket}
+        annotations:
+          summary: Airflow should run, and at least one of its parts is not healthy
+          first: make airflow-status. systemd starts a part again after 5 s, this did not help
+          why: D7.1
+
+      - alert: DiskLow
+        expr: valkyrie_disk_free_bytes{disk="c"} < 10 * 1024^3
+        labels: {severity: page}
+        annotations:
+          summary: 'Only {{ $value | humanize1024 }}B are free on C:, where the lake lies too'
+          first: Free some room, or stop the job. A full disk ends every write
+          why: D4.5
+
+  - name: warehouse
+    rules:
+      - alert: NotReleased
+        expr: valkyrie_warehouse_unreleased_seconds > 1800
+        labels: {severity: page}
+        annotations:
+          summary: 'Gold is done, and for {{ $value | humanizeDuration }} the marts have no release'
+          first: Look at the last run in Airflow, or run make warehouse and read what it says
+          why: SLO "Released", D6.6b
+
+  - name: monitoring
+    rules:
+      # Kafka's and Postgres' own silence has its own alert, and Postgres is stopped on purpose
+      # while verify runs. A Postgres that answers, but not to the exporter, belongs here.
+      - alert: MonitoringBlind
+        expr: >-
+          up{job="exporter"} == 0
+          or valkyrie_source_up{source!~"kafka|warehouse"} == 0
+          or (valkyrie_source_up{source="warehouse"} == 0 and on () valkyrie_warehouse_up == 1)
+        for: 60s
+        labels: {severity: page}
+        annotations:
+          summary: 'A part of the monitoring gives no numbers ({{ $labels.source }}), so no alert may be bad news'
+          first: docker logs --tail 50 valkyrie-exporter. For "host" it is the sampler, make monitor-status
+          why: D8.1
+
+  # What the SLOs are counted from. A minute without a number counts as bad, not as unknown.
+  - name: slo
+    rules:
+      - record: valkyrie:fresh
+        expr: >-
+          ((valkyrie_oldest_waiting_seconds < bool 120) or on () vector(0))
+          and on () valkyrie_expected{what="job"} == 1
+      - record: valkyrie:job_memory_ok
+        expr: valkyrie_container_memory_bytes{name="valkyrie-spark",kind="used"} < bool 2.8 * 1024^3
+      - record: valkyrie:released
+        expr: >-
+          (valkyrie_warehouse_unreleased_seconds < bool 1800)
+          and on () valkyrie_expected{what="postgres"} == 1

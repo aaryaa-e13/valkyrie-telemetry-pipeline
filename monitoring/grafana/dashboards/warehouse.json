@@ -1,0 +1,841 @@
+{
+ "uid": "valkyrie-warehouse",
+ "title": "VALKYRIE 4 Warehouse",
+ "editable": false,
+ "schemaVersion": 41,
+ "tags": [
+  "valkyrie"
+ ],
+ "timezone": "browser",
+ "refresh": "15s",
+ "time": {
+  "from": "now-1h",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "stat",
+   "title": "The marts",
+   "description": "Not released: a build is at work, or one has failed. Do not trust them.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_warehouse_released",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "background_solid",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "NOT RELEASED",
+         "color": "#fbb315",
+         "index": 0
+        },
+        "1": {
+         "text": "Released",
+         "color": "#0aac23",
+         "index": 1
+        }
+       }
+      }
+     ],
+     "noValue": "not known",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#9c9c9c",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   }
+  },
+  {
+   "id": 2,
+   "type": "stat",
+   "title": "Airflow: scheduler",
+   "description": "Its own page's word.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_airflow_healthy{part=\"scheduler\"} + on () 2 * valkyrie_expected{what=\"airflow\"}",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "background_solid",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "Stopped",
+         "color": "#9c9c9c",
+         "index": 0
+        },
+        "1": {
+         "text": "Runs",
+         "color": "#0aac23",
+         "index": 1
+        },
+        "2": {
+         "text": "DOWN",
+         "color": "#dc3c3d",
+         "index": 2
+        },
+        "3": {
+         "text": "Runs",
+         "color": "#0aac23",
+         "index": 3
+        }
+       }
+      }
+     ],
+     "noValue": "not known",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#9c9c9c",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   }
+  },
+  {
+   "id": 3,
+   "type": "stat",
+   "title": "Airflow: dag-processor",
+   "description": "Its own page's word.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_airflow_healthy{part=\"dag-processor\"} + on () 2 * valkyrie_expected{what=\"airflow\"}",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "background_solid",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "Stopped",
+         "color": "#9c9c9c",
+         "index": 0
+        },
+        "1": {
+         "text": "Runs",
+         "color": "#0aac23",
+         "index": 1
+        },
+        "2": {
+         "text": "DOWN",
+         "color": "#dc3c3d",
+         "index": 2
+        },
+        "3": {
+         "text": "Runs",
+         "color": "#0aac23",
+         "index": 3
+        }
+       }
+      }
+     ],
+     "noValue": "not known",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#9c9c9c",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   }
+  },
+  {
+   "id": 4,
+   "type": "stat",
+   "title": "Airflow: api-server",
+   "description": "Its own page's word.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_airflow_healthy{part=\"api-server\"} + on () 2 * valkyrie_expected{what=\"airflow\"}",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "background_solid",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "Stopped",
+         "color": "#9c9c9c",
+         "index": 0
+        },
+        "1": {
+         "text": "Runs",
+         "color": "#0aac23",
+         "index": 1
+        },
+        "2": {
+         "text": "DOWN",
+         "color": "#dc3c3d",
+         "index": 2
+        },
+        "3": {
+         "text": "Runs",
+         "color": "#0aac23",
+         "index": 3
+        }
+       }
+      }
+     ],
+     "noValue": "not known",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#9c9c9c",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   }
+  },
+  {
+   "id": 5,
+   "type": "timeseries",
+   "title": "How long a gold run waits for its release",
+   "description": "Dashed: the promise, 30 minutes.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_warehouse_unreleased_seconds",
+     "legendFormat": "waits",
+     "instant": false,
+     "range": true,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "legend": {
+     "showLegend": false,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "thresholdsStyle": {
+       "mode": "dashed"
+      }
+     },
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#338ced"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "transparent",
+        "value": null
+       },
+       {
+        "color": "#dc3c3d",
+        "value": 1800
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 12,
+    "h": 8
+   }
+  },
+  {
+   "id": 6,
+   "type": "timeseries",
+   "title": "Newest gold run",
+   "description": "The two lines meet when it is released.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_gold_run_id{where=\"lake\"}",
+     "legendFormat": "lake",
+     "instant": false,
+     "range": true,
+     "format": "time_series"
+    },
+    {
+     "refId": "B",
+     "expr": "valkyrie_gold_run_id{where=\"released\"}",
+     "legendFormat": "released",
+     "instant": false,
+     "range": true,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "legend": {
+     "showLegend": true,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false,
+      "lineInterpolation": "stepAfter"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "lake"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#338ced"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "released"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#e76624"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 4,
+    "w": 12,
+    "h": 8
+   }
+  },
+  {
+   "id": 7,
+   "type": "bargauge",
+   "title": "Seconds of dbt's last 20 builds",
+   "description": "The slowest build first.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sort_desc(valkyrie_build_seconds)",
+     "legendFormat": "build {{build}}",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "basic",
+    "showUnfilled": true,
+    "valueMode": "text",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "min": 0,
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#338ced"
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 12,
+    "w": 12,
+    "h": 8
+   }
+  },
+  {
+   "id": 8,
+   "type": "timeseries",
+   "title": "Memory of Airflow",
+   "description": "With all its steps. Its limit is 1.5 GiB.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_airflow_memory_bytes",
+     "legendFormat": "used",
+     "instant": false,
+     "range": true,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "legend": {
+     "showLegend": false,
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes",
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 0,
+      "showPoints": "never",
+      "spanNulls": false
+     },
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "#338ced"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "used"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#338ced"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 12,
+    "w": 12,
+    "h": 8
+   }
+  },
+  {
+   "id": 9,
+   "type": "stat",
+   "title": "Players with a flag",
+   "description": "A flag is a hint, no proof. No player is named here (D6b.5).",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_warehouse_flagged_players",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "noValue": "no number",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "text",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 20,
+    "w": 6,
+    "h": 4
+   }
+  },
+  {
+   "id": 10,
+   "type": "stat",
+   "title": "Flags that came or went",
+   "description": "In all releases.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_warehouse_flag_changes_total",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "noValue": "no number",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "text",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 20,
+    "w": 6,
+    "h": 4
+   }
+  },
+  {
+   "id": 11,
+   "type": "stat",
+   "title": "Newest build",
+   "description": "",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "valkyrie_warehouse_build_id",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "noValue": "no number",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "text",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 20,
+    "w": 6,
+    "h": 4
+   }
+  },
+  {
+   "id": 12,
+   "type": "stat",
+   "title": "Starts by systemd",
+   "description": "Of Airflow's parts, after one had ended.",
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(valkyrie_airflow_restarts_total)",
+     "legendFormat": "__auto",
+     "instant": true,
+     "range": false,
+     "format": "time_series"
+    }
+   ],
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "noValue": "no number",
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "text",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 20,
+    "w": 6,
+    "h": 4
+   }
+  }
+ ],
+ "links": [
+  {
+   "type": "dashboards",
+   "tags": [
+    "valkyrie"
+   ],
+   "asDropdown": false,
+   "title": "",
+   "includeVars": false,
+   "keepTime": true
+  }
+ ]
+}

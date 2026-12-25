@@ -1230,3 +1230,75 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Worse, but it never happened:** our command could have read Airflow's answers away. The new test shows that it did exactly that when it looked.
 - **Fix:** the command has an empty input of its own (D7.5). **Tests:** one with a real container, one without Docker; both red before the fix.
 - **Lesson:** "it healed" was as expected; the time was not. A child gets everything that you do not take away from it.
+
+## Phase 8: monitoring
+
+### Two panels were wrong although every check was green
+- **What happened:** the first look at the running dashboards showed panels with an error or without a number. One used a Prometheus function that is switched off by default (`sort_by_label_desc`). In the quiet run
+  "Memory of everything together" was empty whenever Airflow ran.
+- **Why:** my test only checked that each metric name exists. The first question was not valid for this Prometheus. The second was valid, but its two halves had different labels, so they never met.
+- **Fix:** `promtool` reads all 52 questions now, and calculates the panels that combine several numbers on planted ones (D8.3). Both old questions are red there.
+- **Lesson:** an empty panel looks like "nothing going on". A dashboard is tested only when somebody has compared its numbers.
+
+### A unit test told the dashboard "verify passed"
+- **What happened:** the panel for the last `make verify` was green, and nobody had run it.
+- **Why:** `make verify` writes its verdict into a file in the home folder. My unit test of that code ran the real target with a stand-in, and wrote the real file.
+- **Fix:** the tests have a state folder of their own. The false file was removed.
+- **Lesson:** a test that calls a real command inherits all its side effects. This one lied to the very page that should catch lies.
+
+### Stopping Kafka stopped the job too, and three faults refused to start
+- **What happened:** after `KafkaDown` the next three faults ended with "not started: job has to run before this point".
+- **Why:** without its broker the job ends with exit 1 after about a minute. That is known since Phase 4 (D4.8), but I had forgotten it in the expectation and in the repair. Nothing was done to the system,
+  because each fault first checks what it needs.
+- **What went right:** `JobDown` fired by itself for the dead job, 88 s after it had ended.
+- **Fix:** the repair of that fault starts the job again, and `JobDown` is expected beside `KafkaDown`. This is an expectation corrected after the run, and D8.4 says so.
+
+### The planned fault for "many late events" was too weak for its alert
+- **What happened:** `ManyLateEvents` never fired. Not one late row had reached the lake, and the point ended with "the fault could not be made".
+- **Why:** the plan named `make sim-late`, "30 % late". But only a fifth of those events are held back longer than the watermark, so about 6 % count as late, and the rule asks for more than 10 %. The run is also tiny:
+  12 events, one of them held back long enough. When the run was over, nothing pushed the watermark past it, so the job accepted it, as it should.
+- **Fix: none.** The fault was not changed after the result. The alert counts as not proven on a real fault (D8.4).
+- **Lesson:** compare a fault with its threshold on paper, before the run. "30 % late" and "over 10 %" looked right side by side, and they measure two different things.
+
+### The fault for "not released" never happened, and nearly gave a false proof
+- **What happened:** the point ended after 15 s with "the fault could not be made". `make warehouse-build` had refused: it needs the number of the load.
+- **Why:** my script called two steps without that number. No test had ever called this fault, because the unit tests use a stand-in for all faults.
+- **The worse half:** the compare step lacked the number too. It would have been refused, so red, and the script took every red compare as "the wrong row was found".
+- **Fix:** both steps get the number, and only "failed, with differences" counts as proof. Six cases with a stand-in for the warehouse; four planted mistakes are red. The live run was not repeated: a failure in committed
+  code is a STOP. So `NotReleased` is not proven on a real fault (D8.4).
+- **Lesson:** a script that breaks things needs a rehearsal too. And "it is red" is not yet "it is red for my reason".
+
+### One machine of 11 could not build the Spark image, and the repeat was green
+- **What happened:** on 24 December machine 3 of the Spark suite on GitHub failed in "build the Spark image" after 42 s (run 51619447101; the other machines need 74 to 87 s). It had not run a single test.
+  The repeat of the same commit was green.
+- **Why: not known.** Nobody has read that machine's log. A download that broke off would fit, but that is a guess.
+- **Fix, for the effect and not for the cause:** this one step gets three tries (D10.4). A failed test is never repeated.
+- **Lesson:** "it was green the second time" ends the alarm, not the question. Next time read the log first; the warning on the page now says which try failed.
+
+### Two hours of steady work brought the job closer to its memory limit than any test before
+- **What happened:** in the two hours of slice 8.5 the job used up to 2.891 of its 3 GiB. The promise says 2.8. I had expected 1.5 to 2.3.
+- **Why nobody saw it:** the rounds before were short, or killed the job every few minutes, and a new job starts small. It needs 10 to 20 minutes of steady work to fill its heap (about 1.47 of 1.5 GiB), and about 1.4 GiB more lie outside the heap.
+  Up to 0.4 of that is in no counter (D4.6).
+- **What went right:** the alert fired at the right moment, and the kernel ended nothing.
+- **Fix: none yet.** The number stands as a missed promise (D8.5). Memory comes first in the next phase.
+- **Lesson:** a memory number from a five-minute run says how the program starts, not how it lives.
+
+### A promise that could be missed without any fault
+- **What happened:** "Recovers" was missed: 188 and 242 s after two of three kills, and 180 were promised. In the graph the backlog was gone after 90 to 95 s.
+- **Why:** I had measured "until nothing waits". With events all the time nothing waits in only 16 % of the looks. The same clock, started at moments without a kill, also needs more than 180 s in 7 % of them.
+- **Fix: none here.** A question that is changed after the answer proves nothing, so the promise stays missed (D8.5). The new question is decided before the next run.
+- **Lesson:** run a measurement once where nothing is broken. If it can fail there, it does not measure the fault.
+
+### A kill hit the moment between writing the rows and noting them (nothing broke)
+- **What happened:** after the two hours the dashboard said 1,565 events on time and 3 "seen before", although the simulator had sent no copy.
+- **Why:** the first kill came after batch 567 had written its 3 rows into silver and before it had written its note. The next try read the same 3, found them there and inserted none, as designed in Phase 2 (D2.3). Silver grew by exactly 1,568.
+- **Fix: none needed.** But my first draft of D8.5 named a cause that I had not looked up ("read twice from Kafka"). It was wrong, and the batch's own note showed it.
+- **Lesson:** a difference of 3 in 1,568 deserves a look, also when verify is green. And look first, then write the reason.
+
+### The fresh clone caused a false alarm in the real monitoring
+- **What happened:** after the fresh clone I started the monitoring from the real folder again, and `DeadLetters` fired: "about 1.251k messages were refused in the last 10 minutes". Nobody had sent anything.
+- **Why:** the clone uses the same containers and the same volume as the real folder. For 75 seconds Prometheus noted the clone's empty lake: 0 refused messages, after 1,216. Back in the real folder the number was 1,216 again, and that
+  looked like new ones.
+- **Checked:** I wrote down when the alarm had to end if this was the reason (10 minutes after the step, 23:56:10 UTC). It ended at 23:55:20. The reason holds, my time was 50 s wrong: what counts is the clone's last "0", noted at 23:45:20, and not the step after it.
+- **Fix: none in the code;** it is a limit in the README (D8.6).
+- **Lesson:** a test in a new folder is not a test in a new world. What has a fixed name is shared.

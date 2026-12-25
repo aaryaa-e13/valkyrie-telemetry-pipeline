@@ -1,0 +1,40 @@
+# The panels that combine several numbers, on planted ones (make test-alerts). promtool accepts a
+# question whose halves can never meet: "Memory of everything together" was empty whenever
+# Airflow ran, because one half had labels and the other had none (D8.3).
+rule_files: [panels.yml]
+evaluation_interval: 15s
+tests:
+  - name: everything runs
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_container_memory_bytes{instance="e",job="exporter",name="a",kind="used"}', values: 100x4}
+      - {series: 'valkyrie_container_memory_bytes{instance="e",job="exporter",name="a",kind="limit"}', values: 400x4}
+      - {series: 'valkyrie_container_memory_bytes{instance="e",job="exporter",name="b",kind="used"}', values: 50x4}
+      - {series: 'valkyrie_container_memory_bytes{instance="e",job="exporter",name="b",kind="limit"}', values: 100x4}
+      - {series: 'valkyrie_up{instance="e",job="exporter",what="job"}', values: 1x4}
+      - {series: 'valkyrie_expected{instance="e",job="exporter",what="job"}', values: 1x4}
+      - {series: 'valkyrie_airflow_healthy{instance="e",job="exporter",part="scheduler"}', values: 0x4}
+      - {series: 'valkyrie_expected{instance="e",job="exporter",what="airflow"}', values: 1x4}
+      - {series: 'valkyrie_kafka_end_offset{instance="e",job="exporter",partition="0"}', values: 10x4}
+      - {series: 'valkyrie_bronze_offset{instance="e",job="exporter",partition="0"}', values: 7x4}
+      - {series: 'valkyrie_source_up{instance="e",job="exporter",source="kafka"}', values: 0x4}
+      - {series: 'valkyrie_source_up{instance="e",job="exporter",source="lake"}', values: 1x4}
+      - {series: 'ALERTS{alertname="JobDown",alertstate="firing",instance="e",job="exporter"}', values: 1x4}
+      - {series: 'valkyrie_airflow_memory_bytes{instance="e",job="exporter"}', values: 30x4}
+    promql_expr_test:
+      - {eval_time: 1m, expr: panel_resources_2_A, exp_samples: [{labels: 'panel_resources_2_A', value: 180}]}
+      - {eval_time: 1m, expr: panel_resources_3_A, exp_samples: [{labels: 'panel_resources_3_A{instance="e",job="exporter",name="a"}', value: 0.25}, {labels: 'panel_resources_3_A{instance="e",job="exporter",name="b"}', value: 0.5}]}
+      - {eval_time: 1m, expr: panel_overview_1_A, exp_samples: [{labels: 'panel_overview_1_A{what="job"}', value: 3}]}
+      - {eval_time: 1m, expr: panel_warehouse_2_A, exp_samples: [{labels: 'panel_warehouse_2_A{}', value: 2}]}
+      - {eval_time: 1m, expr: panel_pipeline_6_A, exp_samples: [{labels: 'panel_pipeline_6_A{partition="0"}', value: 3}]}
+      - {eval_time: 1m, expr: panel_resources_8_A, exp_samples: [{labels: 'panel_resources_8_A', value: 1}]}
+      - {eval_time: 1m, expr: panel_overview_11_A, exp_samples: [{labels: 'panel_overview_11_A{alertname="JobDown"}', value: 1}]}
+  - name: Airflow is stopped, every source answers, no alert
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_container_memory_bytes{instance="e",job="exporter",name="a",kind="used"}', values: 100x4}
+      - {series: 'valkyrie_source_up{instance="e",job="exporter",source="kafka"}', values: 1x4}
+    promql_expr_test:
+      - {eval_time: 1m, expr: panel_resources_2_A, exp_samples: [{labels: 'panel_resources_2_A', value: 100}]}
+      - {eval_time: 1m, expr: panel_resources_8_A, exp_samples: [{labels: 'panel_resources_8_A', value: 0}]}
+      - {eval_time: 1m, expr: panel_overview_11_A, exp_samples: [{labels: 'panel_overview_11_A{alertname="none"}', value: 0}]}

@@ -1,0 +1,7 @@
+20:37:04 NotReleased: the fault
+smoke-alerts: NotReleased: not started: the fault could not be made: NotStarted: make warehouse-build ended with 2: pose --profile warehouse up -d --wait postgres
+Postgres accepts the password from .env
+BUILD {"status": "refused", "why": "build needs the load id: make warehouse-build LOAD_ID=..."}
+make[1]: Leaving directory '<repo>'
+make[1]: *** [Makefile:314: warehouse-build] Error 2
+make: *** [Makefile:396: smoke-alerts] Error 2

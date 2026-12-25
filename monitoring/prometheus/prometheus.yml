@@ -1,0 +1,32 @@
+# Prometheus asks every 15 s, and works the rules out every 15 s (Phase 8, slice 8.2).
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 15s
+
+rule_files:
+  - rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: exporter
+    static_configs:
+      - targets: ["exporter:9108"]
+
+  # Only for `make smoke-alerts POINT=TopicRecreated`, which watches a scratch topic with a second
+  # exporter and names it in this folder. Empty otherwise.
+  - job_name: scratch
+    file_sd_configs:
+      - files: ["/targets/*.json"]
+        refresh_interval: 15s
+
+  # The streaming job's own numbers, from Spark's page. It is stopped most of the time: that target
+  # is then "down" here, and no alert looks at it (JobDown asks the sampler).
+  - job_name: spark
+    metrics_path: /metrics/executors/prometheus
+    static_configs:
+      - targets: ["valkyrie-spark:4040"]

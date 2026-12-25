@@ -1,0 +1,2 @@
+21:08:36 before: {'offsets': '24240', 'on_time': '20818', 'late': '1564', 'rejected': '1216', 'seen_before': '642'}
+23:11:14 after: {'offsets': '25808', 'on_time': '22383', 'late': '1564', 'rejected': '1216', 'seen_before': '645'}

@@ -1,0 +1,450 @@
+# Three cases per alert with planted numbers: it fires (and not too early), it stays quiet, it
+# clears. The question is always for ALL firing alerts, so a case also shows that no other one fires.
+#   make test-alerts     (promtool, from the Prometheus image)
+# `stale`: the exporter no longer gives this number, which is not the same as 0.
+rule_files: [rules.yml]
+evaluation_interval: 15s
+tests:
+  - name: "JobDown fires: killed at minute 1, reported at minute 2, not before"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_up{what="job"}', values: '1x3 0x40'}
+      - {series: 'valkyrie_expected{what="job"}', values: '1x43'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m45s
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 2m15s
+        exp_samples: [{labels: 'ALERTS{alertname="JobDown",alertstate="firing",severity="page",what="job"}', value: 1}]
+  - name: "JobDown stays quiet: stopped on purpose"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_up{what="job"}', values: '1x3 0x40'}
+      - {series: 'valkyrie_expected{what="job"}', values: '1x3 0x40'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 2m15s
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 9m
+  - name: "JobDown clears: started again at minute 5"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_up{what="job"}', values: '0x19 1x20'}
+      - {series: 'valkyrie_expected{what="job"}', values: '1x40'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 4m45s
+        exp_samples: [{labels: 'ALERTS{alertname="JobDown",alertstate="firing",severity="page",what="job"}', value: 1}]
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 5m
+  - name: "DataNotFresh fires: waits longer and longer, over 120 s at 2m15s"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_oldest_waiting_seconds', values: '0+15x40'}
+      - {series: 'valkyrie_expected{what="job"}', values: '1x41'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 3m
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 3m15s
+        exp_samples: [{labels: 'ALERTS{alertname="DataNotFresh",alertstate="firing",severity="page"}', value: 1}]
+  - name: "DataNotFresh stays quiet: exactly 120 s; and nobody expects the job"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_oldest_waiting_seconds', values: '120x20 600x20'}
+      - {series: 'valkyrie_expected{what="job"}', values: '1x20 0x20'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 5m
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 9m
+  - name: "DataNotFresh clears: read at minute 5"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_oldest_waiting_seconds', values: '300x19 0x20'}
+      - {series: 'valkyrie_expected{what="job"}', values: '1x40'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 4m45s
+        exp_samples: [{labels: 'ALERTS{alertname="DataNotFresh",alertstate="firing",severity="page"}', value: 1}]
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 5m
+  - name: "JobMemoryHigh fires: 2.9 GiB for 30 s"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_container_memory_bytes{name="valkyrie-spark",kind="used"}', values: '2147483648x3 3113851289x40'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m15s
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m30s
+        exp_samples: [{labels: 'ALERTS{alertname="JobMemoryHigh",alertstate="firing",kind="used",name="valkyrie-spark",severity="page"}', value: 1}]
+  - name: "JobMemoryHigh stays quiet: 2.75 GiB; and Kafka may use what it likes"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_container_memory_bytes{name="valkyrie-spark",kind="used"}', values: '2952790016x40'}
+      - {series: 'valkyrie_container_memory_bytes{name="valkyrie-kafka",kind="used"}', values: '3221225472x40'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 5m
+  - name: "JobMemoryHigh clears: started again"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_container_memory_bytes{name="valkyrie-spark",kind="used"}', values: '3113851289x19 1073741824x20'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 4m45s
+        exp_samples: [{labels: 'ALERTS{alertname="JobMemoryHigh",alertstate="firing",kind="used",name="valkyrie-spark",severity="page"}', value: 1}]
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 5m
+  - name: "StaleLease fires: dead, and 11 minutes old"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_lease_age_seconds{lease="writer"}', values: '540+15x20'}
+      - {series: 'valkyrie_lease_owner_alive{lease="writer"}', values: '0x21'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m15s
+        exp_samples: [{labels: 'ALERTS{alertname="StaleLease",alertstate="firing",lease="writer",severity="page"}', value: 1}]
+  - name: "StaleLease stays quiet: a long replay whose owner lives"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_lease_age_seconds{lease="writer"}', values: '3000+15x20'}
+      - {series: 'valkyrie_lease_owner_alive{lease="writer"}', values: '1x21'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 4m
+  - name: "StaleLease clears: the same replay again took it over and gave it back"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_lease_age_seconds{lease="writer"}', values: '900+15x7 stale'}
+      - {series: 'valkyrie_lease_owner_alive{lease="writer"}', values: '0x7 stale'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m45s
+        exp_samples: [{labels: 'ALERTS{alertname="StaleLease",alertstate="firing",lease="writer",severity="page"}', value: 1}]
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 2m
+  - name: "TopicRecreated fires: another ID"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_topic_id_match', values: '1x3 0x20'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 45s
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m
+        exp_samples: [{labels: 'ALERTS{alertname="TopicRecreated",alertstate="firing",severity="page"}', value: 1}]
+  - name: "TopicRecreated stays quiet: Kafka is silent: the ID is not known"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_topic_id_match', values: '1x3 stale'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 4m
+  - name: "TopicRecreated clears: the job follows the new topic"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_topic_id_match', values: '0x7 1x20'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m45s
+        exp_samples: [{labels: 'ALERTS{alertname="TopicRecreated",alertstate="firing",severity="page"}', value: 1}]
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 2m
+  - name: "DeadLetters fires: 3 rows refused at minute 1"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_rows_total{outcome="late"}', values: '0x80'}
+      - {series: 'valkyrie_rows_total{outcome="on_time"}', values: '0+100x80'}
+      - {series: 'valkyrie_rows_total{outcome="rejected"}', values: '7x3 10x76'}
+      - {series: 'valkyrie_rows_total{outcome="seen_before"}', values: '5x80'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 45s
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m
+        exp_samples: [{labels: 'ALERTS{alertname="DeadLetters",alertstate="firing",outcome="rejected",severity="ticket"}', value: 1}]
+  - name: "DeadLetters stays quiet: old dead letters are no news"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_rows_total{outcome="late"}', values: '0x80'}
+      - {series: 'valkyrie_rows_total{outcome="on_time"}', values: '0+100x80'}
+      - {series: 'valkyrie_rows_total{outcome="rejected"}', values: '1059x80'}
+      - {series: 'valkyrie_rows_total{outcome="seen_before"}', values: '5x80'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 5m
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 15m
+  - name: "DeadLetters clears: 10 minutes after the last one"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_rows_total{outcome="late"}', values: '0x80'}
+      - {series: 'valkyrie_rows_total{outcome="on_time"}', values: '0+100x80'}
+      - {series: 'valkyrie_rows_total{outcome="rejected"}', values: '7x3 10x76'}
+      - {series: 'valkyrie_rows_total{outcome="seen_before"}', values: '5x80'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 10m30s
+        exp_samples: [{labels: 'ALERTS{alertname="DeadLetters",alertstate="firing",outcome="rejected",severity="ticket"}', value: 1}]
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 11m
+  - name: "ManyLateEvents fires: 30 of 130 are late"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_rows_total{outcome="late"}', values: '0x3 0+30x40'}
+      - {series: 'valkyrie_rows_total{outcome="on_time"}', values: '0+100x44'}
+      - {series: 'valkyrie_rows_total{outcome="rejected"}', values: '0x44'}
+      - {series: 'valkyrie_rows_total{outcome="seen_before"}', values: '5x80'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 45s
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 3m
+        exp_samples: [{labels: 'ALERTS{alertname="ManyLateEvents",alertstate="firing",severity="ticket"}', value: 1}]
+  - name: "ManyLateEvents stays quiet: 8 of 108 are late; and later nothing comes at all"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_rows_total{outcome="late"}', values: '0+8x40 320x79'}
+      - {series: 'valkyrie_rows_total{outcome="on_time"}', values: '0+100x40 4000x79'}
+      - {series: 'valkyrie_rows_total{outcome="rejected"}', values: '0x120'}
+      - {series: 'valkyrie_rows_total{outcome="seen_before"}', values: '5x80'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 5m
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 25m
+  - name: "ManyLateEvents clears: 10 minutes of normal data"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_rows_total{outcome="late"}', values: '0+30x20 600x60'}
+      - {series: 'valkyrie_rows_total{outcome="on_time"}', values: '0+100x80'}
+      - {series: 'valkyrie_rows_total{outcome="rejected"}', values: '0x80'}
+      - {series: 'valkyrie_rows_total{outcome="seen_before"}', values: '5x80'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 5m
+        exp_samples: [{labels: 'ALERTS{alertname="ManyLateEvents",alertstate="firing",severity="ticket"}', value: 1}]
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 16m
+  - name: "KafkaDown fires: silent for a minute"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_source_up{source="kafka"}', values: '1x3 0x40'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m45s
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 2m
+        exp_samples: [{labels: 'ALERTS{alertname="KafkaDown",alertstate="firing",severity="page",source="kafka"}', value: 1}]
+  - name: "KafkaDown stays quiet: a hiccup of 45 s"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_source_up{source="kafka"}', values: '1x3 0x2 1x30'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m45s
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 2m
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 5m
+  - name: "KafkaDown clears: it answers again"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_source_up{source="kafka"}', values: '0x19 1x20'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 4m45s
+        exp_samples: [{labels: 'ALERTS{alertname="KafkaDown",alertstate="firing",severity="page",source="kafka"}', value: 1}]
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 5m
+  - name: "PostgresDown fires: killed"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_warehouse_up', values: '1x3 0x40'}
+      - {series: 'valkyrie_expected{what="postgres"}', values: '1x43'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m45s
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 2m
+        exp_samples: [{labels: 'ALERTS{alertname="PostgresDown",alertstate="firing",severity="page"}', value: 1}]
+  - name: "PostgresDown stays quiet: stopped on purpose, for verify"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_warehouse_up', values: '1x3 0x40'}
+      - {series: 'valkyrie_source_up{source="warehouse"}', values: '1x3 0x40'}
+      - {series: 'valkyrie_expected{what="postgres"}', values: '1x3 0x40'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 2m
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 9m
+  - name: "PostgresDown clears: started again"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_warehouse_up', values: '0x19 1x20'}
+      - {series: 'valkyrie_expected{what="postgres"}', values: '1x40'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 4m45s
+        exp_samples: [{labels: 'ALERTS{alertname="PostgresDown",alertstate="firing",severity="page"}', value: 1}]
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 5m
+  - name: "AirflowDown fires: not healthy for 2 minutes"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_up{what="airflow"}', values: '1x3 0x40'}
+      - {series: 'valkyrie_expected{what="airflow"}', values: '1x43'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 2m45s
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 3m
+        exp_samples: [{labels: 'ALERTS{alertname="AirflowDown",alertstate="firing",severity="ticket",what="airflow"}', value: 1}]
+  - name: "AirflowDown stays quiet: systemd had it back after 90 s; later stopped on purpose"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_up{what="airflow"}', values: '1x3 0x5 1x9 0x40'}
+      - {series: 'valkyrie_expected{what="airflow"}', values: '1x19 0x40'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 3m
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 12m
+  - name: "AirflowDown clears: healthy again"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_up{what="airflow"}', values: '0x19 1x20'}
+      - {series: 'valkyrie_expected{what="airflow"}', values: '1x40'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 4m45s
+        exp_samples: [{labels: 'ALERTS{alertname="AirflowDown",alertstate="firing",severity="ticket",what="airflow"}', value: 1}]
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 5m
+  - name: "DiskLow fires: 9 GiB left"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_disk_free_bytes{disk="c"}', values: '11811160064x3 9663676416x20'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 45s
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m
+        exp_samples: [{labels: 'ALERTS{alertname="DiskLow",alertstate="firing",disk="c",severity="page"}', value: 1}]
+  - name: "DiskLow stays quiet: 11 GiB left on C:, and the other disk does not count"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_disk_free_bytes{disk="c"}', values: '11811160064x20'}
+      - {series: 'valkyrie_disk_free_bytes{disk="wsl"}', values: '1073741824x20'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 4m
+  - name: "DiskLow clears: room made"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_disk_free_bytes{disk="c"}', values: '9663676416x7 12884901888x20'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m45s
+        exp_samples: [{labels: 'ALERTS{alertname="DiskLow",alertstate="firing",disk="c",severity="page"}', value: 1}]
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 2m
+  - name: "NotReleased fires: over 30 minutes"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_warehouse_unreleased_seconds', values: '1785+15x20'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 15s
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 30s
+        exp_samples: [{labels: 'ALERTS{alertname="NotReleased",alertstate="firing",severity="page"}', value: 1}]
+  - name: "NotReleased stays quiet: a normal night: 5 minutes; then Postgres is stopped"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_warehouse_unreleased_seconds', values: '0+15x20 stale'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 5m
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 9m
+  - name: "NotReleased clears: released"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_warehouse_unreleased_seconds', values: '3600+15x7 0x20'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m45s
+        exp_samples: [{labels: 'ALERTS{alertname="NotReleased",alertstate="firing",severity="page"}', value: 1}]
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 2m
+  - name: "MonitoringBlind fires: the sampler is dead"
+    interval: 15s
+    input_series:
+      - {series: 'up{job="exporter"}', values: '1x43'}
+      - {series: 'valkyrie_source_up{source="host"}', values: '1x3 0x40'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m45s
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 2m
+        exp_samples: [{labels: 'ALERTS{alertname="MonitoringBlind",alertstate="firing",severity="page",source="host"}', value: 1}]
+  - name: "MonitoringBlind stays quiet: Postgres stopped on purpose, and Spark's page is down with the job"
+    interval: 15s
+    input_series:
+      - {series: 'up{job="exporter"}', values: '1x43'}
+      - {series: 'up{job="spark"}', values: '0x43'}
+      - {series: 'valkyrie_source_up{source="warehouse"}', values: '0x43'}
+      - {series: 'valkyrie_warehouse_up', values: '0x43'}
+      - {series: 'valkyrie_source_up{source="host"}', values: '1x43'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 9m
+  - name: "MonitoringBlind clears: the sampler is back"
+    interval: 15s
+    input_series:
+      - {series: 'up{job="exporter"}', values: '1x40'}
+      - {series: 'valkyrie_source_up{source="host"}', values: '0x19 1x20'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 4m45s
+        exp_samples: [{labels: 'ALERTS{alertname="MonitoringBlind",alertstate="firing",severity="page",source="host"}', value: 1}]
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 5m
+  - name: "MonitoringBlind fires for the exporter itself"
+    interval: 15s
+    input_series:
+      - {series: 'up{job="exporter"}', values: '1x3 0x40'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 2m
+        exp_samples: [{labels: 'ALERTS{alertname="MonitoringBlind",alertstate="firing",job="exporter",severity="page"}', value: 1}]
+  - name: "MonitoringBlind fires when Postgres answers, but not to the exporter"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_source_up{source="warehouse"}', values: '0x40'}
+      - {series: 'valkyrie_warehouse_up', values: '1x40'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m
+        exp_samples: [{labels: 'ALERTS{alertname="MonitoringBlind",alertstate="firing",source="warehouse",severity="page"}', value: 1}]
+
+  # The SLOs' own numbers.
+  - name: "Fresh: a minute without a number is a bad one, and one without a job does not count"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_oldest_waiting_seconds', values: '0x3 130x3 stale _x3 0x20'}
+      - {series: 'valkyrie_expected{what="job"}', values: '1x15 0x20'}
+    promql_expr_test:
+      - {expr: 'valkyrie:fresh', eval_time: 45s, exp_samples: [{labels: 'valkyrie:fresh', value: 1}]}
+      - {expr: 'valkyrie:fresh', eval_time: 1m45s, exp_samples: [{labels: 'valkyrie:fresh', value: 0}]}
+      - {expr: 'valkyrie:fresh', eval_time: 2m45s, exp_samples: [{labels: 'valkyrie:fresh', value: 0}]}
+      - {expr: 'valkyrie:fresh', eval_time: 3m45s, exp_samples: [{labels: 'valkyrie:fresh', value: 1}]}
+      - {expr: 'valkyrie:fresh', eval_time: 6m}

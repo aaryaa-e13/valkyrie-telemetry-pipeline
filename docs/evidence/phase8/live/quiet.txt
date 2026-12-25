@@ -1,0 +1,19 @@
+18:25:37 new events
+18:26:38 silver has read them after 61 s
+created by_hand_3_quiet
+
+gold     try 1: success      start 18:26:42 seconds 150.2
+load     try 1: success      start 18:29:15 seconds 2.8
+build    try 1: success      start 18:29:18 seconds 17.6
+compare  try 1: success      start 18:29:37 seconds 1.7
+release  try 1: success      start 18:29:39 seconds 1.2
+by_hand_3_quiet success
+
+Traceback (most recent call last):
+  File "<repo>/docs/plans/p8/quiet.py", line 16, in <module>
+    "memory_together_peak_gib": round(top('sum(valkyrie_container_memory_bytes{kind="used"}) + (valkyrie_airflow_memory_bytes or on () vector(0))') / 2**30, 2),
+                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/docs/plans/p8/quiet.py", line 14, in <lambda>
+    top = lambda e: max(float(v) for r in q(e) for _, v in r["values"])
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: max() arg is an empty sequence

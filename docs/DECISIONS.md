@@ -3768,6 +3768,17 @@ Both were on D4.10's list. The code is in `e2e/smoke_stop.py`; the job itself is
     job's container peaked at 1.372 GiB in the first start and at 1.027 GiB in the three stops (the kernel's
     counter, file cache included); no OOM kill.
 
+### D10.4 On GitHub the Spark image gets three tries, a test gets one (2026-12-24)
+- **What happened:** in run [51619447101](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/runs/51619447101) one machine of 11 was red, in the step "build the Spark image". No test had
+  run there. The repeat of the same commit was green on all 11.
+- **Now** that step builds up to three times, with 30 s in between, and leaves a warning on the page for each failed try. The third failure is red.
+- **Why only this step:** it downloads from other people's servers, so it can fail without a fault of ours. A test that fails once and then passes is a finding, and a repeat would hide it.
+- **What it costs:** a build that is really broken is red a few minutes later.
+- **Alternative, not taken:** an action from the marketplace that repeats steps. It would be one more piece of foreign code in the workflow, for five lines of shell.
+- **Tests** (`tests/unit/test_spark_workflow.py`): the workflow's own lines run with a stand-in for `make`. Two failures and then a success: green, after two pauses. Three failures: red. A failed test: red
+  after one call. Four planted mistakes, all red.
+- **Not shown:** a real failed download on GitHub. The stand-in shows the shell lines, not the cause.
+
 ## Phase 6: the warehouse (PostgreSQL and dbt)
 
 ### D6.0 Versions, the loader and the shape of the warehouse; what the probes found (2026-12-23)
@@ -4477,3 +4488,116 @@ Tried with Airflow 3.4.1 and a throwaway Postgres, before anything was built. No
 
 **The final gate, at `9dc9c56`:** lint; 1678 unit tests in UTC and in Kolkata time; 14 DAG tests; 146 warehouse tests; 9 real DAG runs; all 18 kills in one go (29 min), each in the tries that were
 written down; a fresh clone with the README's commands only (its Python packages came from this laptop's cache). The lease's four Spark test files (48 passed) ran at `0f2edde`; nothing under `streaming/` changed after it.
+
+## Phase 8: monitoring, SLOs and alerts
+
+### D8.0 Slice 8.0: the questions before, answered on the running system (2026-12-24)
+- **Memory:** 325 MiB at most over 10 minutes for all five containers, 210 without Grafana. The limit was 1.1 GiB.
+- **Can Prometheus reach everything?** Yes: our exporter, and Spark's own page while the job runs. The number for the heap is called `metrics_executor_JVMHeapMemory_bytes`.
+- **Do the numbers agree with other readers?** 17 of 17, against Kafka's own tool, the Delta logs read a second way, `ops.status` and `make verify`. Open dead letters: 565, counted once more by hand.
+- **Does it write anything?** In 13 minutes none of 153,229 files under `data/` and none of 16 tables changed. The comparison finds one planted file and one planted row.
+- **The quiet run:** 20 minutes with everything at once (Kafka, the job, Postgres, Airflow, one DAG run with new events). No alert fired. 4.41 GiB were used at the peak; the limits add up to 8.6 GiB, the
+  approved line. No message waited longer than 30 s. Gold took 150 s next to the job, and 45 s alone.
+
+### D8.1 Slice 8.1: the exporter, the sampler and the login (2026-12-24)
+- **One question behind all of it: does a number say what it seems to say?** So a number that is not known is left out, never written as 0. Without Kafka there is no lag, instead of "lag 0".
+- **The exporter** (`monitoring/exporter`) turns our own files and tables into numbers when Prometheus asks, every 15 s. Six sources: Kafka's end offsets, the job's status files, the Delta logs,
+  gold's runs, the warehouse's `ops` tables, and the laptop. One that fails is named (`valkyrie_source_up`), and the others are still served.
+- **It follows the Delta logs instead of reading them again:** the first answer takes about 3 s, every later one 0.06 s. A gap in a log, a half-written commit or a table that was made again is an
+  error, not a guess.
+- **`oldest_waiting_seconds` is the freshness number:** since when the oldest message waits that silver, not only bronze, has not read. It is counted from the first scrape that saw it, so it is up
+  to 15 s too low, and it starts again when the exporter does.
+- **The sampler** (`monitoring/sampler.py`) runs on the laptop itself, as a user service like Airflow's. It sees what no container can: Docker, systemd, the lease's owner, drive C:. It writes one
+  file with the time in it. A file older than a minute counts as silence, because a dead sampler leaves one that looks fine.
+- **"Should run" is a marker:** `make spark-up` writes "yes" in `~/.local/state/valkyrie/expected`, `make spark-stop` writes "no". A job that somebody stopped is no fault. A job that ended is one.
+- **The login `monitor`** is a member of `reader` (Phase 6): marts and ops, never raw. Two locks against writing: no right to it, and read-only sessions. A session can switch the second one off, so
+  every planted write in the tests does that first. Its password is in a file with mode 0600 and reaches the container as a file, because `docker inspect` shows every variable.
+- **No player's id leaves the database.** Flags are only counted (decision 7A).
+- **The dashboard shows the last word of `make verify`,** so the target writes it down: 0 or 1 with the time, and nothing for a refusal. At first a unit test wrote it too: it runs the real target with
+  a stand-in, and the owner's page said "passed" though nobody had verified anything. Each test has a state folder of its own now.
+- **Planted faults:** 24 of 24 red. Two stayed green at first (a broker that falls silent after an answer; a gold run that has begun and is not finished). Both have a test now.
+
+### D8.2 Slice 8.2: 13 alerts (2026-12-24)
+- **Prometheus 3.13.7** (long-term support until 2027-07-31), Alertmanager 0.35.1, both pinned by digest. Every port is open on this laptop only.
+- **Alerts go into a file,** one line per alert and change (`monitoring/alert_log.py`). Mail or chat would need somebody's address and password in the repo. The receiver is a container of its own:
+  inside the exporter it could never report that the exporter is down.
+- **Each rule has three cases with planted numbers** (`make test-alerts`, and in CI): it fires and not too early, it stays quiet, it clears. A case always asks for ALL alerts, so it also shows that
+  no other one fires.
+- **What a rule may not do:** fire because somebody stopped a service on purpose. Postgres is stopped for every verify, so its silence is no alert, but a Postgres that answers and refuses the
+  exporter is (`MonitoringBlind`).
+- **`DeadLetters` watches the increase, not the sum:** the 1,059 old dead letters would fire for ever.
+- **For the SLO "Fresh" a minute without a number is a bad minute.** Otherwise a dead exporter would make the number better.
+- **Planted faults:** 26 broken rules, each turns its own cases red. One fault broke the file itself at first, so everything was red and it proved nothing; it was corrected.
+
+### D8.3 Slice 8.3: four dashboards (2026-12-24)
+- **Grafana 12.4.18,** support until 2027-05-24. The newest patch of 13.0 would have ended on 2027-01-09. It has a compose profile of its own (`make grafana-up`), because the alerts do not need it.
+- **No login and no admin:** everybody who can open the page, so only this laptop, may look, and nobody can change anything.
+- **The files are made by a short program** (`monitoring/grafana/make_dashboards.py`), because Grafana's own files are 60 kB and cannot be reviewed. A unit test fails if somebody changed only one of
+  the two, or if a panel asks for a number that nothing gives.
+- **Every question of every panel is read by Prometheus' own tool** (`panels.yml`, in `make test-alerts` and in CI). The first look at the running dashboards showed why: one panel used a function that
+  Prometheus has switched off, and the test had only checked the names of the numbers.
+- **A valid question can still have no answer.** "Memory of everything together" was empty whenever Airflow ran: one half had labels, the other had none, so they never met. Panels that combine several
+  numbers are now calculated on planted ones (`panels_test.yml`), and that one is red with the old question.
+- **Grey is for "nothing to say":** a promise about a job that was stopped all the time is not missed.
+- **A colour never stands alone:** states are words on a colour, and lines have fixed colours that colour-blind readers can tell apart.
+
+### D8.4 Slice 8.4: the alerts against real faults (2026-12-24)
+`make smoke-alerts POINT=...` breaks one thing in the running pipeline and asks Prometheus and the alert file, not a screen. An alert counts as proven only if it was quiet for 10 minutes before, the fault has
+its own evidence, it fired within its waiting time plus 60 s, it cleared after the repair, both sources agree, and no unexpected alert fired. One run each, so "1 of 1" and no rate.
+
+| Alert | Real fault | Fired after (of that by design) | Cleared after the repair |
+|---|---|---|---|
+| `PostgresDown` | SIGKILL | 84 s (60) | 16 s |
+| `JobDown` | SIGKILL | 93 s (60) | 20 s |
+| `KafkaDown` | broker stopped | 76 s (60) | 14 s |
+| `DataNotFresh` | the job gets 3 % of one processor | 209 s (180) | 56 s |
+| `DeadLetters` | a run with bad data | 3 s (0) | 587 s: it looks back 10 minutes |
+| `StaleLease` | SIGKILL for a replay that holds the lease | 631 s (600) | at once, by the same replay again |
+| `TopicRecreated` | the scratch topic deleted and made again | 18 s (0) | 24 s |
+| `AirflowDown` | all of Airflow killed, no restart | 145 s (120) | 22 s |
+| `MonitoringBlind` | the exporter stopped | 89 s (60) | 24 s |
+| `ManyLateEvents` | `make sim-late` | **not proven** | |
+| `NotReleased` | a wrong row between build and compare | **not proven** | |
+
+- **9 of 13 alerts are proven on a real fault.** In these nine runs no other alert fired.
+- **`ManyLateEvents`:** the fault of the plan cannot reach the rule. It makes about 6 % of the events later than the watermark, and the rule asks for more than 10 %. The fault was not changed after the result.
+- **`NotReleased`:** the fault never happened, because the script called two warehouse steps without the load's number. It is corrected and tested with a stand-in, and not run live again, because an error in
+  committed code is a STOP. The rule itself is tested with planted numbers.
+- **`JobMemoryHigh` and `DiskLow`** were never planned on a real fault: nobody fills this disk, and an out-of-memory kill is not wanted on the live lake (decision 8A).
+- **An expectation corrected afterwards:** without Kafka the job ends too (D4.8). `JobDown` is now expected beside `KafkaDown`, and the repair starts the job again. In the run itself `JobDown` came only after that
+  point had ended, and was right.
+- **Four points were started twice,** because the first time they refused to begin (the job or Airflow was not seen running). A refusal does nothing to the system, so it is no try.
+- The faults ran at `46206dc`. Later commits changed the script's `KafkaDown` and `NotReleased` parts and one panel; no rule, no exporter and nothing of the pipeline.
+- **Afterwards `make verify` over the whole lake passed** (`LAYER=all --gold --all-replays`): nothing lost, nothing double. The four numbers for rows (on time, late, rejected, seen before) add up to Kafka's 24,240
+  messages.
+### D8.5 Slice 8.5: two hours at normal pace with three kills (2026-12-24)
+`make soak`: 1,568 events of 240 matches in 121 minutes, seed 8500, SIGKILL for the job at the minutes 17.1, 75.2 and 98.1. The targets are from 2026-12-22, before anything was measured. None was changed.
+
+| Promise | Target | Measured | Result |
+|---|---|---|---|
+| Fresh | no message waits over 120 s in 99 % of the time | 100 % of 487 looks; the longest wait was 90 s | met |
+| Recovers | nothing waits 180 s after the restart, in 95 % of the kills | 188, 242 and 98 s: 1 of 3 | **missed** |
+| Clean | 0 refused rows, because the data is valid | 0 | met |
+| Within memory | the job stays under 2.8 GiB (limit 3) | highest 2.891 GiB; over the line in 11 % of the looks | **missed** |
+| Released | a gold run is released within 30 min | nothing to measure: no gold run ended in these two hours | **not judged**, although the program says "met" |
+
+- **Nothing lost, nothing double.** 1,568 sent, 1,568 more rows in silver (21,469 to 23,037), and every id found once. `make verify LAYER=all` with this run's manifest, `--gold --all-replays`, passed. No out-of-memory kill.
+- **The first kill hit the worst moment by chance.** Batch 567 had written its 3 rows into silver, but not yet its note about them. The next try read the same 3 again, found them there and inserted none (D2.3). The dashboard counts them as
+  "seen before", so it says 1,565 on time and 3 seen before.
+- **"Recovers" asks a poor question, and that is my mistake.** I wrote "nothing waits" into the program. But events come all the time, so nothing waits in only 16 % of the looks. The same measurement from 380 moments
+  *without* a kill needs more than 180 s in 7 % of them, 360 s at most. The backlog of each kill was gone after 90 to 95 s, but this reading was chosen after the run, so it does not count, and the promise stays missed. A better
+  question ("back under one batch's wait") is for the owner, and only for the next run.
+- **"Within memory" is a real miss.** The job reached 2.6 to 2.8 GiB within 10 to 20 minutes of steady work after every start, and stood 0.11 GiB below its limit once. Its heap filled to about 1.47 of 1.5 GiB; the rest, about
+  1.4, lies outside. In 58 minutes without a restart it went up and down between 2.0 and 2.85 and did not clearly grow, but 58 minutes cannot rule a slow growth out. The highest before was 2.705 (D4.8), in rounds with short runs. I had expected 1.5 to 2.3.
+- **`JobMemoryHigh` fired three times, on a real high for once** (22:04, 22:22 and 22:45 UTC), and each time cleared by itself or by the kill. It was not a planned fault, so it is no proof in the sense of D8.4, but it is not only
+  planted numbers any more. No other alert fired; `JobDown` waits 60 s and the job was back in 4 s.
+- **Not done about it here:** more memory or a smaller heap would change what was measured. It comes first in the next phase, because Phase 5 adds a module to this same job.
+### D8.6 Slice 8.6: the final gate, and what the fresh clone did to the monitoring (2026-12-24)
+- **Gate at `f42a811`: green** (README, "The final gate (Phase 8)"). The Spark suite and the 18 kills of Phase 7 did not run again, because nothing that they use has changed. The nine tests with real DAG runs did: one of them calls
+  the real `make verify`, and Phase 8 changed that command.
+- **The fresh clone at `961498e`: green,** with the commands of the README only. `make monitor-status` said "source job: SILENT" there, and `MonitoringBlind` fired. Right: a new folder has no job.
+- **But the clone wrote into the real history.** Containers and volumes have fixed names, so that there is only one Kafka and one Postgres on this laptop, whatever the folder. Prometheus is one of them. For 75 seconds it noted the clone's
+  empty lake: refused messages 1,216, 0, 1,216. When the real folder was back, `DeadLetters` took the last step for 1,216 new ones: a false alarm.
+- **Checked by a prediction:** if that is the reason, it clears by itself 10 minutes after the last step, at 23:56:10 UTC. It ended at 23:55:20. The reason holds, my time was 50 s wrong: what counts is the clone's last "0", noted at 23:45:20, and not the step after it.
+- **Not changed.** Only somebody who starts the monitoring from a second folder sees this. A name of its own per folder would allow two Prometheus on the same port. It stands in the README's limits.
+- **`make monitor-status` can show an alert that is over,** for up to 5 minutes after a restart of Prometheus, because it reads the last known value.

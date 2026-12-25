@@ -1,0 +1,114 @@
+# Made by monitoring/grafana/make_dashboards.py. Only for `promtool check rules`.
+groups:
+  - name: overview
+    rules:
+      - record: panel_overview_1_A
+        expr: "valkyrie_up{what=\"job\"} + on (what) 2 * valkyrie_expected{what=\"job\"}"
+      - record: panel_overview_2_A
+        expr: "valkyrie_source_up{source=\"kafka\"}"
+      - record: panel_overview_3_A
+        expr: "valkyrie_up{what=\"postgres\"} + on (what) 2 * valkyrie_expected{what=\"postgres\"}"
+      - record: panel_overview_4_A
+        expr: "valkyrie_up{what=\"airflow\"} + on (what) 2 * valkyrie_expected{what=\"airflow\"}"
+      - record: panel_overview_5_A
+        expr: "avg_over_time(valkyrie:fresh[1h])"
+      - record: panel_overview_6_A
+        expr: "avg_over_time(valkyrie:job_memory_ok[1h])"
+      - record: panel_overview_7_A
+        expr: "avg_over_time(valkyrie:released[1h])"
+      - record: panel_overview_8_A
+        expr: "increase(valkyrie_rows_total{outcome=\"rejected\"}[1h])"
+      - record: panel_overview_9_A
+        expr: "valkyrie_verify_passed"
+      - record: panel_overview_10_A
+        expr: "valkyrie_oldest_waiting_seconds"
+      - record: panel_overview_11_A
+        expr: "max by (alertname) (ALERTS{alertstate=\"firing\"}) or on () label_replace(vector(0), \"alertname\", \"none\", \"\", \"\")"
+      - record: panel_overview_12_A
+        expr: "valkyrie_verify_age_seconds"
+      - record: panel_overview_13_A
+        expr: "sum(valkyrie_kafka_end_offset)"
+      - record: panel_overview_14_A
+        expr: "sum(valkyrie_table_rows{table=~\"silver|late\"})"
+      - record: panel_overview_15_A
+        expr: "valkyrie_dlq_open_rows"
+  - name: pipeline
+    rules:
+      - record: panel_pipeline_1_A
+        expr: "valkyrie_bronze_lag_messages"
+      - record: panel_pipeline_2_A
+        expr: "valkyrie_silver_lag_versions"
+      - record: panel_pipeline_3_A
+        expr: "valkyrie_batch_seconds{query=\"bronze\"}"
+      - record: panel_pipeline_3_B
+        expr: "valkyrie_batch_seconds{query=\"silver\"}"
+      - record: panel_pipeline_4_A
+        expr: "increase(valkyrie_rows_total{outcome=\"on_time\"}[5m])"
+      - record: panel_pipeline_4_B
+        expr: "increase(valkyrie_rows_total{outcome=\"late\"}[5m])"
+      - record: panel_pipeline_4_C
+        expr: "increase(valkyrie_rows_total{outcome=\"rejected\"}[5m])"
+      - record: panel_pipeline_4_D
+        expr: "increase(valkyrie_rows_total{outcome=\"seen_before\"}[5m])"
+      - record: panel_pipeline_5_A
+        expr: "sort_desc(valkyrie_rejected_total)"
+      - record: panel_pipeline_6_A
+        expr: "valkyrie_kafka_end_offset - on (partition) valkyrie_bronze_offset"
+      - record: panel_pipeline_7_A
+        expr: "increase(valkyrie_job_run_changes_total[1h])"
+      - record: panel_pipeline_8_A
+        expr: "valkyrie_topic_id_match"
+      - record: panel_pipeline_9_A
+        expr: "max(valkyrie_lease_age_seconds)"
+      - record: panel_pipeline_10_A
+        expr: "valkyrie_gold_age_seconds"
+  - name: resources
+    rules:
+      - record: panel_resources_1_A
+        expr: "valkyrie_container_memory_bytes{name=\"valkyrie-spark\",kind=\"used\"}"
+      - record: panel_resources_1_B
+        expr: "valkyrie_container_memory_bytes{name=\"valkyrie-spark\",kind=\"limit\"}"
+      - record: panel_resources_2_A
+        expr: "sum(valkyrie_container_memory_bytes{kind=\"used\"}) + (sum(valkyrie_airflow_memory_bytes) or vector(0))"
+      - record: panel_resources_2_B
+        expr: "sum(valkyrie_container_memory_bytes{kind=\"limit\"})"
+      - record: panel_resources_3_A
+        expr: "sort_desc(valkyrie_container_memory_bytes{kind=\"used\"} / ignoring (kind) valkyrie_container_memory_bytes{kind=\"limit\"})"
+      - record: panel_resources_4_A
+        expr: "max(metrics_executor_JVMHeapMemory_bytes)"
+      - record: panel_resources_5_A
+        expr: "valkyrie_disk_free_bytes{disk=\"c\"}"
+      - record: panel_resources_6_A
+        expr: "sum(valkyrie_container_oom_killed)"
+      - record: panel_resources_7_A
+        expr: "valkyrie_scrape_seconds"
+      - record: panel_resources_8_A
+        expr: "count(valkyrie_source_up == 0) or on () vector(0)"
+  - name: warehouse
+    rules:
+      - record: panel_warehouse_1_A
+        expr: "valkyrie_warehouse_released"
+      - record: panel_warehouse_2_A
+        expr: "valkyrie_airflow_healthy{part=\"scheduler\"} + on () 2 * valkyrie_expected{what=\"airflow\"}"
+      - record: panel_warehouse_3_A
+        expr: "valkyrie_airflow_healthy{part=\"dag-processor\"} + on () 2 * valkyrie_expected{what=\"airflow\"}"
+      - record: panel_warehouse_4_A
+        expr: "valkyrie_airflow_healthy{part=\"api-server\"} + on () 2 * valkyrie_expected{what=\"airflow\"}"
+      - record: panel_warehouse_5_A
+        expr: "valkyrie_warehouse_unreleased_seconds"
+      - record: panel_warehouse_6_A
+        expr: "valkyrie_gold_run_id{where=\"lake\"}"
+      - record: panel_warehouse_6_B
+        expr: "valkyrie_gold_run_id{where=\"released\"}"
+      - record: panel_warehouse_7_A
+        expr: "sort_desc(valkyrie_build_seconds)"
+      - record: panel_warehouse_8_A
+        expr: "valkyrie_airflow_memory_bytes"
+      - record: panel_warehouse_9_A
+        expr: "valkyrie_warehouse_flagged_players"
+      - record: panel_warehouse_10_A
+        expr: "valkyrie_warehouse_flag_changes_total"
+      - record: panel_warehouse_11_A
+        expr: "valkyrie_warehouse_build_id"
+      - record: panel_warehouse_12_A
+        expr: "sum(valkyrie_airflow_restarts_total)"

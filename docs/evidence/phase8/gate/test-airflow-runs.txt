@@ -1,0 +1,4 @@
+docker compose --profile warehouse up -d --wait postgres
+Postgres accepts the password from .env
+.........                                                                [100%]
+9 passed in 132.33s (0:02:12)

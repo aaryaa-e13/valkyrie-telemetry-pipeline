@@ -6,6 +6,11 @@ COMPOSE := docker compose
 TOPIC ?= game-events
 KAFKA_BIN := /opt/kafka/bin
 BOOTSTRAP_INTERNAL := kafka:29092
+# What this laptop remembers outside the repo: locks, and which services should run (monitoring).
+STATE := $(or $(VALKYRIE_STATE),$(HOME)/.local/state/valkyrie)
+# A service that somebody started should run until somebody stops it. The alerts have to know this:
+# one that was stopped is no fault, one that ended is. $(call should_run,job,yes) (Phase 8, D8.2).
+should_run = mkdir -p $(STATE)/expected && echo $(2) > $(STATE)/expected/$(1)
 VENV := .venv
 PY := $(VENV)/bin/python
 # uv is found on PATH. Override with `make venv UV=/path/to/uv` if needed.
@@ -51,6 +56,7 @@ up: env ## Start core services (Kafka) and create topics
 	$(COMPOSE) run --rm kafka-init
 
 down: ## Stop all services (keeps data volumes)
+	@$(call should_run,job,no); $(call should_run,postgres,no)
 	$(COMPOSE) --profile '*' down
 
 ps: ## Show service status
@@ -136,8 +142,10 @@ spark-build: dirs ## Build the Spark image (pyspark 4.1.4 + Kafka connector + De
 # without it, a code change would start the job on the old image (Phase 4 slice 1, S1.2).
 spark-up: dirs spark-image ## Build the image if code changed, then start the streaming job (background)
 	$(COMPOSE) --profile spark up -d spark
+	@$(call should_run,job,yes)
 
 spark-stop: ## Stop the streaming job gracefully (checkpoint keeps its position)
+	@$(call should_run,job,no)
 	$(COMPOSE) --profile spark stop spark
 
 spark-logs: ## Follow streaming job logs
@@ -151,14 +159,16 @@ spark-image: ## Rebuild the Spark image quietly if code changed (cached: a few s
 # The DAG's steps and verify never run side by side: their memory is too much for the laptop (D7.4).
 # The steps share the lock, verify wants it alone: a running step makes verify refuse with exit 2,
 # and a running verify makes the next step wait.
-HEAVY_LOCK := $(or $(VALKYRIE_HEAVY_LOCK),$(HOME)/.local/state/valkyrie/heavy.lock)
+HEAVY_LOCK := $(or $(VALKYRIE_HEAVY_LOCK),$(STATE)/heavy.lock)
+# The last verdict, for the dashboard: 0 passed, 1 failed. Any other exit code is no verdict.
+verdict = [ $$code -gt 1 ] || echo "{\"at\": $$(date +%s), \"exit\": $$code}" > $(STATE)/verify.json
 verify: dirs spark-image ## Compare bronze+silver with a manifest (MANIFEST=... [LAYER=bronze|silver|all|gold] [VERIFY_ARGS=--gold])
 	@test -n "$(MANIFEST)" || (echo "usage: make verify MANIFEST=manifests/run_X.json" && exit 2)
-	@mkdir -p $(dir $(HEAVY_LOCK)); flock --nonblock $(HEAVY_LOCK) true || (echo "make verify: refused: a step of the DAG" \
+	@mkdir -p $(STATE) $(dir $(HEAVY_LOCK)); flock --nonblock $(HEAVY_LOCK) true || (echo "make verify: refused: a step of the DAG" \
 		"gold_warehouse or another verify is running, and two need too much memory. Try again when it is done" >&2 && exit 2)
 	flock --nonblock --conflict-exit-code 2 $(HEAVY_LOCK) $(COMPOSE) --profile tools run --rm -T spark-tools \
 		python -m streaming.verify_manifest --manifest /app/$(MANIFEST) --layer $(or $(LAYER),all) \
-		$(VERIFY_ARGS)
+		$(VERIFY_ARGS); code=$$?; $(verdict); exit $$code
 
 # Replay open DLQ rows under a newer rules version (slice 3, D3.8). The job must be
 # stopped; the wrapper settles a batch in flight, takes the writer lease, runs the
@@ -282,9 +292,11 @@ jars-lock: ## Regenerate docker/spark/jars.sha256 (cross-checked with Maven Cent
 warehouse-up: env ## Start Postgres (profile warehouse); writes a random password into .env first if there is none
 	@$(PY) -m warehouse.password
 	$(COMPOSE) --profile warehouse up -d --wait postgres
+	@$(call should_run,postgres,yes)
 	@$(PY) -m warehouse.password --check
 
 warehouse-stop: ## Stop Postgres (keeps its data volume)
+	@$(call should_run,postgres,no)
 	$(COMPOSE) --profile warehouse stop postgres
 
 # Exit codes (in the line that each step prints): 0 done, 1 failed, 2 refused. make itself then
@@ -327,9 +339,11 @@ test-warehouse-kills: warehouse-up ## SIGKILL loader, dbt, wrapper and Postgres 
 # the targets above, not make: make exits 2 for "failed" and for "refused".
 
 airflow-up: warehouse-up ## Start Airflow on http://127.0.0.1:8080; its DAG stays paused until you start it
+	@$(call should_run,airflow,yes)
 	@$(PY) -m airflow.service up
 
 airflow-stop: ## Stop Airflow and its tasks (keeps its database and its folder)
+	@$(call should_run,airflow,no)
 	@$(PY) -m airflow.service stop
 
 airflow-status: ## Is Airflow running, and how much memory does it use?
@@ -349,6 +363,41 @@ test-airflow-runs: warehouse-up ## Real DAG runs: an old build is refused once, 
 # else may use it now. On battery Windows puts the laptop to sleep in the middle. KILLS="-k p1".
 test-airflow-kills: warehouse-up ## SIGKILL, sleep and power cut in the middle of real DAG runs, then heal (about 31 min, mains power)
 	@$(PY) -m pytest -q tests/airflow/kills.py $(KILLS)
+
+# --- Monitoring (Phase 8, D8.x) ------------------------------------------------
+# The exporter, Prometheus, Alertmanager and the alert log are containers; the sampler is a service
+# of your own systemd. Together at most 0.75 GiB.
+
+.PHONY: monitor-up monitor-stop monitor-status grafana-up grafana-stop test-alerts smoke-alerts soak
+monitor-up: dirs ## Start the monitoring: Prometheus on http://127.0.0.1:9090, alerts in a file
+	@$(PY) -m monitoring.service up
+
+monitor-stop: ## Stop the monitoring (keeps Prometheus' numbers)
+	@$(PY) -m monitoring.service stop
+
+monitor-status: ## Which sources give numbers, and which alerts fire now?
+	@$(PY) -m monitoring.service status
+
+grafana-up: ## Start Grafana on http://127.0.0.1:3000 (four dashboards; needs make monitor-up)
+	$(COMPOSE) --profile grafana up -d --wait grafana
+
+grafana-stop: ## Stop Grafana; the alerts go on without it
+	$(COMPOSE) --profile grafana stop grafana
+
+PROMTOOL = docker run --rm -v ./monitoring/prometheus:/r:ro -w /r --entrypoint promtool \
+	$(shell sed -n 's/^ *image: \(prom\/prometheus@.*\)/\1/p' docker-compose.yml)
+test-alerts: ## Each alert rule on planted numbers: it fires, stays quiet and clears; each panel's question is valid (promtool)
+	$(PROMTOOL) check config prometheus.yml
+	$(PROMTOOL) test rules rules_test.yml
+	$(PROMTOOL) check rules panels.yml
+	$(PROMTOOL) test rules panels_test.yml
+
+smoke-alerts: ## One alert against a real fault: fires, is written down, clears (POINT=JobDown; the monitoring runs since 10 min; D8.4)
+	@test -n "$(POINT)" || (echo "usage: make smoke-alerts POINT=JobDown" >&2 && exit 2)
+	@$(PY) -m e2e.smoke_alerts --point $(POINT)
+
+soak: ## Two hours of events at normal pace with 3 kills, then the SLOs, met or missed (about 1,570 messages; mains power; D8.5)
+	@$(PY) -m e2e.soak $(SOAK_ARGS)
 
 # --- End-to-end (laptop orchestrator, see e2e/orchestrator.py) -----------------
 # Exit codes of the orchestrator: 0 pass, 1 verify failed, 2 setup problem,

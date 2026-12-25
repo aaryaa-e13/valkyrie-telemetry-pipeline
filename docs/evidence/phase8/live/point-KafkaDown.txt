@@ -1,0 +1,5 @@
+19:10:56 KafkaDown: the fault
+19:11:00   evidence {"container": "valkyrie-kafka", "running": false, "ended": "2026-12-24T19:11:00.121129801Z"}
+19:12:20   fired after 75.8 s, in the log after 79.6 s
+19:12:48   repaired in 27 s
+SUMMARY {"fired_after_s": 75.8, "logged_after_s": 79.6, "cleared_after_s": 14.0, "resolved_after_s": 17.1, "alert": "KafkaDown", "evidence": {"container": "valkyrie-kafka", "running": false, "ended": "2026-12-24T19:11:00.121129801Z"}, "begun": "2026-12-24T19:10:56+00:00", "repair_took_s": 27.3, "all_that_fired": ["KafkaDown"], "companions": ["DataNotFresh"], "waits_by_design_s": 60, "problems": [], "result": "PROVEN"}

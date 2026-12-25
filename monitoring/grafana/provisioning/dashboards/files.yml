@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: valkyrie
+    type: file
+    allowUiUpdates: false        # the files are the truth: monitoring/grafana/make_dashboards.py
+    options:
+      path: /dashboards
