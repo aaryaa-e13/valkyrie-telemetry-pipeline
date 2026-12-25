@@ -293,10 +293,13 @@ def batch_counts(df: DataFrame) -> BatchCounts:
 
 
 def with_gates(df: DataFrame, rules_version: int) -> DataFrame:
-    """Bronze rows + the hard-rule result (REASON, REASONS) and the soft flags."""
-    return (df.withColumn(REASON, gates.reason_code(rules_version))
+    """Bronze rows + the hard-rule result (REASON, REASONS) and the soft flags. A message that
+    gives no event under these rules loses its fields here (gates.events_only)."""
+    return (gates.events_only(df, rules_version)
+            .withColumn(REASON, gates.reason_code(rules_version))
             .withColumn(REASONS, gates.reasons(rules_version))
-            .withColumn(QUALITY_FLAGS.name, gates.flags(rules_version)))
+            .withColumn(QUALITY_FLAGS.name, gates.flags(rules_version))
+            .drop(gates.ONE_OBJECT))
 
 
 def dedupe_in_batch(df: DataFrame) -> DataFrame:
@@ -752,8 +755,8 @@ def plan_batch(df: DataFrame, batch_id: int, cfg: SilverJobConfig, query_id: str
     prior = None if in_snapshot else prior_max_us(spark, cfg.control_path, query_id, batch_id)
     wm_read_ms = int((time.monotonic() - t0) * 1000)
     wm = watermark_us(prior, cfg.watermark_delay_s, in_snapshot)
-    counts = batch_counts(df)
     gated = with_gates(df, cfg.rules_version)
+    counts = batch_counts(gated)
     rows = (to_silver_rows(dedupe_in_batch(gated), query_id, batch_id, started,
                            keep=(QUALITY_FLAGS.name, *PLAN_EXTRA))
             .withColumn(LATE_FLAG, is_late(wm)).persist())

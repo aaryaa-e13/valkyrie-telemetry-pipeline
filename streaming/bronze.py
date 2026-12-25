@@ -67,7 +67,7 @@ from streaming.schemas import (
     SCHEMA_ID,
     UNKNOWN_SCHEMA_ID,
 )
-from streaming.spark_session import build_spark
+from streaming.spark_session import build_spark, quiet_logs
 from streaming.start_guard import BronzeStartupError, decide, read_checkpoint_state
 
 log = logging.getLogger("streaming.bronze")
@@ -411,7 +411,7 @@ def run(cfg: BronzeJobConfig, master: str, driver_memory: str) -> int:
     snapshot_partitions = delta_snapshot_partitions_from_env()
     spark = build_spark(cfg.query_name, master, driver_memory,
                         delta_snapshot_partitions=snapshot_partitions)
-    spark.sparkContext.setLogLevel("WARN")
+    quiet_logs(spark)
     listener = ProgressLogger({cfg.query_name: cfg.status_path})
     spark.streams.addListener(listener)
     log.info("starting", extra={"fields": {

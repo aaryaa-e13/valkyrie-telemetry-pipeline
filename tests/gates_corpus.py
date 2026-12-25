@@ -6,7 +6,8 @@ implementations must give exactly these rows:
   * verify's own gates (stdlib, R11/R14): tests/unit/test_oracle_gates.py.
 Moved here from test_dlq.py in Phase 3 slice 2 (rows 45+ added for the slice 2 kinds).
 Phase 5 (D5.5): CORPUS_V3, what rules version 3 changes, and `odd_messages`, random messages on
-which the two must agree (tests/spark/test_avro.py).
+which the two must agree (tests/spark/test_avro.py). D5.7: ODD_JSON and `odd_json`, the same for
+texts that are not quite JSON.
 """
 
 from __future__ import annotations
@@ -174,6 +175,116 @@ CORPUS_V3: list[tuple[int, Any, tuple[str | None, list[str]], tuple[str | None, 
     (116, ev("v12", gold=-1, item_id="\0"), ("out_of_range", []), ("out_of_range", [])),
 ]
 
+# --- texts that are not quite JSON, or more than one event (D5.7) -------------------------
+
+def with_token(field: str, token: str) -> str:
+    """An event's JSON whose `field` holds `token`, as it stands."""
+    return json.dumps(ev("j", **{field: "@@"})).replace('"@@"', token)
+
+
+_A, _B = json.dumps(ev("A")), json.dumps(ev("B"))
+NOT_JSON = "not_json"
+# (offset, message, (keyed, reason_code) under rules versions 1 and 2, the same under 3)
+ODD_JSON: list[tuple[int, str, tuple[bool, str | None], tuple[bool, str | None]]] = [
+    (201, _A + _B, (True, None), (False, NOT_JSON)),                 # B vanished without a trace
+    (202, _A + "\n" + _B, (True, None), (False, NOT_JSON)),
+    (203, _A + "," + _B, (True, None), (False, NOT_JSON)),
+    (204, _A + " and so on", (True, None), (False, NOT_JSON)),
+    (205, _A + "]" + _B, (True, None), (False, NOT_JSON)),           # closes our own bracket
+    (206, _A + ",0]" + _B, (True, None), (False, NOT_JSON)),
+    (207, _A + "\0", (True, None), (False, NOT_JSON)),
+    (208, " " + _A + " \t\r\n", (True, None), (True, None)),         # spaces are no text
+    (209, "[" + _A + "]", (False, NOT_JSON), (False, NOT_JSON)),
+    (210, _A.replace('"', "'"), (True, None), (True, None)),         # Spark takes single quotes
+    (211, with_token("item_id", '"a\tb"'), (False, "missing_event_id"),
+     (False, "missing_event_id")),                                   # a bare control character
+    (212, with_token("gold", "NaN"), (True, NOT_JSON), (False, NOT_JSON)),
+    (213, with_token("zz", "[-Infinity]"), (True, NOT_JSON), (False, NOT_JSON)),
+    (214, with_token("zz", "[" * 998 + "]" * 998), (True, None), (True, None)),
+    (215, with_token("zz", "[" * 1000 + "]" * 1000), (False, NOT_JSON), (False, NOT_JSON)),
+    (216, with_token("zz", "[" * 9000), (False, NOT_JSON), (False, NOT_JSON)),
+    (217, with_token("zz", "9" * 1000), (True, None), (True, None)),
+    (218, with_token("zz", "9" * 5000), (False, NOT_JSON), (False, NOT_JSON)),
+    (219, with_token("patch_version", '"14.3\\r"'), (True, None), (True, "bad_patch_format")),
+    (220, with_token("patch_version", '"14.3\\n"'), (True, None), (True, "bad_patch_format")),
+    (221, with_token("patch_version", '"14.3\\u2028"'), (True, None), (True, "bad_patch_format")),
+    (222, with_token("patch_version", '"14.3\\n\\n"'), (True, "bad_patch_format"),
+     (True, "bad_patch_format")),
+    (223, with_token("event_time", '"2026-11-19T12:00:00.5Z"'), (True, None), (True, None)),
+    (224, with_token("event_time", '"2026-11-19t12:00:00.05z"'), (True, None), (True, None)),
+    (225, with_token("event_time", '"2026-11-19T12:00:00.Z"'), (False, "bad_event_time"),
+     (False, "bad_event_time")),
+]
+
+LINE_ENDS = ["\u2028", "\u2029", "\x85", "\n", "\r", "\r\n", "\x0b", "\x0c", "\x1c", "\x1d",
+             "\x1e"]
+STRANGE = [*LINE_ENDS, "\0", "\x01", "\t", " ", "\x7f", "\xa0", "\ufeff", "\ufffd", "\uffff",
+           "\u202e", "\u0301", "\U0001f642", "\\", '"', "'", "/", "%", "`", "{", "}]", "h\xe9"]
+ODD_TOKENS = [
+    "NaN", "Infinity", "-Infinity", "+Infinity", "-INF", "INF", "nan", "-NaN", "+1", "01", ".5",
+    "5.", "-", "-0", "-0.0", "0.0", "7.0", "1e3", "1E7", "-12345.678e-9", "1e400", "1.50",
+    "123456789012", "9" * 25, "9" * 1000, "9" * 1001, "0." + "9" * 1000, "0." + "9" * 1001,
+    "1." + "9" * 1000, "true", "false", "null", "True", "tru", "", "x", "[]", "{}",
+    '[1, 2.50, "a\\u00e9\\u001f/", {"b" : null}]', '{"a": [true, {"b": "c"}]}', "[1,,2]", "[1,]",
+    "{1: 2}", "{'a': '\\''}", '"\\q"', '"\\u12"', '"\\ud83d\\ude42"', '"\\ud83d"', "'x'", "'x\"y'",
+    '"x\'y"', '""', '"', "[" * 997 + "]" * 997, "[" * 998 + "]" * 998, "[" * 999 + "]" * 999,
+    "[" * 1200 + "]" * 1200]
+TAILS = ["", " ", "\n", "\r\n", "\t", "\x0c", "\0", "\u2028", "\x85", "\xa0", "\ufeff", "]", "}",
+         ",", ",0]", "]]", "null", "0", '"', "#", "//x", "/*x*/", "{", "[", "[]", "{}"]
+
+
+def odd_json(seed: int, n: int) -> list[str]:
+    """Events whose JSON is odd: a strange token, a name twice, a changed character, a tail."""
+    rnd = random.Random(seed)
+    kinds = ["item_purchase", "kill", "champion_pick", "match_end", "match_start"]
+    out = []
+    for i in range(n):
+        d = ev(f"json-{seed}-{i}", kind=rnd.choice(kinds))
+        name = rnd.choice([*d, "zz"])
+        text = json.dumps(d, ensure_ascii=rnd.random() < 0.5)
+        what = rnd.randrange(6)
+        if what in (0, 1):
+            text = json.dumps({**d, name: "@@"}).replace('"@@"', rnd.choice(ODD_TOKENS))
+        elif what == 2:
+            text = text[:-1] + f', "{name}": {rnd.choice(ODD_TOKENS)}' + "}"
+        elif what == 3:
+            for _ in range(rnd.randint(1, 3)):
+                at = rnd.randrange(len(text))
+                text = text[:at] + rnd.choice(["", *STRANGE, *'"{}[],:\\ue1.-']) + text[
+                    at + rnd.randint(0, 1):]
+        elif what == 4:
+            text += rnd.choice(TAILS) + rnd.choice(["", "", text, rnd.choice(TAILS)])
+        else:
+            text = rnd.choice(["", " ", "\n", "\ufeff", "[", "'", "x"]) + text.replace(
+                '"', rnd.choice(["'", '"']))
+        out.append(text)
+    return out
+
+
+def strange_events(seed: int, n: int) -> list[dict[str, Any]]:
+    """Events of the right form with a strange piece in one to four of their texts, every id used
+    once. 3 % are two days older than the rest."""
+    rnd = random.Random(seed)
+    kinds = ["item_purchase", "kill", "champion_pick", "match_end", "match_start"]
+    out = []
+    for i in range(n):
+        when = T0 + timedelta(seconds=rnd.randrange(3600), milliseconds=rnd.randrange(1000))
+        d = ev(f"e{i}", kind=rnd.choice(kinds), when=when - timedelta(days=2 * (
+            rnd.random() < 0.03)), match_id=f"m{i % 60}", assists=None)
+        d["schema_version"] = rnd.choice([1, 2])
+        if d["event_type"] == "kill" and d["schema_version"] == 2:
+            d["assists"] = rnd.choice([None, 0, 3])
+        texts = [f for f in d if isinstance(d[f], str) and f != "event_time"]
+        for name in rnd.sample(texts, rnd.randint(1, 4)):
+            if name in ("event_type", "patch_version", "region", "team", "winning_team") \
+                    and rnd.random() < 0.8:
+                continue                                  # else nearly every event is refused
+            piece, at = rnd.choice(STRANGE) * rnd.choice([1, 1, 2]), rnd.choice([0, 1, 99])
+            d[name] = d[name][:at] + piece + d[name][at:]
+        out.append(d)
+    return out
+
+
 ODD_TEXTS = [None, "", " ", "a\0b", "x" * 200, "x" * 201, "\U0001f642" * 201, "p_000001", "p_1",
              "blue", "red", "EUW", "SEA", "14.3", "14.3.1", "kill", "match_end", "h\u00e9", 7]
 ODD_NUMBERS = [None, 0, -1, 1, 2, 3, 10**12, 10**12 + 1, 2**31, 2**63 - 1, 2**63, "7", 7.5, True]
@@ -193,7 +304,8 @@ ODD_TIMES = [None, "", "2026-11-19T12:00:00.000Z", "2026-11-19 12:00:00", FAR,
              "+10000-01-01T00:00:00.000+01", "2026-01-02T03:04:05.006-1800",
              "2026-01-02T03:04:05.006+1801", "2026-01-02T03:04:05.006+19",
              "2026-01-02T03:04:05.006+0160", "2026-01-02T03:04:05.006+01:00",
-             "2026-01-02T03:04:05.006-00", 7]
+             "2026-01-02T03:04:05.006-00", "2026-01-02T03:04:05.5Z", "2026-01-02T03:04:05.05Z",
+             "2026-01-02T03:04:05.Z", "2026-01-02t03:04:05.006z", "2026-01-02T03:04:05.006Z\n", 7]
 
 
 def odd_messages(seed: int, n: int) -> list[str]:

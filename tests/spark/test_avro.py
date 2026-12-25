@@ -35,7 +35,15 @@ from streaming import verify_manifest as vm  # noqa: E402
 from streaming.bronze import bronze_schema, ensure_bronze_table, to_raw_rows  # noqa: E402
 from streaming.config import SilverJobConfig  # noqa: E402
 from streaming.silver import REASON, REASONS, key_ok, with_gates  # noqa: E402
-from tests.gates_corpus import CORPUS_V3, ev, odd_messages, raw  # noqa: E402
+from streaming.spark_session import AVRO_WRITER, quiet_logs  # noqa: E402
+from tests.gates_corpus import (  # noqa: E402
+    CORPUS_V3,
+    ODD_JSON,
+    ev,
+    odd_json,
+    odd_messages,
+    raw,
+)
 from tests.spark.dlq_helpers import KAFKA_SCHEMA, TOPIC, _cfg, _load  # noqa: E402
 from tests.spark.test_dlq_oracle import _run_stream, _sql  # noqa: E402
 from tests.spark.test_replay import _replay  # noqa: E402
@@ -145,8 +153,8 @@ def test_json_beside_avro_is_read_as_before(spark: SparkSession) -> None:
 
 def judged(spark: SparkSession, texts: list[bytes], version: int) -> list[Any]:
     df = with_gates(kafka(spark, texts), version).withColumn("_keyed", key_ok())
-    return df.select("kafka_offset", "_keyed", REASON, REASONS, "quality_flags",
-                     "ingest_time").collect()
+    return df.select("kafka_offset", "_keyed", REASON, REASONS, "quality_flags", "ingest_time",
+                     "raw_value", "decode_error", "event_id", "item_id", "match_id").collect()
 
 
 @pytest.mark.parametrize("version", og.RULES_VERSIONS)
@@ -171,6 +179,44 @@ def test_what_rules_version_3_changes(spark: SparkSession, version: int) -> None
         off, _, before, after = CORPUS_V3[r["kafka_offset"]]
         assert r["_keyed"] and (r[REASON], r["quality_flags"]) == (
             after if version == 3 else before), off
+
+
+@pytest.mark.parametrize("version", og.RULES_VERSIONS)
+def test_what_is_one_event(spark: SparkSession, version: int) -> None:
+    rows = judged(spark, [m.encode() for _, m, _, _ in ODD_JSON], version)
+    for r in rows:
+        off, _, before, after = ODD_JSON[r["kafka_offset"]]
+        assert (r["_keyed"], r[REASON]) == (after if version == 3 else before), off
+
+
+@pytest.mark.parametrize("version", og.RULES_VERSIONS)
+def test_the_two_copies_read_odd_json_the_same(spark: SparkSession, version: int) -> None:
+    """Also every text that comes out. Versions 1 and 2 have a known difference in what is no JSON
+    (oracle_gates' docstring): there only the reason counts."""
+    texts = odd_json(seed=100 + version, n=3000)
+    seen: dict[str | None, int] = {}
+    for r in judged(spark, [t.encode() for t in texts], version):
+        text, error = r["raw_value"], r["decode_error"]
+        v = og.classify(text, topic=TOPIC, partition=0, offset=0, rules_version=version,
+                        ingest_time=r["ingest_time"].replace(tzinfo=UTC), decode_error=error)
+        assert r[REASON] == v.reason_code, text
+        seen[v.reason_code] = seen.get(v.reason_code, 0) + 1
+        if version < 3 and v.reason_code == "not_json":
+            continue
+        f = og.parse(text, error, version).fields
+        assert (r["_keyed"], tuple(r[REASONS]), tuple(r["quality_flags"]), r["event_id"],
+                r["item_id"], r["match_id"]) == (v.keyed, v.reasons, v.flags, f["event_id"],
+                                                 f["item_id"], f["match_id"]), text
+    assert seen[None] > 100 and seen["not_json"] > 500 and len(seen) >= 7, seen
+
+
+def test_the_avro_writer_warns_no_more_and_the_rest_does(spark: SparkSession) -> None:
+    quiet_logs(spark)
+    log4j = spark._jvm.org.apache.logging.log4j                       # type: ignore[union-attr]
+    writer, other = (log4j.LogManager.getLogger(n) for n in (
+        AVRO_WRITER, "org.apache.spark.sql.avro.AvroDeserializer"))
+    assert (writer.isWarnEnabled(), writer.isErrorEnabled()) == (False, True)
+    assert (other.isWarnEnabled(), other.isInfoEnabled()) == (True, False)
 
 
 # --- 3. a bronze table from before Phase 5 --------------------------------------------------------

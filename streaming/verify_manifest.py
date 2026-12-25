@@ -280,6 +280,20 @@ def readable_now(spark: SparkSession, bronze: DataFrame, reader: oav.Reader) -> 
             .withColumn("event_id", F.coalesce("event_id", "_read_id")).drop("_read_id"))
 
 
+def without_no_events(spark: SparkSession, bronze: DataFrame, dlq_path: str) -> DataFrame:
+    """Bronze with parse_ok false where the job found that a message is no event, although its first
+    part reads as one: two events in one message, from rules version 3 on (D5.7). The dead letter
+    tells it, because bronze does not know the rules version; R11 judges the job's decision."""
+    if not _is_delta(spark, dlq_path):
+        return bronze
+    none = (_at(spark, dlq_path).where((F.col("key_kind") == dlq_mod.KEY_KIND_OFFSET)
+                                       & F.array_contains("reasons", "not_json"))
+            .select(*OFFSET_KEY, F.lit(True).alias("_no_event")).distinct())
+    return (bronze.join(none, list(OFFSET_KEY), "left")
+            .withColumn("parse_ok", F.col("parse_ok") & F.col("_no_event").isNull())
+            .drop("_no_event"))
+
+
 def healed_ids(spark: SparkSession, resolutions_path: str) -> DataFrame:
     """Events that a replay brought from keyless entries (their schema number was unknown)."""
     if not _is_delta(spark, resolutions_path):
@@ -451,6 +465,7 @@ def verify_silver(spark: SparkSession, manifest_path: Path, silver_path: str, la
     reader = oav.Reader.beside(bronze_checkpoint) if bronze_checkpoint else oav.Reader({})
     bronze = readable_now(spark, spark.read.format("delta").option(
         "versionAsOf", latest_version(spark, bronze_path)).load(bronze_path), reader)
+    bronze = without_no_events(spark, bronze, dlq_path)
     healed = healed_ids(spark, resolutions_path)
 
     def per_run(df: Any) -> tuple[Any, int, int]:
@@ -544,7 +559,8 @@ def verify_silver(spark: SparkSession, manifest_path: Path, silver_path: str, la
     if int(offset.get("index", -1)) != -1:
         cons["reason"] = f"batch {c} ended in the middle of bronze version {v}"
         return rep
-    b = spark.read.format("delta").option("versionAsOf", v - 1).load(bronze_path)
+    b = without_no_events(spark, spark.read.format("delta").option(
+        "versionAsOf", v - 1).load(bronze_path), dlq_path)
     keyed = _keyed(b)
     spread = keyed.groupBy("event_id").agg(
         F.datediff(F.max(F.to_date("event_time")), F.min(F.to_date("event_time"))).alias("d")

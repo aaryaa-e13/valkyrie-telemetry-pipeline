@@ -16,7 +16,15 @@ from simulator import corrupt
 from simulator.events import GameEvent
 from streaming import gates
 from streaming import oracle_gates as og
-from tests.gates_corpus import CORPUS, CORPUS_V3, corrupt_cases, corrupt_events, raw
+from tests.gates_corpus import (
+    CORPUS,
+    CORPUS_V3,
+    ODD_JSON,
+    corrupt_cases,
+    corrupt_events,
+    raw,
+    with_token,
+)
 
 NOW = datetime.now(UTC)
 TOPIC = "game-events"
@@ -53,6 +61,16 @@ def test_the_corpus_of_rules_version_3(version: int) -> None:
         assert v.keyed, off
 
 
+@pytest.mark.parametrize("version", [1, 2, 3])
+def test_what_is_one_event(version: int) -> None:
+    """Spark must give the same: tests/spark/test_avro.py. None of them may end verify."""
+    for off, msg, before, after in ODD_JSON:
+        v = _verdict(msg, off, version)
+        assert (v.keyed, v.reason_code) == (after if version == 3 else before), off
+        if v.reason_code == "not_json" and version == 3:
+            assert v.dlq_key == f"off:{TOPIC}/0/{off}" and v.event_id is None
+
+
 def test_an_avro_message_that_gave_no_event() -> None:
     for version in og.RULES_VERSIONS:
         for error in ("unknown_schema_id", "bad_avro"):
@@ -81,8 +99,7 @@ def test_the_rule_data_matches_the_job_and_the_simulator() -> None:
     assert og.EVENT_TIME_FLOOR == gates.EVENT_TIME_FLOOR
     assert gates.KEY_FIELDS == og.KEYS
     assert timedelta(seconds=gates.FUTURE_TOLERANCE_S) == og.FUTURE_TOLERANCE
-    assert (og.PATCH_RE.pattern, og.PLAYER_RE.pattern) == (gates.PATCH_PATTERN,
-                                                           gates.PLAYER_PATTERN)
+    assert (f"^{og.PATCH}", f"^{og.PLAYER}") == (gates.PATCH_PATTERN, gates.PLAYER_PATTERN)
     for name in ("ENVELOPE", "REQUIRED_BY_TYPE", "TYPE_FIELDS", "SOFT_CODES"):
         assert getattr(corrupt, name) == getattr(og, name), name
     # Its damaged JSON cannot give the others.
@@ -153,15 +170,27 @@ def test_new_region_is_accepted_under_rules_v2() -> None:
     ('{"gold": 2147483648}', "gold", 2147483648),             # gold is int64
     ('{"region": 7}', "region", "7"),       # an int -> its digits (Spark: corpus row 56)
     ('{"region": null}', "region", None),
+    # D5.7: what Spark's reader does otherwise than Python's (each compared with Spark)
+    ("{'region': 'a\\'b'}", "region", "a'b"), ('{"region": NaN}', "region", '"NaN"'),
+    ('{"region": 1.50}', "region", "1.5"), ('{"region": 1e3}', "region", "1000.0"),
+    ('{"region": 12345678.0}', "region", "1.2345678E7"), ('{"region": 0.0001}', "region", "1.0E-4"),
+    ('{"region": -0}', "region", "0"), ('{"region": 1e999}', "region", '"Infinity"'),
+    ('{"region": [1.0, {"a": "\\u001f"}]}', "region", '[1.0,{"a":"\\u001F"}]'),
+    ('{"region": "\\ud83d\\ude42\\ud83d"}', "region", "\U0001f642?"),
+    ('{"gold": 5, "gold": "x"}', "gold", 5), ('{"gold": 5, "gold": null}', "gold", None),
+    ('{"gold": 1' + "0" * 999 + "}", "gold", None),
 ])
 def test_field_conversion(text: str, field: str, want: object) -> None:
-    assert og.parse(text).fields[field] == want
+    assert og.parse(text, None, 1).fields[field] == want
 
 
 @pytest.mark.parametrize("text,want", [
     ("2026-11-27T10:00:00.123Z", datetime(2026, 11, 27, 10, 0, 0, 123000, tzinfo=UTC)),
     ("2026-11-27T10:00:00Z", None),                            # no milliseconds
     ("2026-11-27 10:00:00.123Z", None),
+    ("2026-11-27T10:00:00.5Z", datetime(2026, 11, 27, 10, 0, 0, 500000, tzinfo=UTC)),
+    ("2026-11-27t10:00:00.05z", datetime(2026, 11, 27, 10, 0, 0, 50000, tzinfo=UTC)),
+    ("2026-11-27T10:00:00.Z", None),
     ("2026-02-30T10:00:00.000Z", None),                        # not a date
     ("2026-11-27T10:00:00.1234Z", None),
     ("9999-12-31T23:59:59.999Z", datetime(9999, 12, 31, 23, 59, 59, 999000, tzinfo=UTC)),
@@ -182,6 +211,14 @@ def test_field_conversion(text: str, field: str, want: object) -> None:
 ])
 def test_event_time_format(text: str | None, want: datetime | None) -> None:
     assert og.parse_time(text) == want
+
+
+def test_deep_and_long_messages_do_not_end_verify() -> None:
+    """json.loads raised RecursionError and ValueError here, outside of what was caught."""
+    for token, reason in (("[" * 100_000, "not_json"), ('{"a":' * 5000 + "1", "not_json"),
+                          ("[" * 990 + "]" * 990, None), ("9" * 100_000, "not_json")):
+        for version in og.RULES_VERSIONS:
+            assert _verdict(with_token("zz", token), version=version).reason_code == reason
 
 
 @pytest.mark.parametrize("text", ["", "{bad", "[1, 2]", "7", '"x"', "null"])

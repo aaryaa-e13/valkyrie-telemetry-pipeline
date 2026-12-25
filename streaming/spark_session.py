@@ -44,6 +44,9 @@ AVRO_LIMITS = " ".join(f"-Dorg.apache.avro.limits.{what}.maxLength={AVRO_LIMIT_B
                        for what in ("string", "bytes", "collectionItems"))
 
 
+AVRO_WRITER = "org.apache.spark.sql.avro.AvroSerializer"
+
+
 def java_conf() -> dict[str, str]:
     """The JVM's own options: Avro's limits, and Native Memory Tracking if SPARK_NMT is set.
 
@@ -87,6 +90,17 @@ def build_spark(app_name: str, master: str, driver_memory: str,
     for key, value in {**conf, **(extra or {})}.items():
         builder = builder.config(key, value)
     return builder.getOrCreate()
+
+
+def quiet_logs(spark: SparkSession) -> None:
+    """Only warnings and errors from Spark, and only errors from one class.
+
+    `to_avro` (streaming/bronze.py) warns for every task that a NULL would end the write. Our NULLs
+    never get there: only an event whose fields were read is written again. It was over 4,000 lines
+    in an hour, five of every six in the job's log (D5.7)."""
+    spark.sparkContext.setLogLevel("WARN")
+    log4j = spark._jvm.org.apache.logging.log4j                    # type: ignore[union-attr]
+    log4j.core.config.Configurator.setLevel(AVRO_WRITER, log4j.Level.ERROR)
 
 
 # Delta refuses time travel to a non-newest version whose commit is older than

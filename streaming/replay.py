@@ -585,12 +585,12 @@ def main(argv: list[str] | None = None) -> int:
         log.error("replay refused", extra={"fields": {"error": str(exc)}})
         return EXIT_REFUSED
     cfg = SilverJobConfig.from_env()
-    from streaming.spark_session import build_spark
+    from streaming.spark_session import build_spark, quiet_logs
 
     spark = build_spark("valkyrie-replay", os.environ.get("SPARK_MASTER", "local[2]"),
                         os.environ.get("SPARK_DRIVER_MEMORY", "1g"), shuffle_partitions=4,
                         delta_snapshot_partitions=delta_snapshot_partitions_from_env())
-    spark.sparkContext.setLogLevel("WARN")
+    quiet_logs(spark)
     t0 = time.monotonic()
     code = EXIT_OK
     summary: dict[str, Any] = {}

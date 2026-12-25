@@ -10,12 +10,14 @@ Every bronze row that silver reads is checked against the rules of one rules ver
 
 Phase 5. A1 and A2 say that an Avro message could not be decoded (bronze's `decode_error`); they
 hold in every rules version, because JSON never has one. Rules version 3 = version 2 plus
-`not_storable` (what Postgres cannot hold, warehouse/loader/load.py) and event schema 2.
+`not_storable` (what Postgres cannot hold, warehouse/loader/load.py) and event schema 2, and (D5.7)
+a message must be exactly ONE JSON object, and no line ending may stand behind a patch or player id.
 
 Which rows are KEYED does not depend on the rule: `key_ok` (streaming/silver.py,
 amended by C3) decides it. A row with an absent or wrong-typed envelope field has
 parse_ok false, so it is keyless (keyed by Kafka offset in the DLQ) although its
-reason is H7 (slice 0, P1).
+reason is H7 (slice 0, P1). From version 3 on, a `not_json` message gives no event at all
+(`events_only`), so it is keyless too.
 
 The rule data here is plain Python (no Spark import at module level), so the config
 and the unit tests can import it. The Spark expressions are built by `hard_reasons`
@@ -28,7 +30,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from pyspark.sql import Column
+    from pyspark.sql import Column, DataFrame
 
 RULES_VERSIONS: tuple[int, ...] = (1, 2, 3)
 
@@ -61,11 +63,15 @@ REGIONS: dict[int, tuple[str, ...]] = {
 }
 EVENT_TIME_FLOOR = datetime(2020, 1, 1, tzinfo=UTC)
 FUTURE_TOLERANCE_S = 300          # S1, D1.13: event_time > ingest_time + 5 min
-PATCH_PATTERN = r"^[0-9]+\.[0-9]+$"
-PLAYER_PATTERN = r"^p_[0-9]{6}$"
+PATCH_PATTERN = r"^[0-9]+\.[0-9]+"
+PLAYER_PATTERN = r"^p_[0-9]{6}"
+# Java's `$` also matches before a line ending at the very end: "14.3" and "14.3\n" both passed, and
+# gold showed two patches that look the same. `\z` is the end and nothing else (D5.7).
+PATTERN_END: dict[int, str] = {1: "$", 2: "$", 3: r"\z"}
 # not_storable: the warehouse's own limits (warehouse/loader/load.py; a unit test compares).
 KEY_FIELDS: tuple[str, ...] = ("event_id", "match_id", "player_id", "champion_id",
                                "patch_version")
+ONE_OBJECT = "_one_object"
 MAX_KEY = 200
 MAX_GOLD = 10**12
 
@@ -120,8 +126,42 @@ def _safe(cond: Column) -> Column:
     return F.coalesce(cond, F.lit(False))
 
 
+def one_object() -> Column:
+    """The message is exactly one JSON object, with nothing but spaces behind it (D5.7).
+
+    Spark reads the first value of a text and does not look at the rest: of two events in one
+    message the second vanished without a trace. So the text goes into brackets as the only
+    element of an array. A `]` in the message can close that array early; a second array, in which
+    one more element must follow, shows it."""
+    from pyspark.sql import functions as F
+
+    return F.expr("json_object_keys(raw_value) IS NOT NULL"
+                  " AND coalesce(json_array_length(concat('[', raw_value, ']')) = 1, false)"
+                  " AND coalesce(json_array_length(concat('[', raw_value, ',0]')) = 2, false)")
+
+
+def events_only(df: DataFrame, rules_version: int) -> DataFrame:
+    """Bronze rows as this rules version sees them. From version 3 on, a message that is not
+    exactly one JSON object gives no event: every field is NULL and parse_ok is false. So its dead
+    letter has the Kafka offset as its key. With the id of the first object in it, a later valid
+    copy of that event would mark the only trace of the second event as solved (D5.7).
+
+    Adds the column ONE_OBJECT, which the rules of version 3 read: so the message is looked
+    through once and not for every rule."""
+    from pyspark.sql import functions as F
+
+    if check_version(rules_version) < 3:
+        return df
+    one, fields = F.col(ONE_OBJECT), {"event_id", "event_time", "assists", *ENVELOPE,
+                                      *TYPE_FIELDS}
+    return df.withColumn(ONE_OBJECT, one_object()).select(*(
+        (F.coalesce(F.col(c), F.lit(False)) & one).alias(c) if c == "parse_ok"
+        else F.when(one, F.col(c)).alias(c) if c in fields else F.col(c) for c in df.columns), one)
+
+
 def hard_conditions(rules_version: int) -> list[tuple[str, Column]]:
-    """(code, condition) of this version's hard rules in the fixed order. Needs bronze columns."""
+    """(code, condition) of this version's hard rules in the fixed order. Needs the columns of
+    `events_only`."""
     from pyspark.sql import functions as F
 
     v = check_version(rules_version)
@@ -143,7 +183,8 @@ def hard_conditions(rules_version: int) -> list[tuple[str, Column]]:
     rules = [(c, _safe(cond)) for c, cond in (
         ("unknown_schema_id", undecoded == F.lit("unknown_schema_id")),
         ("bad_avro", undecoded == F.lit("bad_avro")),
-        ("not_json", undecoded.isNull() & F.expr("json_object_keys(raw_value)").isNull()),
+        ("not_json", undecoded.isNull() & (
+            ~F.col(ONE_OBJECT) if v >= 3 else F.expr("json_object_keys(raw_value)").isNull())),
         ("missing_event_id", _missing("event_id")),
         ("bad_event_time", et.isNull()),
         ("event_time_implausible",
@@ -154,7 +195,8 @@ def hard_conditions(rules_version: int) -> list[tuple[str, Column]]:
              *SCHEMA_VERSIONS[v])),
         ("missing_required_field", envelope | per_type),
         ("bad_patch_format",
-         not_blank("patch_version") & ~F.col("patch_version").rlike(PATCH_PATTERN)),
+         not_blank("patch_version") & ~F.col("patch_version").rlike(
+             PATCH_PATTERN + PATTERN_END[v])),
         ("bad_enum",
          (not_blank("team") & ~F.col("team").isin(*TEAMS))
          | (not_blank("winning_team") & ~F.col("winning_team").isin(*TEAMS))
@@ -184,7 +226,7 @@ def soft_conditions(rules_version: int) -> list[tuple[str, Column]]:
          + F.expr(f"INTERVAL {FUTURE_TOLERANCE_S} SECONDS")),
         ("self_kill", (typ == F.lit("kill")) & (F.col("victim_id") == F.col("player_id"))),
         ("player_id_sentinel",
-         ~_missing("player_id") & ~F.col("player_id").rlike(PLAYER_PATTERN)),
+         ~_missing("player_id") & ~F.col("player_id").rlike(PLAYER_PATTERN + PATTERN_END[v])),
         ("unexpected_field", unexpected),
     )]
 
