@@ -4687,4 +4687,7 @@ The mentor sent 59,000 odd messages through the code. Three older faults stopped
   without a look at every start.
 - **At exactly 1,800 s the number `valkyrie:released` says "in time",** as the alert and the judge do. Before, the panel said "too late" one second earlier than the alert.
 - **One class of Spark may only log errors** (`AvroSerializer`). It wrote the same harmless warning over 4,000 times an hour, and the job's log was six times as long.
+- **The jars of the Spark image come from one of three servers:** `repo1.maven.org`, `repo.maven.apache.org`, and Google's copy of Maven Central. The next one is asked only if the one before does not have everything. `jars.sha256` decides whether a jar is the right one, not the
+  server. Before, a jar that Maven Central did not have was also looked for at `repos.spark-packages.org`; now it is not.
+- **The check for "one message, one object" runs once per message.** As a part of every rule it doubled the time of the rules. Now version 3 needs 9.0 s for 400,000 messages, version 2 needs 7.0.
 - **A permanent test,** `tests/spark/test_odd_messages.py`: 1,500 odd messages from a fixed seed, JSON and Avro, through bronze and silver in two starts, then verify and gold. Every message must end in exactly one place.

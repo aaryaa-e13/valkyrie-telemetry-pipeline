@@ -1364,3 +1364,11 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Nothing was lost:** Prometheus' numbers lie in a volume, and yesterday's values were there.
 - **Fix:** `make monitor-up` makes these two containers new each time (D5.7).
 - **Lesson:** a container remembers folders, not paths.
+
+### Three tries for the Spark image, and all three asked the same server
+- **What happened:** on GitHub, machine 2 of 11 could not build the Spark image (run 51820166922; machine 3 the day before). All three tries failed.
+- **Why:** `repo1.maven.org` sometimes answers 404 for a file that exists, for a minute or more. The mentor saw it on his machine. That it was the reason on GitHub too is likely, not proven. Three tries against the same server within two minutes are nearly one try.
+- **Fix:** `docker/spark/fetch_jars.sh` asks three copies of Maven Central, one after the other, each time with an empty folder (D5.7). The three tries around it stay (D10.4).
+- **Why other servers are no risk for the content:** each jar must have the checksum in `jars.sha256`, wherever it came from.
+- **Checked:** a whole image was built with a first server that has nothing. All four packages came from the second server, 14 of 14 jars match `jars.sha256`, and all 301 files in Spark's jar folder are the same as before. Google's copy alone has all 14 too. `tests/unit/test_fetch_jars.py` is red with the old script.
+- **Lesson:** a second try helps only if something is different in it.
