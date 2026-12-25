@@ -51,7 +51,9 @@ def read_commit(table: Path | str, version: int) -> list[dict[str, Any]]:
         text = f.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
         raise DeltaLogError(f"commit file missing: {f}") from exc
-    return [json.loads(line) for line in text.splitlines() if line.strip()]
+    # Not splitlines(): it also cuts at U+0085, U+2028 and U+2029, and Delta writes the smallest
+    # and largest text of each file into its log as it is (WHAT_BROKE, Phase 5).
+    return [json.loads(line) for line in text.split("\n") if line.strip()]
 
 
 def read_commits(table: Path | str) -> list[tuple[int, list[dict[str, Any]]]]:
