@@ -187,13 +187,18 @@ def test_the_container_of_another_run_is_never_stopped(gold: StandIn) -> None:
     assert [container] == gold.containers("--filter", "status=running")
 
 
+@pytest.mark.parametrize("ends_by", ["SIGTERM", "SIGTERM, and its container with it", "SIGKILL"])
 def test_airflow_stop_leaves_no_container(gold: StandIn, monkeypatch: pytest.MonkeyPatch,
-                                          capsys: pytest.CaptureFixture[str]) -> None:
+                                          capsys: pytest.CaptureFixture[str],
+                                          ends_by: str) -> None:
     """With a real systemd service in the place of Airflow. systemd signals all its processes at
-    once, and that does not end the container; `make airflow-stop` looks after it."""
+    once. SIGTERM: with Docker 29.9 that does not end the container, with 29.10 it does, and then
+    nothing is left to say (the second case plays that). After SIGKILL nobody could pass anything
+    on: only `make airflow-stop` itself looks after the container (D5.1)."""
     unit = f"{gold.project}.service"
     subprocess.run(["systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}",
-                    f"--working-directory={ROOT}", "-p", "TimeoutStopSec=15", *gold.command],
+                    f"--working-directory={ROOT}", "-p", "TimeoutStopSec=15",
+                    "-p", f"KillSignal={ends_by.partition(',')[0]}", *gold.command],
                    check=True, timeout=30)
     monkeypatch.setattr(service, "SERVICES", {gold.project: []})
     monkeypatch.setattr(service, "SLICE", f"{gold.project}.slice")
@@ -201,8 +206,19 @@ def test_airflow_stop_leaves_no_container(gold: StandIn, monkeypatch: pytest.Mon
     monkeypatch.setattr(service, "REPO", gold.folder)
     monkeypatch.setattr(service.gold_run, "Paths",
                         lambda control=Path("_control/silver_batches"): Paths(control))
+    stop_container, left = service.gold_run.docker_stop_container, []
+
+    def noted(token: str) -> bool:
+        if "with it" in ends_by:
+            subprocess.run(["docker", "rm", "-f", *gold.containers()], check=True,
+                           capture_output=True, timeout=30)
+        left.extend(gold.containers())
+        return stop_container(token)
+
+    monkeypatch.setattr(service.gold_run, "docker_stop_container", noted)
     wait_for("the container runs", lambda: gold.containers("--filter", "status=running"))
     service.stop()
+    said = "its container is stopped" in capsys.readouterr().out
     assert gold.containers() == []
-    assert "its container is stopped" in capsys.readouterr().out
+    assert left if said else ends_by != "SIGKILL"        # never said without a container to stop
     heals_at_once(gold)

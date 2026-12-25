@@ -116,6 +116,17 @@ tests:
     promql_expr_test:
       - expr: ALERTS{alertstate="firing"}
         eval_time: 4m
+  - name: "StaleLease looks at each lease alone: both are held and old, and only the dead owner's fires"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_lease_age_seconds{lease="writer"}', values: '3000+15x20'}
+      - {series: 'valkyrie_lease_owner_alive{lease="writer"}', values: '1x21'}
+      - {series: 'valkyrie_lease_age_seconds{lease="gold"}', values: '3000+15x20'}
+      - {series: 'valkyrie_lease_owner_alive{lease="gold"}', values: '0x21'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 4m
+        exp_samples: [{labels: 'ALERTS{alertname="StaleLease",alertstate="firing",lease="gold",severity="page"}', value: 1}]
   - name: "StaleLease clears: the same replay again took it over and gave it back"
     interval: 15s
     input_series:
@@ -219,6 +230,18 @@ tests:
         eval_time: 5m
       - expr: ALERTS{alertstate="firing"}
         eval_time: 25m
+  - name: "ManyLateEvents counts against all rows: 2 late for 19 on time are 9.5 % of all, 10.5 % of those on time"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_rows_total{outcome="late"}', values: '50x3 52x40'}
+      - {series: 'valkyrie_rows_total{outcome="on_time"}', values: '5000x3 5019x40'}
+      - {series: 'valkyrie_rows_total{outcome="rejected"}', values: '70x43'}
+      - {series: 'valkyrie_rows_total{outcome="seen_before"}', values: '5x43'}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 1m
+      - expr: ALERTS{alertstate="firing"}
+        eval_time: 5m
   - name: "ManyLateEvents clears: 10 minutes of normal data"
     interval: 15s
     input_series:
@@ -448,3 +471,13 @@ tests:
       - {expr: 'valkyrie:fresh', eval_time: 2m45s, exp_samples: [{labels: 'valkyrie:fresh', value: 0}]}
       - {expr: 'valkyrie:fresh', eval_time: 3m45s, exp_samples: [{labels: 'valkyrie:fresh', value: 1}]}
       - {expr: 'valkyrie:fresh', eval_time: 6m}
+  - name: "Released: 1799 s are in time, 1800 and 1801 are not; and a stopped Postgres does not count"
+    interval: 15s
+    input_series:
+      - {series: 'valkyrie_warehouse_unreleased_seconds', values: '1799 1800 1801x3'}
+      - {series: 'valkyrie_expected{what="postgres"}', values: '1x2 0x2'}
+    promql_expr_test:
+      - {expr: 'valkyrie:released', eval_time: 0s, exp_samples: [{labels: 'valkyrie:released', value: 1}]}
+      - {expr: 'valkyrie:released', eval_time: 15s, exp_samples: [{labels: 'valkyrie:released', value: 0}]}
+      - {expr: 'valkyrie:released', eval_time: 30s, exp_samples: [{labels: 'valkyrie:released', value: 0}]}
+      - {expr: 'valkyrie:released', eval_time: 45s}

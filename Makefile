@@ -78,13 +78,14 @@ consume: ## Print all messages with partition, offset and key (exits after 8 s i
 		--formatter-property print.key=true --formatter-property key.separator=' | '
 
 # --- Python (laptop) ----------------------------------------------------------
+# --allow-existing: after a changed requirements file the same command updates the folder (D5.1).
 
 venv: ## Create .venv (Python 3.11 via uv) and install pinned dev dependencies
 	@if [ -z "$(UV)" ]; then \
 		echo "uv not found on PATH. Install it (https://docs.astral.sh/uv/) or pass UV=/path/to/uv." >&2; \
 		exit 1; \
 	fi
-	$(UV) venv --python 3.11 $(VENV)
+	$(UV) venv --allow-existing --python 3.11 $(VENV)
 	$(UV) pip install --python $(PY) -r requirements/dev.txt
 
 venv-dbt: ## Create .venv-dbt (Python 3.11 via uv): dbt and its 60 pinned packages, apart from .venv
@@ -92,7 +93,7 @@ venv-dbt: ## Create .venv-dbt (Python 3.11 via uv): dbt and its 60 pinned packag
 		echo "uv not found on PATH. Install it (https://docs.astral.sh/uv/) or pass UV=/path/to/uv." >&2; \
 		exit 1; \
 	fi
-	$(UV) venv --python 3.11 .venv-dbt
+	$(UV) venv --allow-existing --python 3.11 .venv-dbt
 	$(UV) pip install --python .venv-dbt/bin/python -r requirements/dbt.txt
 
 venv-airflow: ## Create .venv-airflow (Python 3.11 via uv): Airflow and its 141 pinned packages, with checksums
@@ -100,7 +101,7 @@ venv-airflow: ## Create .venv-airflow (Python 3.11 via uv): Airflow and its 141 
 		echo "uv not found on PATH. Install it (https://docs.astral.sh/uv/) or pass UV=/path/to/uv." >&2; \
 		exit 1; \
 	fi
-	$(UV) venv --python 3.11 .venv-airflow
+	$(UV) venv --allow-existing --python 3.11 .venv-airflow
 	$(UV) pip install --python .venv-airflow/bin/python --require-hashes -r requirements/airflow.txt
 
 sim-dry: ## Print tiny-run events without Kafka (SEED=42)
