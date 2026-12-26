@@ -1,0 +1,19 @@
+# The public page's settings. Streamlit reads this file after the one in the project's folder, and it
+# wins: whoever starts dashboard/public/app.py gets these, and make dashboard never does.
+
+[server]
+address = "0.0.0.0"             # every network: that is what a hosting service needs
+headless = true
+fileWatcherType = "none"
+
+[browser]
+gatherUsageStats = false
+serverAddress = "localhost"     # without it, Streamlit asks a service on the internet for this
+                                # machine's public address at each start, and prints it
+
+[theme]
+primaryColor = "#338ced"
+
+[client]
+showErrorDetails = "none"       # an unexpected error goes to the log, never to the page
+toolbarMode = "minimal"

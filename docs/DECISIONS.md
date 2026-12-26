@@ -4724,3 +4724,39 @@ The mentor sent 59,000 odd messages through the code. Three older faults stopped
   - **By the rule fixed before the run (14 s or less) the many small files were the reason.** The forecast, 16 to 19 s, was wrong. Three things keep this from being a proof: it is one run each; the PC was restarted between them; and the code before Phase 5 took only 13 s with the
     same number of files. The speed tests (10b) must measure it.
 - **Not shown:** Avro over days; a registry with more than one copy; a sender that is not ours.
+
+## Phase 9: the dashboard
+
+### D9.1 A login of its own (2026-12-26)
+- `dashboard`, made by `make dashboard` each time, like the exporter's: a member of `reader`, read-only, three connections. New: a statement ends after 10 s, it waits at most 2 s for a table, and a forgotten transaction is ended after 5 s. Its password is in a file of its own, outside the repo.
+- **`make dashboard` never starts Postgres.** `make warehouse-up` makes the container new when a `WAREHOUSE_*` variable is set (WHAT_BROKE). A reader must not be able to do that.
+
+### D9.2 The rule for reading beside a build (2026-12-26)
+- dbt replaces tables while we read. **Read ops.status, the tables, ops.status again; the numbers count only if both name the same build, released.** Otherwise once more after a second, then the last good numbers, with their release time and the reason.
+- *Rejected: psycopg's normal way.* The first SELECT opens a transaction, and dbt waits for the table until the pipeline fails.
+- *Rejected: one REPEATABLE READ transaction per page.* A table that dbt replaced afterwards shows 0 rows, without an error, and ops.status in it still says "released". Both are tests, so nobody has to believe this.
+- **All tables of a release are read at once and kept in memory** until the release changes. So all pages show the same release, and a click costs one small question (0.02 s). *Tradeoff:* memory, see the README.
+- **The mentor raced it on another machine:** four visitors, three builds, 1,067 answers, one set of numbers per release.
+
+### D9.3 Pages (2026-12-26)
+- A missing number is "not known", never 0. Each win rate has its 95 % interval (Wilson), because "1 win in 1 game" is not 100 %.
+- The limit of the flags comes from dbt's settings, and is shown only if the version of the rule is the one in the table.
+- The start file is `dashboard/start/app.py`, not next to `pages/`: Streamlit finds a folder with that name by itself and shows another menu.
+- On the left of every page: one sentence about the project and the link to the code. "All matches here are simulated" stands there only with a snapshot, because only there it is checked.
+
+### D9.4 The snapshot (2026-12-26)
+- One release as Parquet, with rows and sha256 in a manifest. Written beside the old one and then swapped, so there is never half of one.
+- **Only the simulator's matches, by three signs:** match ids are UUIDs, players are `p_` and six digits, champions are in the simulator's list. The players alone are not enough: a translated real match has `p_000001` to `p_000010`. Checked when writing and again when reading; a refusal names counts, never a value.
+- **The live warehouse is refused: 9 of 6,457 player rows have the player "0".** *Rejected: allow exactly "0".* The owner decided that the rule stays strict; the public snapshot will come from clean data made for it (Phase 10b).
+- A snapshot of generated matches is marked as an example, and its pages do not claim that they equal Spark's gold.
+
+### D9.5 Streamlit in its own environment (2026-12-26)
+- 41 pinned packages apart from `.venv`, as for dbt and Airflow. `make dashboard` opens on 127.0.0.1 only (Streamlit's default is every network), sends no usage statistics, and an unexpected error goes to the terminal, not to the page.
+- CI runs the dashboard's tests in a job of their own, with a Postgres.
+
+### D9.6 A start file for a public page (2026-12-26)
+- **`dashboard/public/app.py` shows the snapshot, always.** It asks no environment variable: a page that anybody can open must not be turned into one that reads a database.
+- **It has a `requirements.txt` of its own, 34 packages without a database driver.** So it could not reach Postgres even if it wanted to. For that, `psycopg` is imported in two modules only, `postgres.py` and `login.py`. A test compares the versions with `requirements/dashboard.txt`.
+- **Its settings lie beside it** and win over the project's: address 0.0.0.0, which a hosting service needs, and no question to the internet for our own address.
+- **The test starts it like a hosting service** (a bare copy of the repo, `streamlit run`, no driver, an environment that names Postgres) and visits it over Streamlit's own connection. Streamlit's test tool cannot show this fault: it puts the project's folder on the path by itself.
+- Not shown: a real hosting service. Nothing is online.

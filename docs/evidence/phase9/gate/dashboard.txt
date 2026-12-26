@@ -1,0 +1,22 @@
+docker compose --profile warehouse up -d --wait postgres
+time="2026-12-26T11:40:55Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+ Container valkyrie-postgres Running 
+ Container valkyrie-postgres Waiting 
+ Container valkyrie-postgres Healthy 
+Postgres accepts the password from .env
+.........................                                                [100%]
+25 passed in 0.29s
+.....................                                                     [100%]
+20 passed in 45.32s
+...........                                                                    [100%]
+5 passed in 6.45s
+..............................                                        [100%]
+33 passed in 93.23s (0:01:33)
+...................                                                                     [100%]
+4 passed in 35.29s
+                                                                     [100%]
+4 passed in 134.68s (0:02:14)
+.................................                                                     [100%]
+20 passed in 83.80s (0:01:23)
+....                                         [100%]
+32 passed in 18.10s

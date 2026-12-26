@@ -52,10 +52,10 @@ def systemctl(*args: str) -> str:
     return done.stdout.strip()
 
 
-def password() -> str:
+def password(name: str = "exporter_pg") -> str:
     """Made once, in a file that only its owner can read. The exporter gets that file, not a
-    variable: `docker inspect` shows every variable."""
-    file = state() / "secrets" / "exporter_pg"
+    variable: `docker inspect` shows every variable. The dashboard has a file of its own."""
+    file = state() / "secrets" / name
     if not file.exists():
         file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         handle, new = tempfile.mkstemp(dir=file.parent)            # 0600 from its first byte on

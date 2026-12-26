@@ -1404,3 +1404,35 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **What helped:** the same question with every file opened once: 20 seconds, no version with a difference. The check in the container went on for four hours in all and said the same. Only then were the locks released.
 - **Not fixed yet:** the new check is the first step of the speed tests (10b). Until then `make optimize` and `make vacuum` on the live lake end like this.
 - **Lesson:** a check whose time grows with the age of the lake needs a limit that somebody looks at, or another way to ask.
+
+## Phase 9: the dashboard
+
+### A test of the dashboard stopped the shared Postgres
+- **What happened:** two other tests failed with "the database system is shutting down".
+- **Why:** the test gave `make dashboard` the name of its scratch database in `WAREHOUSE_DB`. `make dashboard` called `make warehouse-up`, and Docker Compose uses the same variable for the container. The setting had changed, so Compose stopped Postgres and made the container new. The data volume stayed, and nothing was lost.
+- **Fix:** the dashboard's commands never touch the server. A test reads their plan (`make -n`) and looks for it.
+- **Lesson:** a variable that two programs read can do two things. A reader should not start what it reads.
+
+### The first visitor saw the wrong menu
+- **What happened:** in the first pictures, Matches had a menu "app, champions, matches, players" and a narrow page. All tests were green.
+- **Why:** Streamlit shows the folder `pages` by itself until the start file has run once. The tests always ran the start file first.
+- **Fix:** the start file lives in another folder, and one test opens Matches first.
+- **Lesson:** look at the page. No number was wrong, and still it was.
+
+### Two tests were red on a machine without IPv6 (found by the mentor)
+- **What happened:** the tests that ask who can reach the dashboard ended with "No such file: /proc/net/tcp6".
+- **Why:** they read the kernel's two lists of open ports. Without IPv6 the second list does not exist.
+- **Fix:** a list that is not there is skipped: nobody can listen on it.
+- **Lesson:** `/proc` is different on every machine. Green on one laptop and on GitHub is two machines, not all.
+
+### The pages could not start the way a hosting service starts them (found by the mentor)
+- **What happened:** `streamlit run` ended every page with "No module named 'dashboard'". `make dashboard` and all tests were fine.
+- **Why:** `python -m streamlit` puts the current folder on Python's path, and `streamlit run` does not. Streamlit's test tool puts it there too, so no test could see it.
+- **Fix:** `dashboard/public/app.py` puts the project's folder on the path. Its test uses the same command as a hosting service, in a bare copy of the repo, and visits the pages over the real connection.
+- **Lesson:** a test tool that helps you can hide the fault. Start the thing at least once as a stranger would.
+
+### An open page asked a stranger for our address
+- **What happened:** the first start of the public page printed this machine's public internet address.
+- **Why:** when Streamlit listens on every network, it asks a service on the internet for that address, to print a link. The setting against usage statistics does not cover this.
+- **Fix:** `serverAddress` in the public page's settings: then it asks nobody. A test looks for it, and with a planted fault it is red.
+- **Lesson:** read what a program prints at its first start. It shows what the program did.

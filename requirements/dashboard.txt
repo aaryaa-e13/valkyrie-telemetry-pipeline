@@ -1,0 +1,47 @@
+# The dashboard's own environment, .venv-dashboard (make venv-dashboard): 41 pinned packages, the ones
+# they bring included. Apart from .venv, because Streamlit needs pandas, numpy and a web server that
+# nothing else here uses.
+# Resolved for Python 3.11 on 2026-12-26: uv pip compile of the "==" lines right below.
+streamlit==1.67.0
+# the same versions as .venv: requirements/warehouse.txt, dev.txt and simulator.txt (the last two: tests)
+psycopg==3.3.10
+psycopg-binary==3.3.10
+pyarrow==26.0.1
+pytest==9.2.0
+PyYAML==6.0.3
+# --- what they bring ---
+altair==6.4.0
+anyio==4.16.0
+attrs==26.1.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+click==8.5.1
+h11==0.16.0
+idna==3.22
+iniconfig==2.3.1
+itsdangerous==2.2.0
+jinja2==3.1.6
+jsonschema==4.26.0
+jsonschema-specifications==2025.9.1
+markupsafe==3.0.4
+narwhals==2.31.0
+numpy==2.4.6
+packaging==26.4
+pandas==3.1.2
+pillow==13.0.0
+pluggy==1.7.0
+protobuf==7.37.1
+pydeck==0.9.4
+pygments==2.21.1
+python-dateutil==4.0.0
+python-multipart==0.0.37
+referencing==0.37.0
+requests==2.34.2
+rpds-py==2026.9.1
+starlette==1.11.2
+typing-extensions==4.16.0
+tzdata==2026.6
+urllib3==2.8.1
+uvicorn==0.58.0
+watchdog==7.1.1
+websockets==17.4
