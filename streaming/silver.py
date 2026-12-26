@@ -70,6 +70,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -848,6 +849,9 @@ def _to_dlq(df: DataFrame, keyed: bool, plan: BatchPlan, ingest_time: str) -> Da
     )
 
 
+ACCEPTED, PRESENT = "_accepted", "_present"     # flags of the dead letters' step
+
+
 @dataclass(frozen=True)
 class DlqResult:
     keyless_inserted: int = 0
@@ -873,6 +877,12 @@ def _in_accepted(spark: SparkSession, cfg: SilverJobConfig, lo: date, hi: date) 
     return s.union(spark.read.format("delta").load(cfg.late_path).select("event_id"))
 
 
+def _flagged(rows: DataFrame, other: DataFrame, key: str, flag: str) -> DataFrame:
+    """rows + `flag`: is the row's key in `other`?"""
+    known = other.select(key).distinct().withColumn(flag, F.lit(True))
+    return rows.join(known, key, "left").withColumn(flag, F.coalesce(F.col(flag), F.lit(False)))
+
+
 def write_dlq(spark: SparkSession, cfg: SilverJobConfig, plan: BatchPlan) -> DlqResult:
     """Step 2: keyless rows (by offset) and rejected keyed rows (by event_id) -> DLQ.
 
@@ -892,28 +902,34 @@ def write_dlq(spark: SparkSession, cfg: SilverJobConfig, plan: BatchPlan) -> Dlq
     keyless = _to_dlq(plan.keyless, False, plan, "ingest_time")
     rejected = _to_dlq(plan.rows.where(F.col(REASON).isNotNull()), True, plan,
                        "bronze_ingest_time")
-    reject_counts: dict[str | None, int] = {
-        r["reason_code"]: int(r["count"])
-        for r in keyless.unionByName(rejected).groupBy("reason_code").count().collect()}
-    if None in reject_counts:
-        raise SplitError(f"{reject_counts[None]} keyless rows pass every hard rule of rules "
-                         f"version {plan.rules_version}: they would be in no table")
-    dup_of_accepted = 0
-    if rejected_n > 0:
+    keyless = keyless.withColumn(ACCEPTED, F.lit(False))
+    if rejected_n == 0:
+        rejected = rejected.withColumn(ACCEPTED, F.lit(False))
+    else:
         lo, hi = merge_bounds(plan.split.rejected_min_date, plan.split.rejected_max_date,
                               cfg.dedupe_horizon_days)
-        rejected = rejected.join(_in_accepted(spark, cfg, lo, hi), "event_id", "left_anti")
-        dup_of_accepted = rejected_n - rejected.count()
-    present = spark.read.format("delta").load(cfg.dlq_path).select("dlq_key")
-    # unionByName: the anti-join above moved event_id to the first column.
-    src = keyless.unionByName(rejected).join(present, "dlq_key", "left_anti").persist()
+        rejected = _flagged(rejected, _in_accepted(spark, cfg, lo, hi), "event_id", ACCEPTED)
+    present = spark.read.format("delta").load(cfg.dlq_path)
+    # unionByName: the join above moved event_id to the first column.
+    src = _flagged(keyless.unionByName(rejected), present, "dlq_key", PRESENT).persist()
     try:
-        r = src.agg(F.coalesce(F.sum(F.when(F.col("key_kind") == dlq.KEY_KIND_ID, 1)
-                                     .otherwise(0)), F.lit(0)).alias("keyed"),
-                    F.count(F.lit(1)).alias("n")).first()
-        assert r is not None
-        new_keyed, new_total = int(r["keyed"]), int(r["n"])
-        dlq.insert_if_absent(spark, cfg.dlq_path, src, dlq.DLQ_COLUMNS, "dlq_key",
+        # One question for every number; the MERGE then takes its rows from the same memory.
+        groups = src.groupBy("reason_code", "key_kind", ACCEPTED, PRESENT).count().collect()
+        reject_counts: Counter[str | None] = Counter()
+        dup_of_accepted = new_keyed = new_total = 0
+        for g in groups:
+            n = int(g["count"])
+            reject_counts[g["reason_code"]] += n
+            if g[ACCEPTED]:
+                dup_of_accepted += n
+            elif not g[PRESENT]:
+                new_total += n
+                new_keyed += n if g["key_kind"] == dlq.KEY_KIND_ID else 0
+        if None in reject_counts:
+            raise SplitError(f"{reject_counts[None]} keyless rows pass every hard rule of rules "
+                             f"version {plan.rules_version}: they would be in no table")
+        new = src.where(~F.col(ACCEPTED) & ~F.col(PRESENT))
+        dlq.insert_if_absent(spark, cfg.dlq_path, new, dlq.DLQ_COLUMNS, "dlq_key",
                              dlq.DLQ_VIEW, new_total)
     finally:
         src.unpersist()

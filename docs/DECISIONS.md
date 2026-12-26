@@ -4778,9 +4778,46 @@ The mentor sent 59,000 odd messages through the code. Three older faults stopped
 - **After its hour a run that only reads is ended, container included, and both locks are given back.** Before, the container went on alone and the locks stayed. After a run that writes they still stay: nobody knows how far it came.
 - *Tradeoff:* one look of Delta takes 1.7 s on the laptop, so the check still grows with the lake: 8 minutes for the copy of the live lake (2,086 versions of silver and control, 2,115 files). 7.6 of them are Delta's 209 looks; reading every file took 14 seconds. With other work beside it.
 
+### D10.6 How fast it is (2026-12-26)
+On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker threads and a heap of 1,280 MB, generated Avro messages of event version 2 with 1 % copies and 0.5 % damaged ones.
+
+**Catching up** (1,001,323 messages wait in Kafka; the next batch starts at once):
+
+| Messages a batch | Messages a second, through silver | Bronze, while silver runs too | Events in the late table |
+|---|---|---|---|
+| 5,000 | 1,485 | 1,567 | 68,302 |
+| 20,000 | 2,473, 2,423, 2,098 | 3,199, 2,967, 2,547 | 21,990, 19,822, 21,648 |
+| 50,000 | 2,346 | 4,104 | 8,899 |
+
+- **The processor is full first.** The machine is at 75 to 79 % in the middle, the disk is busy 4 % of the time, Kafka uses a tenth of one core, the job stays under 2.4 of its 3 GiB.
+- **Every run ends with the same 986,492 events, each once.** Counted with Spark SQL that imports nothing from the job; verify agrees for one of the runs.
+- **The batch size decides how many events are late,** because the generator sends match by match, so the times jump back between batches. Late events go to their own table, and gold reads both.
+- **5 million did not get through.** After 11 minutes a join of silver's seventh batch no longer fitted into memory (WHAT_BROKE). So these speeds hold for 1 million waiting messages, not for any number.
+
+**A steady rate** (10 minutes each, the job's usual settings, from Kafka's clock to the commit):
+
+| Events a second | Middle | 95 % | Worst | One silver batch | Keeps up |
+|---|---|---|---|---|---|
+| 100 | 32.8 s | 43.7 s | 51.3 s | 18.3 s, 2,000 rows | yes |
+| 500 | 54.1 s | 76.6 s | 87.4 s | 31.7 s, 15,000 rows | yes |
+| 1,000 | 64.6 s | 93.1 s | 104.6 s | 37.9 s, 40,000 rows | yes |
+
+- An event waits for bronze's next batch, then for the silver batch before its own, then for its own. So the length of a silver batch counts about one and a half times.
+
+**Gold and the warehouse:**
+
+| Messages | Gold | Load | dbt | Compare |
+|---|---|---|---|---|
+| 99,888 | 58 s | 3.7 s | 15 s | 0 differences |
+| 1,001,323 | 89 s | 39 s | 85 s | 0 differences |
+
+- **Verify needs more than its 1 GB heap for 1 million messages.** It loads every raw message of a run at once and gave up after 8 minutes. With 2.5 GB, set from outside, it says PASS after 16 minutes. For larger runs only the count is left.
+- Each number is one run, except where three stand. Nothing else computed beside them.
+
 ### D10.7 Silver remembers its last batch (2026-12-26)
 - **Every silver batch read two things again that only this job writes:** the control table, for the watermark, and the open dead letters. Now it keeps both from the batch before.
 - **Nothing is taken on trust.** Each value counts only while its tables have the versions that this job saw last. After any other write, for example a replay's, it is read again. A new job, a batch that runs again and the first batch after the snapshot read as before.
 - **What a batch writes, and in which order, is unchanged.** The test runs nine batches with and without the memory: every table and every control row are equal, clocks and first attempts aside (`tests/spark/test_silver_memory.py`).
 - *Rejected: trust the lease alone.* Only one job writes while it holds the lease, but a table can also be changed by hand, and looking at the newest version costs one look into a folder.
 - *Tradeoff:* the ids of the open dead letters stay in Spark's memory between batches.
+- **The second change: the dead letters' step asks Spark once for all its counts,** not three times (by reason, already accepted, already there). Then the MERGE takes its rows from the same memory. The rows and the order of the writes are unchanged; the tests with crashes after each step say so.
