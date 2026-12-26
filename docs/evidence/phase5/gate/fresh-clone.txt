@@ -1,32 +1,17 @@
-01:40:05 clone of f610116 Phase 5 commit 18: Avro runs on the live tables: README and D5.8
-01:40:05 settings: QUALITY_RULES_VERSION=3 SIM_EVENT_SCHEMA=2 
-01:40:07 make venv exit 0 (2 s) 
-01:40:09 make venv-dbt exit 0 (2 s) 
-01:40:09 make lint exit 0 (0 s) All checks passed
-01:41:18 make test-unit exit 2 (69 s) 1 failed, 1978 passed in 68.62s (0:01:08)
-E         
-E         Skipping 39110 identical leading characters in diff, use -v to show
-E         - _schema": 2,
-E         ?           ^
-E         + _schema": 1,
-E         ?           ^
-E              "flush_timeout_s": 30.0,...
-E         
-E         ...Full output truncated, use '-vv' to show
-
-tests/unit/test_bad_run_fixture.py:10: AssertionError
-=========================== short test summary info ============================
-FAILED tests/unit/test_bad_run_fixture.py::test_the_checked_in_fixture_matches_the_code
-1 failed, 1978 passed in 68.62s (0:01:08)
-make: *** [Makefile:153: test-unit] Error 1
-01:41:25 make test-alerts exit 0 (7 s) SUCCESS: 52 rules found
-01:41:27 make warehouse-up exit 0 (2 s) 
-01:41:39 make registry-up TOPIC=registry-test exit 0 (12 s) 
-01:42:14 make test-registry exit 0 (35 s) 7 passed in 33.17s
-01:42:14 make sim-dry exit 0 (0 s) 
-01:42:15 make registry-stop exit 0 (1 s) 
-01:42:37 make monitor-up exit 0 (22 s) 
-01:43:22 make monitor-status exit 0 (0 s) 
+10:49:45 clone of c02850f Phase 5 commit 23: the test of LAKE covers all five maintenance commands, live and on a copy
+10:49:45 settings: QUALITY_RULES_VERSION=3 SIM_EVENT_SCHEMA=2 
+10:49:49 make venv exit 0 (4 s) 
+10:49:52 make venv-dbt exit 0 (3 s) 
+10:49:52 make lint exit 0 (0 s) All checks passed
+10:49:55 make warehouse-up exit 0 (3 s) 
+10:50:01 make test-alerts exit 0 (9 s) SUCCESS: 52 rules found
+10:50:01 make sim-dry exit 0 (0 s) 
+10:50:07 make registry-up TOPIC=registry-test exit 0 (12 s) 
+10:50:42 make test-registry exit 0 (35 s) 7 passed in 33.38s
+10:50:43 make registry-stop exit 0 (1 s) 
+10:51:09 make test-unit exit 0 (77 s) 2004 passed in 74.98s (0:01:14)
+10:51:31 make monitor-up exit 0 (22 s) 
+10:52:16 make monitor-status exit 0 (0 s) 
 sampler: active
 source kafka: gives numbers
 source job: SILENT
@@ -34,11 +19,10 @@ source lake: gives numbers
 source gold: gives numbers
 source warehouse: gives numbers
 source host: gives numbers
-firing: none
-01:43:59 make grafana-up exit 0 (37 s) 
-01:43:59 dashboards that Grafana knows: ['VALKYRIE 1 Overview', 'VALKYRIE 2 Pipeline', 'VALKYRIE 3 Resources', 'VALKYRIE 4 Warehouse']
-01:44:00 make grafana-stop exit 0 (1 s) 
-01:44:02 make monitor-stop exit 0 (2 s) 
-01:44:02 changed files: 0
-
-Afterwards, in the same clone, with the repair that waits for the owner's yes (phase5-clone-fix.patch, not committed): make lint exit 0; make test-unit exit 0, 1980 passed (65 s); make test-warehouse exit 0, 167 passed (295 s)
+firing: ManyLateEvents
+10:52:53 make grafana-up exit 0 (37 s) 
+10:52:53 dashboards that Grafana knows: ['VALKYRIE 1 Overview', 'VALKYRIE 2 Pipeline', 'VALKYRIE 3 Resources', 'VALKYRIE 4 Warehouse']
+10:52:54 make grafana-stop exit 0 (1 s) 
+10:52:57 make monitor-stop exit 0 (3 s) 
+10:52:57 changed files: 0
+10:52:57 steps: 15, of them exit 0: 15

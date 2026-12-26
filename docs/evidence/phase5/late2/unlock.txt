@@ -1,0 +1,8 @@
+Sat Dec 26 10:34:15 UTC 2026
+.venv/bin/python -m e2e.replay_run --unlock --confirm
+WARNING: writer lease deleted by operator: mt-optimize-20261226T063054Z-14204 (since 2026-12-26T06:30:54.925+00:00, host <host>, pid 14204)
+replay-unlock exit 0
+.venv/bin/python -m e2e.gold_run --unlock --confirm
+WARNING: gold lease deleted by operator: mt-optimize-20261226T063054Z-14204 (since 2026-12-26T06:30:54.937+00:00, host <host>, pid 14204)
+gold-unlock exit 0
+ls: cannot access 'data/lake/_control/*.lease': No such file or directory

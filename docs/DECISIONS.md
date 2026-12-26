@@ -4693,8 +4693,8 @@ The mentor sent 59,000 odd messages through the code. Three older faults stopped
 - **A permanent test,** `tests/spark/test_odd_messages.py`: 1,500 odd messages from a fixed seed, JSON and Avro, through bronze and silver in two starts, then verify and gold. Every message must end in exactly one place.
 
 ### D5.8 Slice 5.6: Avro on the live tables (2026-12-25)
-- **The order was: backup, registry, job, sender.** The registry had versions 1 and 2 before the job started, so the job knew both numbers before the first Avro message came. Every step ran once on a topic of its own first, with my script; the numbers were written down
-  before that.
+- **The order was: backup, registry, job, sender.** The registry had versions 1 and 2 before the job started, so the job knew both numbers before the first Avro message came. The seven runs, the replay, gold and verify were rehearsed on a topic of their own; the chaos round, Kafka's stop and the warehouse were not. The expected numbers were written
+  down before that.
 - **Old rows did not change.** Bronze got four columns, the dead letters two, silver and late one (`assists`), all empty in old rows. The same 25,897 messages, 23,078 rows in silver, 1,745 late and 1,200 dead letters were there after the start, and all 4,559 data files.
   At the very end, after every test, all 5,560 data files of the backup were still in the lake, byte for byte.
 - **The live job judges by rules version 3** since 21:15 UTC on 25 December. Older messages keep their verdict.
@@ -4707,13 +4707,20 @@ The mentor sent 59,000 odd messages through the code. Three older faults stopped
 - **Memory:** the job at most 2.08 GiB, the registry 0.12.
 - **The smoke tests of the final gate, on the live topic:** 11 of 13 runs passed at the first try, one at the second, one gave no verdict. In all 2,903 messages went into the live topic.
   - `smoke-recreate` could not begin: it did not register the schemas for its own topic (WHAT_BROKE). Fixed, run once more, passed.
-  - **`smoke-late` says "not checkable", and that stays open.** Its 253 events are all there, none twice. But the test may judge the sorting of late events only when every event reached its batch within 60 s, and one needed 61.7 s. That is no accident: a silver batch now
-    takes 19.4 s, so the test had 17 of them, against 26 and 20 in Phase 4 (longest waits 52.2 and 49.7 s). It is not known which part is the larger lake and which the new code.
+  - **`smoke-late` said "not checkable".** Its 253 events are all there, none twice. The test may judge the sorting of late events only when every event reached its batch within 60 s, and one needed 61.7 s. That is no accident: a silver batch now
+    takes 19.4 s, so the test had 17 of them, against 26 and 20 in Phase 4 (longest waits 52.2 and 49.7 s). The next points say what was found out since.
 - **Alerts:** `DeadLetters`, `ManyLateEvents`, `DataNotFresh` and `JobDown` fired where a test sends bad or late events or kills the job, and cleared. **`DiskLow` fired by itself, and it was right:** for one reading of 15 s C: had 9.5 GB free, then 12.2 again. Something in
   Windows took 2.7 GB for a moment; it is not known what. Nothing was damaged. The script of the live run did not look at the alerts between the tests; the next one should.
 - **From here on the pair is: rules version 3 and event version 2.** Both stand in `.env.example`, so `make up` in a new clone sets them. Without a `.env` the old pair stays the default: a person who updates decides alone. Four smoke tests need the old pair and set it in the
   Makefile. The alternative was new test data for them; that would change tests that Phases 3 and 4 were accepted with.
-- **There is no way back to the code before Phase 5.** It makes a dead letter of every Avro message (the mentor tried it). `~/valkyrie` stays on this branch.
-- **Final gate:** the whole Spark suite once (29 files, 326 tests), 167 warehouse tests, the registry, alert and DAG tests at `cb3c207`; `make smoke-avro` at `29f8166`; lint and 1,979 unit tests in two time zones at `f610116`. Outputs: `docs/evidence/phase5/`.
-- **Open: in a fresh clone one of the 1,979 unit tests is red.** The new `.env` says event version 2, the Makefile hands that to the tests, and one example file is then built differently. Nothing that the pipeline runs is touched. The repair is one line, tested in the clone.
+- **There is no way back to the code before Phase 5.** It makes a dead letter of every Avro message (the mentor tried it). The live folder `~/valkyrie` stays on a commit that has Phase 5.
+- **Final gate:** the whole Spark suite once (29 files, 326 tests), 167 warehouse tests, the registry, alert and DAG tests at `cb3c207`; `make smoke-avro` at `29f8166`; lint and 2,004 unit tests in two time zones at `c02850f`. Outputs: `docs/evidence/phase5/`.
+- **A fresh clone found one red unit test, and it is repaired.** The new `.env` says event version 2, the Makefile hands that to the tests, and one example file was then built differently. Nothing that the pipeline runs was touched. Then a new clone of `c02850f` was green: 15 of 15 steps, 2,004 unit tests.
+- **`make optimize` on the live tables (26 December).** It had refused since Phase 6, because the Makefile passed the live lake as if it were a copy; so did four other commands (WHAT_BROKE). With a checked backup first: silver 748 live files became 22, the control table 759 became 1, and all rows are equal, value by value.
+  - **Its last check needs four hours now.** It opens every file again for each of 2,046 old versions. The command gives it one hour, so it ended with an error and left its two locks. The check went on in its container and found no difference. Then the owner had the locks released.
+  - The same question with every file opened once takes 20 seconds. That check is the first step of the speed tests (10b). Until then, `make optimize` on the live lake cannot end green.
+- **`smoke-late` once more, after that.** PASS: 246 of 246 events, none twice, verify PASS. The longest wait was 57.1 s, so it is still close to the limit of 60.
+  - **The middle silver batch took 13.9 s instead of 19.0,** 21 batches instead of 17. Batches with late events went from 19.7 to 14.0 s, those without from 19.7 to 15.7 s (measured from one batch to the next).
+  - **By the rule fixed before the run (14 s or less) the many small files were the reason.** The forecast, 16 to 19 s, was wrong. Three things keep this from being a proof: it is one run each; the PC was restarted between them; and the code before Phase 5 took only 13 s with the
+    same number of files. The speed tests (10b) must measure it.
 - **Not shown:** Avro over days; a registry with more than one copy; a sender that is not ours.

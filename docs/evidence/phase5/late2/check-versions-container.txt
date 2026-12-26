@@ -1,0 +1,7 @@
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+{"ts": "2026-12-26T08:28:31.969+00:00", "level": "INFO", "logger": "streaming.maintenance", "msg": "maintenance table", "component": "maintenance", "op": "check-versions", "table": "silver", "path": "/data/lake/silver/game_events", "version_before": 997, "versions_checked": 998, "mismatches": [], "mismatch_count": 0, "version_after": 997, "ms": 6859355, "failed": null}
+{"ts": "2026-12-26T10:34:01.207+00:00", "level": "INFO", "logger": "streaming.maintenance", "msg": "maintenance table", "component": "maintenance", "op": "check-versions", "table": "control", "path": "/data/lake/_control/silver_batches", "version_before": 1047, "versions_checked": 1048, "mismatches": [], "mismatch_count": 0, "version_after": 1047, "ms": 7529229, "failed": null}
+{"ts": "2026-12-26T10:34:01.762+00:00", "level": "INFO", "logger": "streaming.maintenance", "msg": "maintenance done", "component": "maintenance", "op": "check-versions", "tables": ["silver", "control"], "lake": "/data/lake", "retain_hours": 168, "status": "ok", "failures": [], "duration_ms": 14388599, "jvm_heap_peak_bytes": 1051494216}

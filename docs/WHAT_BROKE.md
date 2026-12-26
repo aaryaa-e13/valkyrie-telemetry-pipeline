@@ -1397,3 +1397,10 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Why:** Phase 6 gave the variable `LAKE` a default, for the warehouse commands. The maintenance commands read the same variable, and for them any value means "a copy".
 - **Fix:** the warehouse has a variable of its own. `tests/unit/test_makefile_lake.py` asks `make` what it would run.
 - **Lesson:** a command that nobody runs is only as good as its last test. In a Makefile every variable belongs to all commands.
+
+### `make optimize` did its work and still ended with an error (found on the live tables)
+- **What happened:** the files were joined after 3 minutes. Then a check reads every old version. After one hour the command gave up: "timed out after 3600s". Its two locks stayed, so the job could not start, and the alert `StaleLease` fired, rightly.
+- **Why:** the check opens every file again for every version. In Phase 3 that were 556 versions and 54 minutes; now 2,046 versions and 640,000 file reads. The limit of one hour was never far away.
+- **What helped:** the same question with every file opened once: 20 seconds, no version with a difference. The check in the container went on for four hours in all and said the same. Only then were the locks released.
+- **Not fixed yet:** the new check is the first step of the speed tests (10b). Until then `make optimize` and `make vacuum` on the live lake end like this.
+- **Lesson:** a check whose time grows with the age of the lake needs a limit that somebody looks at, or another way to ask.

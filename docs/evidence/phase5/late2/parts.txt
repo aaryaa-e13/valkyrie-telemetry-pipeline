@@ -1,0 +1,8 @@
+night, 748 files: 17 of 17 batches; whole batch middle 18977 slowest 22673 ms; from one batch to the next, middle 19.7 s
+   middle ms: {'wm_read_ms': 2274, 'cut_ms': 11, 'merge_ms': 2677, 'late_ms': 4186, 'dlq_ms': 0, 'd_open_read_ms': 1509} rows 13
+   without late events: 7 batches, middle 19.7 s (16.9 to 30.1); merge 3789, late 0, watermark 2928 ms
+   with late events: 9 batches, middle 19.7 s (15.1 to 32.3); merge 2172, late 4588, watermark 2223 ms
+now, 22 files: 21 of 21 batches; whole batch middle 13938 slowest 22055 ms; from one batch to the next, middle 14.7 s
+   middle ms: {'wm_read_ms': 1404, 'cut_ms': 11, 'merge_ms': 2294, 'late_ms': 0, 'dlq_ms': 0, 'd_open_read_ms': 1441} rows 9
+   without late events: 10 batches, middle 15.7 s (13.4 to 22.7); merge 2526, late 0, watermark 1485 ms
+   with late events: 9 batches, middle 14.0 s (12.9 to 20.6); merge 1513, late 3831, watermark 1382 ms

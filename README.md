@@ -560,7 +560,9 @@ On topics of their own: 9 events of version 2 that came before the job knew thei
 - **There is no way back to the code before Phase 5.** It would turn every Avro message in the topic into a dead letter.
 - **Four smoke tests need the old pair** (`smoke-bad`, `smoke-replay`, `smoke-gold`, `smoke-faults`): they plant a match from a region that only rules version 1 refuses. They set it by themselves, and the job
   keeps it until the next `make spark-up` (D5.8). The test of the alert `StaleLease` needs it too, but does not set it: put `QUALITY_RULES_VERSION=1` in front of `make`.
-- **`make smoke-late` gave no verdict on the live tables.** No event was lost, but one waited 61.7 s for its batch, and above 60 s the test does not judge late events. Silver's batches have become slower since Phase 4 (D5.8).
+- **`make smoke-late` can end without a verdict on a lake with many small files.** The test judges late events only if each event reached its batch within 60 s. With 748 files in silver one waited 61.7 s; after `make optimize` (22 files) the test passed, with 57.1 s. No event was lost in either (D5.8).
+- **`make optimize` ends with an error on a lake with a long history,** although its work is done: its check of all old versions takes longer than the hour it gets. It then leaves two locks. Release them with `make replay-unlock` and `make gold-unlock`, but only after the
+  check in its container has ended too (WHAT_BROKE).
 - **Not shown:** Avro over days, a registry with more than one copy, a sender that is not ours.
 
 ## Phase 6: a warehouse in PostgreSQL, built with dbt
