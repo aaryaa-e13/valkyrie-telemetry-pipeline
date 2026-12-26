@@ -4,28 +4,30 @@
 [![spark-tests](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/spark.yml/badge.svg?branch=main)](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/spark.yml)
 
 A fault-tolerant telemetry pipeline for a fictional game, built in phases as a data engineering
-portfolio project. Planned flow: simulator -> Kafka (Avro) -> Spark Structured Streaming -> Delta Lake
+portfolio project. Flow: simulator -> Kafka (Avro) -> Spark Structured Streaming -> Delta Lake
 (bronze/silver/gold) -> dbt -> PostgreSQL -> dashboard.
 
 **Status:** Phase 1 (ingestion), Phase 2 (Delta, dedupe, watermark, idempotent MERGE), Phase 3
 (quality gates, dead-letter queue, replay, gold), Phase 4 (correctness under failure, shown
 by chaos tests), Phase 6 (a PostgreSQL star schema with dbt), Phase 6b (a flag for players who may
-cheat), Phase 7 (Airflow runs the batch steps), Phase 8 (monitoring, SLOs and alerts) and Phase 5 (Avro,
-a schema registry, a schema that changes) are complete. The others are not built yet.
+cheat), Phase 7 (Airflow runs the batch steps), Phase 8 (monitoring, SLOs and alerts), Phase 5 (Avro,
+a schema registry, a schema that changes) and Phase 9 (the dashboard) are complete. Phase 10 (benchmarks
+and the last polish) is not finished yet.
 
 **CI:** on every push, GitHub Actions runs `make lint` and `make test-unit` on a clean Ubuntu machine, once
 in UTC and once in Asia/Kolkata time (D10.1). A third job starts Postgres and runs the warehouse's tests
-(D6.4). The whole Spark suite runs there too, on 11 machines, when
+(D6.4), and a fourth the dashboard's (D9.5). The whole Spark suite runs there too, on 11 machines, when
 its code, its tests or its image change (D10.2). Runs against a live Kafka and Spark job (the smokes and
 the chaos rounds) stay on the laptop.
 
 Design decisions and their tradeoffs are in [docs/DECISIONS.md](docs/DECISIONS.md). Problems hit
 along the way, with cause and fix, are in [docs/WHAT_BROKE.md](docs/WHAT_BROKE.md). The run
-outputs behind the numbers of Phases 2 to 8 are in [docs/evidence/phase2/](docs/evidence/phase2/),
+outputs behind the numbers of Phases 2 to 9 are in [docs/evidence/phase2/](docs/evidence/phase2/),
 [docs/evidence/phase3/](docs/evidence/phase3/), [docs/evidence/phase4/](docs/evidence/phase4/),
 [docs/evidence/phase5/](docs/evidence/phase5/),
 [docs/evidence/phase6/](docs/evidence/phase6/), [docs/evidence/phase6b/](docs/evidence/phase6b/),
-[docs/evidence/phase7/](docs/evidence/phase7/) and [docs/evidence/phase8/](docs/evidence/phase8/).
+[docs/evidence/phase7/](docs/evidence/phase7/), [docs/evidence/phase8/](docs/evidence/phase8/) and
+[docs/evidence/phase9/](docs/evidence/phase9/).
 
 ## Phase 1: ingestion
 
@@ -957,6 +959,51 @@ At `f42a811`, 24 December 2026 (`docs/evidence/phase8/gate/`):
 - **Start the monitoring from one folder only.** A second copy of the project uses the same containers and the same history. After the fresh clone `DeadLetters` fired for 1,216 old messages (D8.6).
 - **`make monitor-status` can show an alert that is over** for up to 5 minutes after a restart of the monitoring.
 
+## Phase 9: the dashboard
+
+**Read this first:**
+- **The game is invented, and a coin decides who wins.** So the win rates say nothing about a champion. They show that the intervals are right: about 95 of 100 should hold 50 %.
+- **A flag on the page "Players to look at" is a hint, not a verdict.** A very good player looks the same.
+- **Nothing is online.** There is a start file for a public page, tested on this laptop only.
+
+![Champions: win rates with their 95 % intervals, from the live warehouse on 26 December 2026](docs/evidence/phase9/live-champions.png)
+
+### What it does
+
+- **Three pages about the newest released warehouse:** win rates by champion and patch, single matches with their ten players, and players with a flag.
+- **The strip on top** says which release the numbers are from, how old it is, and whether every column equals Spark's gold.
+- **It never mixes two releases.** dbt replaces the tables while somebody reads. The dashboard asks which build is released, reads, and asks again. If the two answers differ, it shows the last good numbers and says why (D9.2).
+- **It cannot hold up a build:** a login of its own that may only read, short connections, and time limits (D9.1).
+- **A number that is not known is shown as "not known",** never as 0.
+- **A second source without Postgres:** one release as Parquet files in `dashboard/snapshot/`. It takes only the simulator's matches and refuses everything else (D9.4). The one in git is example data, and its pages say so.
+
+### How to run it
+
+| Command | What it does |
+|---|---|
+| `make venv-dashboard` | once: Streamlit and its packages in an environment of their own, about 0.4 GB |
+| `make dashboard` | http://127.0.0.1:8501, on this laptop only. Ctrl+C ends it. Postgres must run (`make warehouse-up`) and hold a release (`make warehouse`) |
+| `make dashboard DASHBOARD_SOURCE=snapshot` | the same pages without Postgres |
+| `make dashboard-snapshot` | writes the snapshot from the newest release |
+| `make test-dashboard` | the dashboard's tests, in databases of their own (about 2 minutes; needs `make venv-dbt` too) |
+
+For a public page a hosting service would run `streamlit run dashboard/public/app.py`. That file shows the snapshot only and needs no database driver (D9.6).
+
+### What is tested, and how
+
+- **Every number on every page against SQL,** for Postgres, for the snapshot, and for a warehouse with odd rows.
+- **A whole pipeline between two reads,** a build that starts between them, no release at all, a missing table, Postgres off, a wrong password (never printed). While two builds ran, each release had exactly one set of numbers.
+- **The two ways of reading that look right and are wrong** are tests too, so nobody has to believe D9.2.
+- **The public page** is started in a bare copy of the repo with Streamlit's own command, and opened over Streamlit's own connection.
+- **17 faults planted in the dashboard's code:** 17 caught.
+
+### Known limits (Phase 9)
+
+- **A release's tables are read whole and kept in memory.** One million events take 2.4 s once, then 0.02 s per click, and 315 MB. About 5 million should be the end, because a statement may take 10 s (not measured).
+- **The page does not refresh by itself.** A click or a reload asks for the newest release.
+- **The live warehouse cannot be made into a snapshot:** 9 of its rows have the player "0", from tests that send odd data on purpose. The rule stays strict.
+- **The live warehouse holds much test data:** most matches there have two players, and one starts in the future.
+
 ## Real-data check (research, not part of the pipeline)
 
 Before the Phase 3 quality gates, the simulator's events were compared with 50 real ranked
@@ -1000,11 +1047,12 @@ in docs/DECISIONS.md and docs/WHAT_BROKE.md.
 | `warehouse/` | The loader (lake to Postgres), the dbt project, and the steps load, build, compare, release |
 | `airflow/` | The DAG `gold_warehouse`, how it runs a command, and the start and stop of Airflow as user services |
 | `monitoring/` | The exporter, the sampler on the laptop, the alert rules with their tests, the four dashboards and the program that makes them |
+| `dashboard/` | The dashboard: three pages, the rule for reading beside a build, the snapshot, and the start file for a public page |
 | `e2e/` | Orchestrators for `demo`, `smoke`, `smoke-dupes`, `smoke-restart`, `smoke-late`, `smoke-faults`, `smoke-bad`, `smoke-replay`, `smoke-gold`, `smoke-mixed`, `smoke-validcopy`, `smoke-stop`, `smoke-recreate`, `smoke-alerts`, `smoke-avro`, `soak` and the chaos rounds; the replay, gold and maintenance wrappers; the timing check |
 | `bench/` | Timing probes used for D2.4; the memory and batch-time measurer for the smoke runs (Phase 3; with `NMT=1` also the JVM's native memory, `e2e/nmt.py`, D4.6) |
 | `tests/` | Unit tests, the chaos harness's own tests (`tests/chaos/`), Spark tests, warehouse tests, manifest fixtures |
 | `research/` | One-off research outside the pipeline: real match data vs the simulator (counts only) |
 | `docker/`, `docker-compose.yml` | Images and services (Compose profiles keep memory use low) |
 | `docker-compose.faults.yml` | Test only: turns the fault hooks on; used only by `make smoke-faults` |
-| `requirements/` | Pinned Python dependencies: laptop (`dev.txt`), simulator image, Spark image, dbt's own environment (`dbt.txt`), Airflow's (`airflow.txt`) |
+| `requirements/` | Pinned Python dependencies: laptop (`dev.txt`), simulator image, Spark image, dbt's own environment (`dbt.txt`), Airflow's (`airflow.txt`), the dashboard's (`dashboard.txt`) |
 | `docs/` | `DECISIONS.md`, `WHAT_BROKE.md`, `evidence/` |

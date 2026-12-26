@@ -59,7 +59,9 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
         (tmp / "no_driver" / name).mkdir(parents=True)
         (tmp / "no_driver" / name / "__init__.py").write_text(DRIVER)
     env = {"PATH": os.environ["PATH"], "HOME": str(tmp), "PYTHONPATH": str(tmp / "no_driver"),
-           "DASHBOARD_SOURCE": "postgres", "DASHBOARD_SNAPSHOT": "/nowhere", "WAREHOUSE_PORT": "1"}
+           "DASHBOARD_SOURCE": "postgres", "DASHBOARD_SNAPSHOT": "/nowhere", "WAREHOUSE_PORT": "1",
+           # and no question leaves this machine, whatever the settings say
+           "HTTP_PROXY": "http://127.0.0.1:1", "HTTPS_PROXY": "http://127.0.0.1:1"}
     with log.open("wb") as out:
         p = subprocess.Popen([ROOT / ".venv-dashboard/bin/streamlit", "run", f"{PUBLIC}/app.py",
                               "--server.port", str(port)], cwd=repo, env=env, stdout=out,
@@ -107,7 +109,12 @@ def test_a_visitor_sees_the_page(server: Server, page: str, title: str, word: st
 
 def test_it_is_open_to_the_network_and_make_dashboard_is_not(server: Server) -> None:
     assert listens_on(server.port) == {"00000000"}, server.log.read_text()
-    assert "External URL" not in server.log.read_text()           # nobody was asked for our address
+    until = time.monotonic() + 30
+    while "URL:" not in server.log.read_text() and time.monotonic() < until:
+        time.sleep(0.1)
+    # Streamlit's own way is to ask a service on the internet for this machine's address.
+    said = server.log.read_text()
+    assert "URL: http://localhost" in said and "Network URL" not in said
     assert 'address = "127.0.0.1"' in (server.repo / ".streamlit/config.toml").read_text()
 
 

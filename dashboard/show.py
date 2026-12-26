@@ -80,8 +80,8 @@ def about() -> None:
     """On the left, under the menu: what this is, and where the code is."""
     with st.sidebar:
         st.markdown("VALKYRIE follows the events of an invented game from Kafka through Spark and "
-                    "dbt to this page. None is lost and none is counted twice, even when parts of "
-                    "it are killed.")
+                    "dbt to this page, so that none is lost and none is counted twice, even when "
+                    "parts of it are killed.")
         st.markdown(f":material/code: [The code on GitHub]({REPO})")
         if isinstance(source(), SnapshotSource):
             st.markdown("**All matches here are simulated.**")

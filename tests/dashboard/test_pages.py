@@ -72,7 +72,7 @@ def test_the_left_side(case: tuple[Args, Draw], page: str, request: pytest.Fixtu
     """What this is and where the code is, on every page. "Simulated" only where that is checked:
     a live warehouse could hold anything."""
     left = "\n".join(m.value for m in case[1](page).sidebar.markdown)
-    assert "None is lost and none is counted twice" in left
+    assert "none is lost and none is counted twice" in left
     assert "(https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline)" in left
     assert ("All matches here are simulated." in left) == ("[snapshot-" in request.node.name
                                                            or "-snapshot]" in request.node.name)
