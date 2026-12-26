@@ -4760,3 +4760,20 @@ The mentor sent 59,000 odd messages through the code. Three older faults stopped
 - **Its settings lie beside it** and win over the project's: address 0.0.0.0, which a hosting service needs, and no question to the internet for our own address.
 - **The test starts it like a hosting service** (a bare copy of the repo, `streamlit run`, no driver, an environment that names Postgres) and visits it over Streamlit's own connection. Streamlit's test tool cannot show this fault: it puts the project's folder on the path by itself.
 - Not shown: a real hosting service. Nothing is online.
+
+## Phase 10b: how fast is it, and what limits it?
+
+### D10.5 The check of old versions: every file once (2026-12-26)
+- **After `optimize` and `vacuum` a check asks whether every old version still holds its rows.** Until now Spark opened every file again for each version. The live lake has over 2,000 versions, so it needed four hours, and the command gives it one (D5.8).
+- A data file never changes, so four smaller questions give the same answer (`streaming/version_check.py`):
+  1. Spark opens every file once and counts its rows.
+  2. Our own log reader adds them up for every version and compares them with the log, file by file.
+  3. Delta opens one version per checkpoint, the last one before the next checkpoint. So it reads every checkpoint and nine of ten commits, and a fault in our own reader cannot hide.
+  4. Spark reads all checkpoints in one job, and they must name the same files and rows.
+- **Point 4 was not in the mentor's design; a test asked for it.** If a checkpoint lost a file that a later commit replaces, the versions in between are wrong and the last one is right again. The old check finds that, points 1 to 3 do not.
+- If point 3 or 4 finds a difference, Delta opens every version of that stretch. So the answer names exactly the wrong versions.
+- **The judge is the old check:** seven kinds of damage in copies of one table (a lost file, a lost row, a damaged file, a wrong number in the log, a checkpoint that lost a file, the same in one that heals, a damaged checkpoint). Both checks name the same versions each time.
+- **The new check sees one thing more:** two files with a wrong number of rows that add up to the right sum.
+- **Delta gets `DELTA_SNAPSHOT_PARTITIONS` here too** (4 instead of 50), as in the job, gold and the replay.
+- **After its hour a run that only reads is ended, container included, and both locks are given back.** Before, the container went on alone and the locks stayed. After a run that writes they still stay: nobody knows how far it came.
+- *Tradeoff:* one look of Delta takes 1.7 s on the laptop, so the check still grows with the lake: 8 minutes for the copy of the live lake (2,086 versions of silver and control, 2,115 files). 7.6 of them are Delta's 209 looks; reading every file took 14 seconds. With other work beside it.

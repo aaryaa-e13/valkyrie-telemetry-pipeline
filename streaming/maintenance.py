@@ -18,10 +18,11 @@ Operations (one JSON log line `maintenance table` per table, then `maintenance d
                     2026-12-16): first Delta's DRY RUN of EVERY named table, right before
                     the VACUUMs; a listed file not in that list refuses the run (exit 2,
                     nothing deleted). No VACUUM starts after the list's `valid_until`
-    check-versions  every version 0..latest: the rows Spark READS (every file opened, not
-                    the stats answer of count()) == the Delta log's count (stdlib
-                    `reconcile` of the commits up to it); reads old versions, so the
-                    session allows recorded-cut reads (D1 A)
+    check-versions  every version 0..latest still holds the rows that the log says: Spark
+                    opens every file once, our log reader adds them up per version, and
+                    Delta opens one version per checkpoint (streaming/version_check.py,
+                    D10.5); reads old versions, so the session allows recorded-cut reads
+                    (D1 A)
     log-protect     (Phase 4 slice 1, D4.0 D1) per table: if its JSON log does not already
                     say delta.enableExpiredLogCleanup = false, one ALTER TABLE ... SET
                     TBLPROPERTIES setting it (a metadata-only commit); a protected table
@@ -53,12 +54,13 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
 
 from common import delta_log
 from common.logging_setup import setup_logging
-from streaming import lease
+from streaming import lease, version_check
 from streaming import log_protection as lp
+from streaming.config import delta_snapshot_partitions_from_env
+from streaming.version_check import relative_to_table
 
 log = logging.getLogger("streaming.maintenance")
 
@@ -189,37 +191,6 @@ def dry_run_before_vacuum(spark: Any, names: Sequence[str], lake: str, retain_ho
     return listed
 
 
-def relative_to_table(table: str, path: str) -> str:
-    """A path VACUUM DRY RUN printed (file:/... or /...) relative to the table's root."""
-    p = unquote(urlparse(path).path if path.startswith("file:") else path)
-    root = os.path.realpath(table).rstrip("/") + "/"
-    real = os.path.realpath(p)
-    if not real.startswith(root):
-        raise ValueError(f"VACUUM listed {path}, outside table {table}")
-    return real[len(root):]
-
-
-def log_counts_by_version(table: str) -> list[int]:
-    """Rows at every version 0..latest, from the Delta log alone (stdlib reconcile)."""
-    commits = delta_log.read_commits(Path(table))
-    if not commits or commits[0][0] != 0:
-        raise delta_log.DeltaLogError(f"{table}: commit 0 is missing")
-    out, so_far = [], []
-    for c in commits:
-        so_far.append(c)
-        out.append(int(delta_log.reconcile(so_far)["records"]))
-    return out
-
-
-def read_rows(df: Any) -> int:
-    """Rows counted by READING every file: a plain count() at a version is answered from
-    the log's numRecords (slice 6 pin V1) and would not notice a deleted file."""
-    from pyspark.sql import functions as F
-
-    per_file = df.select(F.input_file_name().alias("f")).groupBy("f").count().collect()
-    return int(sum(r["count"] for r in per_file))
-
-
 def _comparable(df: Any) -> Any:
     from pyspark.sql import functions as F
     from pyspark.sql.types import MapType
@@ -256,17 +227,7 @@ def run_table(spark: Any, op: str, name: str, table: str, retain_hours: int) -> 
             spark.sql(lp.alter_statement(table)).collect()
         out["protected_after"] = lp.is_protected(table)
     elif op == "check-versions":
-        expected = log_counts_by_version(table)
-        bad = []
-        for v, n in enumerate(expected):
-            try:
-                got: Any = read_rows(rd.option("versionAsOf", v).load(table))
-            except Exception as exc:  # noqa: BLE001 (a version that does not read)
-                got = f"{type(exc).__name__}: {str(exc).strip()[:200]}"
-            if got != n:
-                bad.append({"version": v, "spark": got, "log": n})
-        out.update(versions_checked=len(expected), mismatches=bad[:20],
-                   mismatch_count=len(bad))
+        out.update(version_check.check(spark, table))
     out["version_after"] = delta_log.current_version(table)
     out["ms"] = int((time.monotonic() - t0) * 1000)
     return out
@@ -317,7 +278,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     spark = build_spark("valkyrie-maintenance", os.environ.get("SPARK_MASTER", "local[2]"),
                         os.environ.get("SPARK_DRIVER_MEMORY", "1g"), shuffle_partitions=4,
-                        extra={LISTING_PARALLELISM: "2"})
+                        extra={LISTING_PARALLELISM: "2"},
+                        delta_snapshot_partitions=delta_snapshot_partitions_from_env())
     spark.sparkContext.setLogLevel("WARN")
     allow_recorded_cut_reads(spark)          # optimize and check-versions read by version
     t0, code, failures = time.monotonic(), EXIT_OK, []

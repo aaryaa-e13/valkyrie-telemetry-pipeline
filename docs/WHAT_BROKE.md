@@ -1436,3 +1436,11 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Why:** when Streamlit listens on every network, it asks a service on the internet for that address, to print a link. The setting against usage statistics does not cover this.
 - **Fix:** `serverAddress` in the public page's settings: then it asks nobody. A test looks for it, and with a planted fault it is red.
 - **Lesson:** read what a program prints at its first start. It shows what the program did.
+
+## Phase 10b: how fast is it?
+
+### The new check of old versions missed a damage that heals
+- **What happened:** the first new check was right for six of seven damaged copies. In the seventh, checkpoint 4 had lost a file. The old check found versions 4 and 5 wrong, the new one found nothing.
+- **Why:** Delta looked only at the last version before the next checkpoint. Version 6 had replaced that file, so from there on all was right again.
+- **Fix:** Spark now also reads the checkpoints themselves, all in one job, and compares them with the log.
+- **Lesson:** a faster check must be tried against the slow one on the same broken data. By thinking alone, nobody had seen it.
