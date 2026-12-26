@@ -4804,6 +4804,19 @@ On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker 
 
 - An event waits for bronze's next batch, then for the silver batch before its own, then for its own. So the length of a silver batch counts about one and a half times.
 
+**Where a silver batch's time goes** (about 40 rows a batch, two versions of the job always side by side on two copies of the same lake, middle of about 15 batches each):
+
+| Files in silver, started first | Without bad rows: before Phase 5 / after it | With bad rows: before / after |
+|---|---|---|
+| 22, old code first | 17.6 s / 17.6 s | 26.8 s / 27.3 s |
+| 22, new code first | 17.3 s / 18.8 s | 25.7 s / 28.5 s |
+| 750, old code first | 18.1 s / 20.5 s | 31.5 s / 31.5 s |
+
+- **Every step has a clock, and the steps add up to the batch within 0.02 %.** Without bad rows: planning 7 s, writing silver 5.5 s, the control row 2.4 s, the resolutions 1.9 s. With bad rows the dead letters' step comes on top, 11 to 13.5 s.
+- **A batch is slow because of how often Spark is asked, not because of its rows.** There are about ten such questions in a batch, each takes 0.5 to 4 s, and 40 rows are nothing for any of them.
+- **Phase 5 costs 0 to 13 %,** 6 % on average over all batches.
+- **Reading old state again cost much:** the watermark 1.6 to 1.9 s with 22 files and 3.1 s with 750, the open dead letters 1.0 to 1.7 s. Only this job writes both. That is where D10.7 begins.
+
 **Gold and the warehouse:**
 
 | Messages | Gold | Load | dbt | Compare |
@@ -4822,6 +4835,7 @@ On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker 
 - *Rejected: trust the lease alone.* Only one job writes while it holds the lease, but a table can also be changed by hand, and looking at the newest version costs one look into a folder.
 - *Tradeoff:* the ids of the open dead letters stay in Spark's memory between batches.
 - **The second change: the dead letters' step asks Spark once for all its counts,** not three times (by reason, already accepted, already there). Then the MERGE takes its rows from the same memory. The rows and the order of the writes are unchanged; the tests with crashes after each step say so.
+- **How many seconds the two changes save is not measured yet.** The test counts reads: over nine batches the watermark is read once instead of eight times, the open dead letters four times instead of eight. The side-by-side runs did not start, because the laptop's disk had less than the 14 GB that a run needs here.
 
 ### D10.8 A silver batch has a limit in bytes (2026-12-26)
 - **Why:** while the job catches up, silver's batches grew to 280,000 messages, and a join no longer fitted into memory. The job ended, and every new start failed at the same batch, because it was already planned in the checkpoint (WHAT_BROKE).

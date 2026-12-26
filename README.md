@@ -22,12 +22,12 @@ the chaos rounds) stay on the laptop.
 
 Design decisions and their tradeoffs are in [docs/DECISIONS.md](docs/DECISIONS.md). Problems hit
 along the way, with cause and fix, are in [docs/WHAT_BROKE.md](docs/WHAT_BROKE.md). The run
-outputs behind the numbers of Phases 2 to 9 are in [docs/evidence/phase2/](docs/evidence/phase2/),
+outputs behind the numbers of Phases 2 to 10b are in [docs/evidence/phase2/](docs/evidence/phase2/),
 [docs/evidence/phase3/](docs/evidence/phase3/), [docs/evidence/phase4/](docs/evidence/phase4/),
 [docs/evidence/phase5/](docs/evidence/phase5/),
 [docs/evidence/phase6/](docs/evidence/phase6/), [docs/evidence/phase6b/](docs/evidence/phase6b/),
-[docs/evidence/phase7/](docs/evidence/phase7/), [docs/evidence/phase8/](docs/evidence/phase8/) and
-[docs/evidence/phase9/](docs/evidence/phase9/).
+[docs/evidence/phase7/](docs/evidence/phase7/), [docs/evidence/phase8/](docs/evidence/phase8/),
+[docs/evidence/phase9/](docs/evidence/phase9/) and [docs/evidence/phase10b/](docs/evidence/phase10b/).
 
 ## Phase 1: ingestion
 
@@ -1015,7 +1015,7 @@ At `17ad1c0`, on 26 December 2026. The outputs are in `docs/evidence/phase9/`.
 
 ## Phase 10b: how fast is it?
 
-Measured on the laptop with generated Avro messages; nothing else computed beside. Tables, conditions and what limits each number: [D10.6](docs/DECISIONS.md).
+Measured on the laptop with generated Avro messages; nothing else computed beside. Tables, conditions and what limits each number: [D10.6](docs/DECISIONS.md); the outputs: [docs/evidence/phase10b/](docs/evidence/phase10b/).
 
 | Question | Answer |
 |---|---|
@@ -1025,6 +1025,7 @@ Measured on the laptop with generated Avro messages; nothing else computed besid
 | Gold, load and dbt over 1 million messages? | 89 s, 39 s and 85 s, with 0 differences |
 | And 5 million waiting messages, with a SIGKILL in the middle? | through in 41 minutes, every one of the 4,930,654 events once |
 | What is full first? | the processor |
+| Where does a silver batch of 40 rows spend its 18 seconds? | about 10 questions to Spark, 0.5 to 4 s each; the rows cost nothing |
 
 ### Known limits (Phase 10b)
 - **The warehouse at 5 million is not shown.** Gold took 221 s and the load 454 s. Then Postgres, full to its 512 MB, was restarted by its own health check while dbt built ([WHAT_BROKE](docs/WHAT_BROKE.md)). The cause is repaired, the build at 5 million was not run again.

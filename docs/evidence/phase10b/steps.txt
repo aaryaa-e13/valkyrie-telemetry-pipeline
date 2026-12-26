@@ -1,0 +1,61 @@
+12:31:00 c6-base750 made, 260.8 MB
+12:57:43 before 100k job: power Online, C: 17.6 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+12:59:54 100k job: 99888 rows in 85.3 s = 1171 a second, 5 and 2 batches, exit 0
+13:03:50 100k verify-_seed10001: exit 0, 235.8 s
+13:04:00 100k db: exit 0, 1.1 s
+13:04:58 100k gold: exit 0, 58.2 s
+13:05:19 100k warehouse: exit 0, 20.1 s
+13:06:26 before 1m-5000: power Online, C: 17.6 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+13:18:22 1m-5000: 1001323 rows in 674 s = 1485 a second (bronze 1567, silver while it works 1517); 201 + 17 batches; machine 73.9 %, job 495.0 % of 400, memory max 2365.4 MB, Kafka 4.2 %, disk busy 4.0 %, writes 0.5 MB/s; late 76923, dead 4888; exit 0; lake 363.0 MB, C: 17.6 GiB
+13:18:23 before 1m-20000: power Online, C: 17.6 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+13:25:51 1m-20000: 1001323 rows in 405 s = 2473 a second (bronze 3199, silver while it works 2563); 51 + 6 batches; machine 78.4 %, job 525.6 % of 400, memory max 2196.5 MB, Kafka 7.6 %, disk busy 4.0 %, writes 0.2 MB/s; late 28816, dead 4888; exit 0; lake 324.5 MB, C: 17.6 GiB
+13:25:52 before 1m-50000: power Online, C: 17.6 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+13:33:44 1m-50000: 1001323 rows in 427 s = 2346 a second (bronze 4104, silver while it works 2443); 21 + 4 batches; machine 75.4 %, job 504.6 % of 400, memory max 2255.9 MB, Kafka 16.7 %, disk busy 4.4 %, writes 0.1 MB/s; late 12790, dead 4888; exit 0; lake 317.7 MB, C: 17.6 GiB
+13:42:22 before 1m-20000a: power Online, C: 17.6 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+13:50:08 1m-20000a: 1001323 rows in 413 s = 2423 a second (bronze 2967, silver while it works 2531); 51 + 6 batches; machine 79.0 %, job 523.0 % of 400, memory max 2217.0 MB, Kafka 7.7 %, disk busy 4.0 %, writes 0.2 MB/s; late 26672, dead 4888; exit 0; lake 324.4 MB, C: 17.6 GiB
+13:50:09 before 1m-20000b: power Online, C: 17.6 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+13:58:58 1m-20000b: 1001323 rows in 477 s = 2098 a second (bronze 2547, silver while it works 2180); 51 + 6 batches; machine 78.9 %, job 520.8 % of 400, memory max 2190.3 MB, Kafka 12.5 %, disk busy 4.4 %, writes 0.2 MB/s; late 28483, dead 4888; exit 0; lake 324.4 MB, C: 17.3 GiB
+13:59:00 before 5m-20000: power Online, C: 17.3 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+14:13:06 1m-20000 count: exit 0, 129.1 s
+14:21:35 1m-20000 verify-_seed20001: exit 1, 507.8 s
+14:22:37 1m-20000 verify-big-_seed20001: exit 1, 3.9 s
+14:38:27 1m-20000 verify-big-_seed20001: exit 0, 936.7 s
+15:10:00 before r50: power Online, C: 15.2 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+15:11:25 r50: SENT {"topic": "perf-r50", "sent": 1500, "from": 1798297855.0281982, "to": 1798297885.011079, "per_second": 50.0, "worst_delay_ms": 0, "failed": 0, "left": 0}
+15:12:44 r50: middle 33.2 s, 95 % 41.7 s, worst 43.151 s over 1500 rows; silver 3 batches, middle 16.76 s (first half 18.87, second 16.17), 252 rows; all in 38 s after the last message; job 316.7 % of 400, machine 54.6 %; exit 0
+15:12:55 before r100: power Online, C: 15.2 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+15:23:48 r100: SENT {"topic": "perf-r100", "sent": 60000, "from": 1798298027.845633, "to": 1798298627.8434768, "per_second": 100.0, "worst_delay_ms": 29, "failed": 0, "left": 0}
+15:25:12 r100: middle 32.8 s, 95 % 43.7 s, worst 51.325 s over 59984 rows; silver 33 batches, middle 18.33 s (first half 17.07, second 21.29), 2000 rows; all in 35 s after the last message; job 245.9 % of 400, machine 44.4 %; exit 0
+15:25:13 before r500: power Online, C: 15.2 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+15:36:15 r500: SENT {"topic": "perf-r500", "sent": 300000, "from": 1798298775.42047, "to": 1798299375.4265966, "per_second": 500.0, "worst_delay_ms": 131, "failed": 0, "left": 0}
+15:38:30 r500: middle 54.1 s, 95 % 76.6 s, worst 87.4 s over 299461 rows; silver 20 batches, middle 31.67 s (first half 36.14, second 29.43), 15002.0 rows; all in 69 s after the last message; job 344.7 % of 400, machine 62.8 %; exit 0
+15:38:32 before r1000: power Online, C: 15.1 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+15:49:36 r1000: SENT {"topic": "perf-r1000", "sent": 600000, "from": 1798299575.7669637, "to": 1798300175.7823722, "per_second": 1000.0, "worst_delay_ms": 211, "failed": 0, "left": 0}
+15:51:33 r1000: middle 64.6 s, 95 % 93.1 s, worst 104.641 s over 595387 rows; silver 16 batches, middle 37.94 s (first half 37.59, second 44.78), 40000.5 rows; all in 52 s after the last message; job 429.4 % of 400, machine 71.8 %; exit 0
+15:51:50 1m-20000 db: exit 0, 1.3 s
+15:53:19 1m-20000 gold: exit 0, 89.2 s
+15:55:26 1m-20000 warehouse: exit 0, 126.5 s
+15:58:25 1m-5000 count: exit 0, 146.6 s
+16:00:11 1m-50000 count: exit 0, 105.7 s
+16:02:02 1m-20000a count: exit 0, 111.6 s
+16:04:01 1m-20000b count: exit 0, 117.8 s
+16:40:27 before p1-old-again (before, heap 1280m, container 3g): planned 7, committed 6: power Online, C: 14.1 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+16:43:32 p1-old-again: ended by itself: exit 1, OOM False after 177 s; ['Not enough memory to build and broadcast']; silver batches in this run []; planned now 7, committed 6
+16:46:10 before p2-new (new, heap 1280m, container 3g): planned 7, committed 6: power Online, C: 14.1 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+16:51:32 p2-new: batch 10 is committed after 319 s; []; silver batches in this run [(7, 279967, 87.53), (8, 133347, 57.374), (9, 133328, 60.604), (10, 133292, 67.321)]; planned now 11, committed 10
+16:51:33 before p3-old-big-heap (before, heap 2560m, container 5g): planned 7, committed 6: power Online, C: 14.1 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+16:56:16 p3-old-big-heap: batch 8 is committed after 277 s; []; silver batches in this run [(7, 279967, 90.118), (8, 559955, 142.672)]; planned now 9, committed 8
+17:25:02 before 5m-final: power Online, C: 14.1 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+17:46:19 5m-final: SIGKILL after 1274 s: exit 137, silver batch 20 planned, 19 committed; bronze batch 212 planned, 211 committed
+18:06:30 5m-final: 5005261 rows in 2441 s = 2050 a second, the kill and the new start included; silver 39 batches, largest 133350 rows, middle 59.86 s, longest 98.678 s; machine 76.4 %, memory max 2547.7 MB; exit 0, OOM False; lake 1655.0 MB, C: 16.6 GiB
+18:10:50 5m-final count: exit 0, 242.4 s
+18:40:52 5m-final db: exit 0, 0.7 s
+18:44:33 5m-final gold: exit 0, 221.2 s
+18:53:29 5m-final warehouse: exit 1, 536.5 s
+18:56:20 before c6-1: power Online, C: 14.8 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+19:09:17 c6-1: 22 files, old first: exits {'old': 0, 'before': 0}, 670 s, machine 73.2 %
+19:09:22 before c6-2: power Online, C: 14.8 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+19:22:32 c6-2: 22 files, before first: exits {'before': 0, 'old': 0}, 690 s, machine 73.5 %
+19:22:37 before c6-3: power Online, C: 14.3 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+19:37:23 c6-3: 750 files, old first: exits {'old': 0, 'before': 0}, 779 s, machine 77.0 %
+19:37:28 before c6-4: power Online, C: 13.7 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
