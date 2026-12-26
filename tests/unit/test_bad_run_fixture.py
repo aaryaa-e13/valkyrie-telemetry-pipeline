@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from common.manifest_reader import parse_manifest
 from tests.fixtures import build_bad_run as b
 
@@ -22,3 +24,10 @@ def test_the_fixture_covers_every_gate_and_reads() -> None:
     assert {"epoch_time", "future_time", "malformed_json"} <= kinds
     assert len(m.bad_data.bad_events) == len(
         [x for x in data["messages"] if x["bad_kind"]])
+
+
+def test_the_settings_of_this_laptop_do_not_change_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    before = b.dumps(b.build())
+    monkeypatch.setenv("SIM_EVENT_SCHEMA", "2")       # as `make` does it when .env says so
+    monkeypatch.setenv("SIM_SEED", "1")
+    assert b.dumps(b.build()) == before

@@ -1379,3 +1379,9 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Why nobody saw it before:** the unit tests put a stand-in in the place of the simulator, and the real test had not run since the sender switched to Avro.
 - **Fix:** the test registers the schemas for its own topic before it sends.
 - **Lesson:** after a change of the format, every test that has its own topic must run once for real.
+
+### A setting for the simulator changed a unit test (found by the fresh clone)
+- **What happened:** in a new clone, after `make up`, one of 1,979 unit tests was red. In the folder where the change was made all were green.
+- **Why:** `.env` of a new clone says `SIM_EVENT_SCHEMA=2`. The Makefile hands this to everything it starts, so to the tests too, and the example file `bad_run.json` was built with it. The other folder had an older `.env` without that line.
+- **Fix:** the example is built from its settings file alone, never from the environment.
+- **Lesson:** a change of `.env.example` is only tested in a folder that has the new `.env`.

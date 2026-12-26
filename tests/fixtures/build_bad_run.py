@@ -42,7 +42,9 @@ INGEST_LAG = timedelta(milliseconds=200)
 
 def build() -> dict[str, Any]:
     """The fixture as a dict: {"seed", "tried", "manifest", "messages"}."""
-    cfg = dataclasses.replace(load_config("simulator/config.bad.yaml"), message_format="json")
+    # env={}: from the file alone. `make` hands the event version of .env to the tests too.
+    cfg = dataclasses.replace(load_config("simulator/config.bad.yaml", env={}),
+                              message_format="json")
     kinds = cfg.enabled_bad_kinds()
     found = corrupt.find_covering_seed(
         lambda s: generate_events(dataclasses.replace(cfg, seed=s), NOW),
