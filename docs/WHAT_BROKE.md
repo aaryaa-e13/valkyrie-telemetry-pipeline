@@ -1444,3 +1444,11 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Why:** Delta looked only at the last version before the next checkpoint. Version 6 had replaced that file, so from there on all was right again.
 - **Fix:** Spark now also reads the checkpoints themselves, all in one job, and compares them with the log.
 - **Lesson:** a faster check must be tried against the slow one on the same broken data. By thinking alone, nobody had seen it.
+
+### The job stopped by itself while it caught up on 5 million messages
+- **What happened:** after 11 minutes silver's seventh batch failed: "Not enough memory to build and broadcast the table". The job ended with exit code 1, as it should (D2.3). 1.68 million messages were in bronze and 1.20 million of them through silver.
+- **Why:** silver takes everything that waits, up to 1,000 files at once. Bronze reads faster than silver writes, so silver's batches grew from 40,000 to 280,000 rows. The MERGE wanted to hold the new rows in memory as a join table, and the job's memory (a heap of 1,280 MB) was full. Probably Spark chose this way of joining by the size of the compressed rows, and the join table is much larger (read from the log, not tested).
+- **Not the system's memory killer:** the container used 2.35 of its 3 GiB.
+- **Not seen before,** because no test had more than 1,250 messages waiting. The three runs over 1 million passed, one even with a batch of 550,000 rows: probably such a batch is too large for a join table from the start, and Spark sorts instead.
+- **Not fixed yet, and not tried:** whether a restart gets through. It would take the same batch again. The next step is a limit for silver's batches that counts bytes, not files.
+- **Lesson:** a limit in files is no limit when the files grow.
