@@ -1391,3 +1391,9 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Why so tight:** the child that nobody may wait for slept only 12 s, so the limit had to be far below that.
 - **Fix:** the child sleeps 60 s, and the tests allow 20 s. With the old code they are still red: it takes 60 s.
 - **Lesson:** a test on time needs a wide gap between "right" and "wrong". Make the wrong way slower, not the right way stricter.
+
+### `make optimize` had refused for three days, and nobody knew (found after the live run)
+- **What happened:** `make optimize` ended after 3 s: "data/lake must be a copy under data/, not the live lake". So did `vacuum-dry`, `vacuum`, `log-protect` and `log-check`. Nothing was damaged: they refuse before they start.
+- **Why:** Phase 6 gave the variable `LAKE` a default, for the warehouse commands. The maintenance commands read the same variable, and for them any value means "a copy".
+- **Fix:** the warehouse has a variable of its own. `tests/unit/test_makefile_lake.py` asks `make` what it would run.
+- **Lesson:** a command that nobody runs is only as good as its last test. In a Makefile every variable belongs to all commands.

@@ -328,19 +328,20 @@ warehouse-stop: ## Stop Postgres (keeps its data volume)
 # Exit codes (in the line that each step prints): 0 done, 1 failed, 2 refused. make itself then
 # reports "Error N" and exits 2. LAKE=<folder>: another lake.
 WAREHOUSE = $(PY) -m warehouse.pipeline
-LAKE ?= data/lake
+# Not `LAKE ?=`: the maintenance commands above read LAKE too, and take any value for a copy.
+WAREHOUSE_LAKE = $(or $(LAKE),data/lake)
 
 warehouse: warehouse-up ## Load gold's newest cut into Postgres, build it with dbt, compare it with gold, release it
-	@$(WAREHOUSE) all --lake $(LAKE)
+	@$(WAREHOUSE) all --lake $(WAREHOUSE_LAKE)
 
 warehouse-load: warehouse-up ## Only the load; prints the load id for the next three steps
-	@$(WAREHOUSE) load --lake $(LAKE)
+	@$(WAREHOUSE) load --lake $(WAREHOUSE_LAKE)
 
 warehouse-build warehouse-compare warehouse-release: warehouse-up ## One later step: make warehouse-build LOAD_ID=7
-	@$(WAREHOUSE) $(@:warehouse-%=%) $(if $(LOAD_ID),--load-id $(LOAD_ID)) --lake $(LAKE)
+	@$(WAREHOUSE) $(@:warehouse-%=%) $(if $(LOAD_ID),--load-id $(LOAD_ID)) --lake $(WAREHOUSE_LAKE)
 
 warehouse-rebuild: warehouse-up ## Drop raw, staging and marts and do everything again from the lake (needs CONFIRM=1)
-	@$(WAREHOUSE) rebuild --confirm "$(CONFIRM)" --lake $(LAKE)
+	@$(WAREHOUSE) rebuild --confirm "$(CONFIRM)" --lake $(WAREHOUSE_LAKE)
 
 # Three test files at a time (Postgres allows 40 connections, 15 of them for Airflow). xargs exits
 # with an error if any file fails, and every file runs to its end.
