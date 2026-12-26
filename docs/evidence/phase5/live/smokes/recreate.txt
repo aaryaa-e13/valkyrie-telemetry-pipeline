@@ -1,0 +1,38 @@
+mkdir -p data data/status data/lake/gold manifests
+docker compose up -d kafka
+time="2026-12-26T01:29:44Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+docker compose run --rm kafka-init
+time="2026-12-26T01:29:45Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+{"ts":"2026-12-26T01:29:46Z","level":"INFO","component":"kafka-init","msg":"creating topic game-events (partitions=6, rf=1, retention.ms=604800000)"}
+Topic: game-events	TopicId: F_rleh6QQ-G9C3_3-lxn9w	PartitionCount: 6	ReplicationFactor: 1	Configs: min.insync.replicas=1,retention.ms=604800000,message.timestamp.before.max.ms=315360000000
+	Topic: game-events	Partition: 0	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 1	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 2	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 3	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 4	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 5	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+{"ts":"2026-12-26T01:29:52Z","level":"INFO","component":"kafka-init","msg":"topic game-events ready with 6 partitions"}
+docker compose --profile registry up -d --no-deps --wait schema-registry
+time="2026-12-26T01:29:53Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+.venv/bin/python -m common.registry register --topic game-events
+game-events-value: number 1 = version 1, game_event_v1.avsc
+game-events-value: number 2 = version 2, game_event_v2.avsc
+game-events-value: 2 schemas, rule FULL_TRANSITIVE
+docker compose --profile sim --profile spark build --quiet simulator spark
+ Image valkyrie-simulator:dev Building 
+ Image valkyrie-spark:dev Building 
+ Image valkyrie-simulator:dev Built 
+ Image valkyrie-spark:dev Built 
+.venv/bin/python -m e2e.smoke_recreate 
+[1/6] preconditions
+[2/6] topic game-events-p4-recreate, run R1, the job's first start stores the topic's ID
+      ID 3upIccZeRtOpSRLj29JuAw; bronze read up to {0: 13}; verify PASS
+[3/6] the same topic again: the job must start
+[4/6] the topic is deleted and created again, run R2: the job must refuse
+      ID 3upIccZeRtOpSRLj29JuAw -> 7-PIxCIhS9mK_EHhdBOfMw; exit 2 after 12.9 s; 0 of 49 files changed
+[5/6] REPORTED: without the refusal, the new topic shorter than the old offsets
+      exit 1, 'offset was changed' logged: True, 0 new rows; as expected: True
+[6/6] REPORTED: the same after run R3, the new topic grown past the old offsets
+      exit 0, no error; ids never read: {'R2': 5, 'R3': 8} (verify: {'R2': 5, 'R3': 8}); the catch-up guard: refused; as expected: True
+      live topic and lake unchanged; the scratch topic and data/scratch/p4-recreate are kept
+SUMMARY {"scenario":"smoke-recreate","old_id":"3upIccZeRtOpSRLj29JuAw","new_id":"7-PIxCIhS9mK_EHhdBOfMw","first":{"exit_code":0,"took_s":46.2,"ids":{"kafka":"3upIccZeRtOpSRLj29JuAw","file":"3upIccZeRtOpSRLj29JuAw","manifest":"3upIccZeRtOpSRLj29JuAw","status_file":"3upIccZeRtOpSRLj29JuAw"}},"same":{"exit_code":0,"took_s":41.2},"refused":{"exit_code":2,"took_s":12.9,"files_changed":[]},"shorter":{"exit_code":1,"took_s":42.1,"as_expected":true,"topic_end":{"0":5},"old_end":{"0":13},"new_rows":0},"grown":{"exit_code":0,"took_s":45.7,"as_expected":true,"missing":{"R2":5,"R3":8},"expected_missing":{"R2":5,"R3":8},"topic_end":{"0":20},"old_end":{"0":13}},"result":"PASS","exit_code":0,"error":null,"evidence":"data/e2e/smoke_recreate_20261226T012957Z.json","total_s":352.2}

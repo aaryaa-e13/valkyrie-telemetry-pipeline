@@ -1,0 +1,67 @@
+mkdir -p data data/status data/lake/gold manifests
+docker compose up -d kafka
+time="2026-12-25T21:20:19Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+docker compose run --rm kafka-init
+time="2026-12-25T21:20:19Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+{"ts":"2026-12-25T21:20:20Z","level":"INFO","component":"kafka-init","msg":"creating topic game-events (partitions=6, rf=1, retention.ms=604800000)"}
+Topic: game-events	TopicId: F_rleh6QQ-G9C3_3-lxn9w	PartitionCount: 6	ReplicationFactor: 1	Configs: min.insync.replicas=1,retention.ms=604800000,message.timestamp.before.max.ms=315360000000
+	Topic: game-events	Partition: 0	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 1	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 2	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 3	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 4	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 5	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+{"ts":"2026-12-25T21:20:26Z","level":"INFO","component":"kafka-init","msg":"topic game-events ready with 6 partitions"}
+docker compose --profile registry up -d --no-deps --wait schema-registry
+time="2026-12-25T21:20:27Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+.venv/bin/python -m common.registry register --topic game-events
+game-events-value: number 1 = version 1, game_event_v1.avsc
+game-events-value: number 2 = version 2, game_event_v2.avsc
+game-events-value: 2 schemas, rule FULL_TRANSITIVE
+docker compose --profile sim --profile spark build --quiet simulator spark
+ Image valkyrie-spark:dev Building 
+ Image valkyrie-simulator:dev Building 
+ Image valkyrie-spark:dev Built 
+ Image valkyrie-simulator:dev Built 
+.venv/bin/python -m e2e.chaos --round 7
+chaos round 7: seed 20261227, realtime, event version 1, then 2
+      stop  1: KILL 34.80 s after query started
+      stop  2: KILL  5.66 s after the container started
+      stop  3: KILL 49.12 s after query started
+      stop  4: KILL 47.01 s after query started
+      stop  5: KILL 24.65 s after query started
+      stop  6: KILL 53.62 s after query started
+      stop  7: KILL 39.66 s after query started
+      stop  8: KILL 39.26 s after query started
+      stop  9: KILL 18.57 s after query started
+      stop 10: KILL 39.49 s after the container started
+[1] preconditions
+[2] the long run starts (realtime, event version 1, then 2)
+[3] 10 stops
+      stop  1: KILL 34.8 s after 'query started': exit 137, landed in silver batch + bronze batch; silver P/C/T 994/993/993 (last write silver), bronze 1210/1209
+      stop  2: KILL +5.72 s after the start: exit 137, landed in start-up; silver P/C/T 994/993/993 (last write silver), bronze 1210/1209
+      stop  3: KILL 49.12 s after 'query started': exit 137, landed in silver batch; silver P/C/T 996/995/995 (last write none), bronze 1215/1215
+      stop  4: KILL 47.01 s after 'query started': exit 137, landed in silver batch + bronze batch; silver P/C/T 997/996/996 (last write none), bronze 1221/1220
+      stop  5: KILL 24.65 s after 'query started': exit 137, landed in silver batch; silver P/C/T 997/996/996 (last write silver), bronze 1223/1223
+      stop  6: KILL 53.62 s after 'query started': exit 137, landed in idle; silver P/C/T 998/998/998 (last write None), bronze 1225/1225
+      version 1 is sent, version 2 begins before start 7, the job down
+      stop  7: KILL 39.66 s after 'query started': exit 137, landed in silver batch; silver P/C/T 1000/999/999 (last write none), bronze 1230/1230
+      stop  8: KILL 39.26 s after 'query started': exit 137, landed in silver batch; silver P/C/T 1001/1000/1000 (last write none), bronze 1235/1235
+      stop  9: KILL 18.57 s after 'query started': exit 137, landed in silver batch + bronze batch; silver P/C/T 1001/1000/1000 (last write none), bronze 1237/1236
+      stop 10: KILL +39.55 s after the start: exit 137, landed in start-up; silver P/C/T 1001/1000/1000 (last write none), bronze 1237/1236
+[4] the last start, until everything sent is through silver
+      smoke-config run 2: 14 events, seed 2026122703, run_20261225T213641Z_seed2026122703.json
+[5] judging: verify each run, count its ids without Spark, gold
+      R12 state: last verified replay rp-alert-20261224T200411Z {'silver': 466, 'late': 132, 'dlq': 30, 'resolutions': 23} (data/status/r12_verified.json)
+      version 1: 244/244 ids, 0 twice, bronze 260 rows for 260 messages; verify PASS, R4 not checkable: labels may not hold ((a) 5 silver batches; (b) own span: own_max >= min_t + W (margin -325984 ms); (c) max keep wait 258129 ms >= W), R5 not checkable: labels may not hold ((a) 5 silver batches; (b) own span: own_max >= min_t + W (margin -325984 ms); (c) max keep wait 258129 ms >= W)
+      R12 state: last verified replay rp-alert-20261224T200411Z {'dlq': 30, 'late': 132, 'resolutions': 23, 'silver': 466} (data/status/r12_verified.json)
+      version 2: 257/257 ids, 0 twice, bronze 270 rows for 270 messages; verify PASS, R4 not checkable: labels may not hold ((a) 7 silver batches; (b) own span: own_max >= min_t + W (margin -297598 ms); (c) max keep wait 304564 ms >= W), R5 not checkable: labels may not hold ((a) 7 silver batches; (b) own span: own_max >= min_t + W (margin -297598 ms); (c) max keep wait 304564 ms >= W)
+      R12 state: last verified replay rp-alert-20261224T200411Z {'dlq': 30, 'late': 132, 'resolutions': 23, 'silver': 466} (data/status/r12_verified.json)
+      smoke-config run 2: 14/14 ids, 0 twice, bronze 14 rows for 14 messages; verify PASS, R4 PASS, R5 PASS
+time="2026-12-25T21:55:17Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+{"ts": "2026-12-25T21:56:23.642+00:00", "level": "INFO", "logger": "streaming.gold", "msg": "gold completed", "component": "gold", "status": "completed", "run_id": 33, "cut": {"silver": 967, "late": 141, "dlq": 32, "resolutions": 23}, "cut_source": "control 667ca428-1dfa-4d72-8d6e-211c69b2ec94/1006", "match_results_version": 33, "champion_patch_stats_version": 33, "counts": {"input_silver_rows": 24693, "input_late_rows": 1758, "rows_without_match": 0, "picks_without_patch": 0, "picks_without_champion": 0, "matches_total": 1325, "matches_complete": 1244, "match_results_rows": 1325, "champion_patch_stats_rows": 48, "x_counts": {"X1": 38, "X2": 127, "X3": 61, "X4": 0}}, "duration_ms": 56254, "jvm_heap_peak_bytes": 485470880}
+SUMMARY {"mode":"chaos","round":7,"seed":20261227,"stops":[{"i":1,"sig":"KILL","exit":137,"landed":["silver batch","bronze batch"],"last_write":"silver","peak_gib":1.218,"heap_gib":0.432,"gc":0.0161},{"i":2,"sig":"KILL","exit":137,"landed":["start-up"],"last_write":"silver","peak_gib":0.192,"heap_gib":null,"gc":null},{"i":3,"sig":"KILL","exit":137,"landed":["silver batch"],"last_write":"none","peak_gib":1.525,"heap_gib":0.412,"gc":0.019},{"i":4,"sig":"KILL","exit":137,"landed":["silver batch","bronze batch"],"last_write":"none","peak_gib":1.639,"heap_gib":0.689,"gc":0.0193},{"i":5,"sig":"KILL","exit":137,"landed":["silver batch"],"last_write":"silver","peak_gib":1.207,"heap_gib":0.399,"gc":0.0179},{"i":6,"sig":"KILL","exit":137,"landed":["idle"],"last_write":null,"peak_gib":1.44,"heap_gib":0.447,"gc":0.0234},{"i":7,"sig":"KILL","exit":137,"landed":["silver batch"],"last_write":"none","peak_gib":1.329,"heap_gib":0.423,"gc":0.0168},{"i":8,"sig":"KILL","exit":137,"landed":["silver batch"],"last_write":"none","peak_gib":1.652,"heap_gib":0.727,"gc":0.0205},{"i":9,"sig":"KILL","exit":137,"landed":["silver batch","bronze batch"],"last_write":"none","peak_gib":1.201,"heap_gib":0.508,"gc":0.0152},{"i":10,"sig":"KILL","exit":137,"landed":["start-up"],"last_write":"none","peak_gib":0.926,"heap_gib":0.193,"gc":0.012}],"memory":{"container_peak_gib":1.75,"heap_peak_gib":0.816,"gc_share":0.0234,"over_thresholds":[]},"runs":[{"name":"version 1","ids":[244,244],"rows":[260,260],"verify":"PASS","not_checkable":["R11","R15","R4","R5"]},{"name":"version 2","ids":[257,257],"rows":[270,270],"verify":"PASS","not_checkable":["R11","R15","R4","R5"]},{"name":"smoke-config run 2","ids":[14,14],"rows":[14,14],"verify":"PASS","not_checkable":["R15"]}],"pair":null,"coverage":{"stops":10,"counts":{"silver batch":7,"bronze batch":3,"start-up":2,"idle":1},"needs":{"silver batch":5,"bronze batch":3,"start-up":4},"missing":{"start-up":"2 of 4"},"met":false},"gold":{"run":{"exit_code":0,"status":"completed","run_id":33,"cut_source":"control 667ca428-1dfa-4d72-8d6e-211c69b2ec94/1006","cut":{"silver":967,"late":141,"dlq":32,"resolutions":23},"counts":{"input_silver_rows":24693,"input_late_rows":1758,"rows_without_match":0,"picks_without_patch":0,"picks_without_champion":0,"matches_total":1325,"matches_complete":1244,"match_results_rows":1325,"champion_patch_stats_rows":48,"x_counts":{"X1":38,"X2":127,"X3":61,"X4":0}},"duration_ms":56254,"heap_peak_bytes":485470880,"refused":null},"r13":"PASS"},"last_start_memory":{"samples":91,"container_peak_gib":1.75,"container_end_gib":1.749,"jvm":{"measured":true,"heap_peak_bytes":876216312,"offheap_peak_bytes":389171184,"max_storage_memory_bytes":616562688,"gc_ms":3806,"uptime_ms":182015},"container_state":{"oom_killed":false},"heap_peak_gib":0.816,"gc_share":0.0209,"over_thresholds":[]},"problems":[],"result":"PASS","exit_code":0,"evidence":"data/e2e/chaos_20261225T212043Z_R7.json","total_s":2228.6,"clock_jump_s":0.0,"halted":null,"nmt":{"measured":true,"containers":{"valkyrie-spark":{"at_max_anon":null,"errors":[],"failed":0,"last":null,"max_committed_kb":{},"own_kb_max":null,"own_within_limit":null,"rest_kb_max":null,"samples":31,"samples_with_nmt":0,"thread_groups_at_max":{"QueryStageCreat":16,"ResultQueryStag":58,"SparkUI":10,"Thread":15,"block-manager-a":100,"block-manager-s":100,"broadcast-excha":36,"shuffle-exchang":52},"threads_max":{"java":477,"python":7}}},"interval_s":30.0}}

@@ -102,6 +102,7 @@ class FakeOps:
         self.gated: FakeGated | None = None
         self.sent_while_up: list[str] = []
         self.long: FakeSend | None = None
+        self.backgrounds: list[tuple[int, tuple[str, ...], bool]] = []   # seed, args, job up?
         self.pair_manifest: Manifest | None = None
 
     # clock and container
@@ -216,8 +217,13 @@ class FakeOps:
         busy = self.done < len(self.kafka) or self.pending_dlq or self.plant.get("never_rests")
         return ["bronze is behind Kafka"] if busy else []
 
+    def rules_version(self) -> int:
+        return int(self.plant.get("rules_version", 3))
+
     def background_send(self, config: str, seed: int, extra: Any) -> FakeSend:
+        assert self.long is None or not self.long.running()      # one sender at a time
         self.background = (config, seed, tuple(extra))
+        self.backgrounds.append((seed, tuple(extra), self.up))
         return FakeSend(self, seed, self.MESSAGES, self.plant.get("long_run_s", 500.0))
 
     def send(self, label: str, config: str, seed: int) -> Manifest:

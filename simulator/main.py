@@ -37,9 +37,18 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from common.logging_setup import setup_logging
+from common.registry import Registry, RegistryRefused, RegistryUnavailable
 from simulator import corrupt
-from simulator.config import PACE_REALTIME, PACES, SimulatorConfig, load_config
-from simulator.events import GameEvent
+from simulator.avro_codec import Encoder, SchemaNotRegistered, numbers_from
+from simulator.config import (
+    FORMAT_JSON,
+    FORMATS,
+    PACE_REALTIME,
+    PACES,
+    SimulatorConfig,
+    load_config,
+)
+from simulator.events import SCHEMA_VERSIONS, GameEvent
 from simulator.generator import generate_events, planted_cheating
 from simulator.manifest import build_manifest, find_manifests_for_seed, write_manifest
 from simulator.producer import EventProducer
@@ -92,6 +101,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    choices=list(BAD_COPY_ORDERS), help="bad_first (default) or valid_first")
     p.add_argument("--bootstrap-servers", dest="bootstrap_servers")
     p.add_argument("--topic")
+    p.add_argument("--format", dest="message_format", choices=FORMATS,
+                   help="avro (default; the registry must run and know the schema) or json")
+    p.add_argument("--event-schema", dest="event_schema", type=int, choices=SCHEMA_VERSIONS,
+                   help="1 (default), or 2: kills carry `assists`")
+    p.add_argument("--avro-damage-fraction", dest="avro_damage_fraction", type=float,
+                   help="share of events whose Avro message is damaged on purpose")
     p.add_argument("--rate", dest="rate_per_s", type=float,
                    help="backfill only: events/second, 0 = unlimited")
     p.add_argument("--manifest-dir", dest="manifest_dir")
@@ -196,6 +211,14 @@ def bad_copies(cfg: SimulatorConfig, events: list[GameEvent],
     return corrupt.bad_copy_run(events, cfg.seed, cfg.bad_copy_fraction, exclude=bad)
 
 
+def make_encoder(cfg: SimulatorConfig) -> Encoder | None:
+    """None: this run sends JSON. The registry is asked once, before anything is sent."""
+    if cfg.message_format == FORMAT_JSON:
+        return None
+    versions = SCHEMA_VERSIONS if cfg.avro_damage_fraction > 0 else (cfg.event_schema,)
+    return Encoder(numbers_from(Registry(cfg.registry_url), cfg.topic, versions))
+
+
 def _utc_now() -> datetime:
     return datetime.now(UTC)
 
@@ -261,9 +284,17 @@ def run(
         log.error("kafka preflight failed", extra={"fields": {
             "error": str(exc), "bootstrap_servers": cfg.bootstrap_servers}})
         return 2
+    try:
+        encoder = make_encoder(cfg)
+    except (RegistryUnavailable, RegistryRefused, SchemaNotRegistered) as exc:
+        log.error("schema registry preflight failed", extra={"fields": {
+            "error": str(exc), "registry_url": cfg.registry_url,
+            "hint": "make registry-up, or send JSON: --format json"}})
+        return 2
     log.info("kafka ready", extra={"fields": {
         "bootstrap_servers": cfg.bootstrap_servers, "topic": cfg.topic,
-        "partitions": partitions, "topic_id": topic_id}})
+        "partitions": partitions, "topic_id": topic_id, "format": cfg.message_format,
+        "schema_numbers": encoder.numbers if encoder else None}})
 
     # "now" is taken after the Kafka check, which can take seconds: realtime
     # pace needs the timeline to start at the real current time.
@@ -289,6 +320,9 @@ def run(
         "seed": cfg.seed, **timing}})
 
     bad = bad_events(cfg, events)
+    if encoder is not None:
+        bad |= corrupt.avro_run(events, cfg.seed, cfg.avro_damage_fraction, bad, encoder.payload,
+                                encoder.numbers)
     if bad:
         log.info("bad-data mode", extra={"fields": {
             "bad_events": len(bad), "bad_fraction": cfg.bad_fraction,
@@ -307,7 +341,10 @@ def run(
             producer.send(event, copies[event.event_id].value, copy=COPY_BAD)
             return
         b = bad.get(event.event_id)            # a duplicate is never of a v4 bad event
-        args = (event,) if b is None else (event, b.value)
+        if b is not None:
+            args = (event, b.value)            # damaged JSON stays JSON, also in an Avro run
+        else:
+            args = (event,) if encoder is None else (event, encoder.encode(event))
         if planned.copy is None:
             producer.send(*args)                 # the original send: as before slice 5a
         else:
@@ -359,12 +396,13 @@ def run(
         interrupted=interrupted,
         planned=plan,
         stats=stats,
-        bad=bad if cfg.bad_fraction > 0 else None,
+        bad=bad if cfg.bad_fraction > 0 or cfg.avro_damage_fraction > 0 else None,
         bad_offsets=tracker.message_offsets,
         copies_delivered=tracker.copies_delivered,
         bad_copies=copies if cfg.bad_copy_fraction > 0 else None,
         bad_copy_offsets=tracker.copy_offsets,
         cheating=planted_cheating(cfg, events),
+        schema_number=encoder.numbers[cfg.event_schema] if encoder else None,
     )
     path = write_manifest(manifest, cfg.manifest_dir)
 

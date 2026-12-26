@@ -10,7 +10,7 @@ pyspark = pytest.importorskip("pyspark")  # skip cleanly outside the Spark image
 
 from pyspark.sql import SparkSession  # noqa: E402
 
-from streaming.spark_session import DELTA_CONF, nmt_conf  # noqa: E402
+from streaming.spark_session import DELTA_CONF, java_conf  # noqa: E402
 
 
 @pytest.fixture(scope="session")
@@ -20,10 +20,10 @@ def spark() -> Iterator[SparkSession]:
     Delta's SQL extension and catalog are static settings (they cannot be added
     once the session exists), so they are set here for every Spark test, from
     the same DELTA_CONF the job uses. The Delta jars are baked into the image
-    (DECISIONS D2.1). nmt_conf() is empty unless SPARK_NMT is set (D4.6).
+    (DECISIONS D2.1). java_conf(): D4.6, D5.4.
     """
     builder = SparkSession.builder.master("local[1]").appName("valkyrie-tests")
-    for key, value in {**DELTA_CONF, **nmt_conf()}.items():
+    for key, value in {**DELTA_CONF, **java_conf()}.items():
         builder = builder.config(key, value)
     session = (
         builder

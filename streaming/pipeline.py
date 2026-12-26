@@ -157,13 +157,13 @@ class SparkSteps:
 
     def start_jvm(self) -> None:
         from streaming.progress import ProgressLogger
-        from streaming.spark_session import build_spark
+        from streaming.spark_session import build_spark, quiet_logs
 
         bcfg, scfg = self.bcfg, self.scfg
         snapshot_partitions = delta_snapshot_partitions_from_env()
         self._spark = build_spark("valkyrie-pipeline", self.master, self.driver_memory,
                                   delta_snapshot_partitions=snapshot_partitions)
-        self.spark.sparkContext.setLogLevel("WARN")
+        quiet_logs(self.spark)
         self._listener = ProgressLogger({bcfg.query_name: bcfg.status_path,
                                          scfg.query_name: scfg.status_path})
         self.spark.streams.addListener(self._listener)

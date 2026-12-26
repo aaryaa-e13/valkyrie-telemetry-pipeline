@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from common import avro_wire
 from simulator.events import GameEvent, format_event_time
 
 RULES_VERSION_EXPECTED = 1      # the gates' rules version the predictions hold for
@@ -375,6 +376,66 @@ def bad_copy_run(events: Sequence[GameEvent], seed: int, fraction: float,
             raise RuntimeError(f"bad copy {e.event_id}: {c} is not a keyed rejection")
         out[e.event_id] = BadEvent(e.event_id, e.match_id, e.event_type.value, c, sent, x,
                                    value)
+    return out
+
+
+# --- damaged Avro messages (Phase 5, manifest v8, D5.5) -----------------------------------
+#
+# The kinds above damage JSON; these four damage an Avro message. They have a fraction and a salt
+# of their own, so no old run changes: u1 < fraction -> damaged, u2 picks the kind.
+#
+#     avro_cut_off         the second half of the event is missing          bad_avro
+#     avro_wrong_number    a good event under the other schema's number     bad_avro
+#     avro_unknown_number  a good event under a number nobody registered    unknown_schema_id
+#     avro_rubbish         a zero byte, then noise                          unknown_schema_id
+#
+# Two codes for four kinds, because that is all a reader can see: noise after the zero byte IS an
+# unknown number, and an event that ends too early looks the same whoever shortened it.
+
+AVRO_RESULT: dict[str, str] = {
+    "avro_cut_off": "bad_avro", "avro_wrong_number": "bad_avro",
+    "avro_unknown_number": "unknown_schema_id", "avro_rubbish": "unknown_schema_id"}
+AVRO_KINDS = tuple(AVRO_RESULT)
+NO_SUCH_NUMBER = 2_000_000_000
+
+
+def choose_avro(events: Sequence[GameEvent], seed: int, fraction: float,
+                exclude: Iterable[str] = ()) -> dict[str, Choice]:
+    """event_id -> the damage of its Avro message. Events in `exclude` never get one."""
+    skip = frozenset(exclude)
+    out: dict[str, Choice] = {}
+    for e in events if fraction > 0 else ():
+        u1, u2, _ = _hash_ints(seed, "avro", e.event_id)
+        if u1 < fraction and e.event_id not in skip:
+            out[e.event_id] = Choice(AVRO_KINDS[u2 % len(AVRO_KINDS)])
+    return out
+
+
+def damage_avro(event_id: str, kind: str, payload: bytes, number: int, other: int) -> bytes:
+    """The Kafka value. `number`: the right schema's; `other`: the other version's."""
+    if kind == "avro_cut_off":
+        return avro_wire.pack(number, payload[:len(payload) // 2])
+    if kind == "avro_wrong_number":
+        return avro_wire.pack(other, payload)
+    if kind == "avro_unknown_number":
+        return avro_wire.pack(NO_SUCH_NUMBER, payload)
+    noise = hashlib.sha256(f"rubbish:{event_id}".encode()).digest()
+    return avro_wire.MAGIC + b"\xff" + noise          # 0xff...: no registry counts that far
+
+
+def avro_run(events: Sequence[GameEvent], seed: int, fraction: float, exclude: Iterable[str],
+             payload: Callable[[GameEvent], bytes], numbers: Mapping[int, int]
+             ) -> dict[str, BadEvent]:
+    """event_id -> its damaged message. `numbers`: schema version -> number, both versions."""
+    choices = choose_avro(events, seed, fraction, exclude)
+    out: dict[str, BadEvent] = {}
+    for e in events:
+        if (c := choices.get(e.event_id)) is not None:
+            other = next(n for v, n in numbers.items() if v != e.schema_version)
+            out[e.event_id] = BadEvent(
+                e.event_id, e.match_id, e.event_type.value, c, None,
+                Expected(DLQ, AVRO_RESULT[c.kind], KEY_OFFSET),
+                damage_avro(e.event_id, c.kind, payload(e), numbers[e.schema_version], other))
     return out
 
 

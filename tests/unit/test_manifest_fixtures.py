@@ -102,8 +102,8 @@ def test_v4_reads_bad_data_and_has_no_v5_fields() -> None:
 
 def test_a_future_version_of_a_real_file_is_rejected(tmp_path: Path) -> None:
     data = json.loads(V3.read_text())
-    data["manifest_version"] = 8
-    path = tmp_path / "v8.json"
+    data["manifest_version"] = 9
+    path = tmp_path / "v9.json"
     path.write_text(json.dumps(data))
     with pytest.raises(ManifestError, match="not supported"):
         load_manifest(path)

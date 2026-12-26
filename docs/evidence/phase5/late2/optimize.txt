@@ -1,0 +1,52 @@
+mkdir -p data data/status data/lake/gold manifests
+ Image valkyrie-spark:dev Building 
+ Image valkyrie-spark:dev Built 
+.venv/bin/python -m e2e.maintenance_run   --backup pre-optimize-p5 --op optimize
+time="2026-12-26T06:31:31Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+{"ts": "2026-12-26T06:33:00.645+00:00", "level": "INFO", "logger": "streaming.maintenance", "msg": "maintenance table", "component": "maintenance", "op": "optimize", "table": "silver", "path": "/data/lake/silver/game_events", "version_before": 996, "files_removed": 737, "files_added": 11, "missing_after": 0, "extra_after": 0, "rows": 25703, "version_after": 997, "ms": 73881, "failed": null}
+{"ts": "2026-12-26T06:33:48.445+00:00", "level": "INFO", "logger": "streaming.maintenance", "msg": "maintenance table", "component": "maintenance", "op": "optimize", "table": "control", "path": "/data/lake/_control/silver_batches", "version_before": 1046, "files_removed": 759, "files_added": 1, "missing_after": 0, "extra_after": 0, "rows": 1040, "version_after": 1047, "ms": 47799, "failed": null}
+{"ts": "2026-12-26T06:33:52.697+00:00", "level": "INFO", "logger": "streaming.maintenance", "msg": "maintenance done", "component": "maintenance", "op": "optimize", "tables": ["silver", "control"], "lake": "/data/lake", "retain_hours": 168, "status": "ok", "failures": [], "duration_ms": 121682, "jvm_heap_peak_bytes": 495068616}
+Traceback (most recent call last):
+  File "<repo>/e2e/docker_ops.py", line 40, in run
+    proc = subprocess.run(
+           ^^^^^^^^^^^^^^^
+  File "<home>/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/subprocess.py", line 550, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/subprocess.py", line 1209, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/subprocess.py", line 2116, in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+  File "<home>/.local/share/uv/python/cpython-3.11.18-linux-x86_64-gnu/lib/python3.11/subprocess.py", line 1253, in _check_timeout
+    raise TimeoutExpired(
+subprocess.TimeoutExpired: Command '['docker', 'compose', '--profile', 'batch', 'run', '--rm', '-T', 'spark-batch', 'python', '-m', 'streaming.maintenance', '--op', 'check-versions', '--lake', '/data/lake', '--token', 'mt-optimize-20261226T063054Z-14204', '--retain-hours', '168', '--tables', 'silver,control']' timed out after 3600 seconds
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "<repo>/e2e/maintenance_run.py", line 949, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "<repo>/e2e/maintenance_run.py", line 917, in main
+    rep = run(a.op, tables, docker_ops(paths), paths, lake=a.lake, backup_label=a.backup,
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/e2e/maintenance_run.py", line 724, in run
+    c2, out2 = ops.run_job("check-versions", tables, container_lake, rep.token)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/e2e/maintenance_run.py", line 884, in job
+    r = d.run_maintenance_job(op, tables, lake, token, RETAIN_HOURS, allowed)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/e2e/docker_ops.py", line 192, in run_maintenance_job
+    return run(cmd, timeout=3600)
+           ^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/e2e/docker_ops.py", line 47, in run
+    raise CommandError(f"timed out after {timeout:.0f}s: {' '.join(cmd)}") from exc
+e2e.docker_ops.CommandError: timed out after 3600s: docker compose --profile batch run --rm -T spark-batch python -m streaming.maintenance --op check-versions --lake /data/lake --token mt-optimize-20261226T063054Z-14204 --retain-hours 168 --tables silver,control
+make: *** [Makefile:219: optimize] Error 1

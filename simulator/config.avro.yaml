@@ -1,0 +1,19 @@
+# make smoke-avro (Phase 5, DECISIONS D5.4, D5.6): twelve matches of 20-30 s, about 150 events. The
+# timeline stays under the silver watermark W (60 s), as in config.smoke.yaml: 11 x 1 s + the start
+# jitter (5 s) + the picks (2 x 4 s) + 30 s = 54 s. e2e/smoke_avro.py sets the format, the schema
+# version, the pace and the damages of each run.
+seed: 42
+num_matches: 12
+players_per_team: 1
+kills_per_match_min: 3
+kills_per_match_max: 5
+items_per_player_min: 1
+items_per_player_max: 4
+match_duration_s_min: 20
+match_duration_s_max: 30
+match_interval_s: 1
+# What a JSON run with --bad-fraction may do: every kind but new_region, whose region is allowed
+# since rules version 2, while the manifest predicts for version 1.
+bad_kinds: [malformed_json, drop_event_id, empty_event_id, bad_time_format, epoch_time,
+            unknown_type, schema_v99, drop_required, null_required, empty_required, wrong_type,
+            bad_patch, bad_team, negative_gold, future_time, self_kill, player_zero, extra_field]

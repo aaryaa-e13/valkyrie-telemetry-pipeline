@@ -1,0 +1,63 @@
+20:50:40 === same
+20:50:44 data files of the backup that are the same in the live lake: 5560 of 5560
+20:50:44 highest memory in GiB: job 0, registry 0; result OK
+21:12:35 start conditions: power Online, C: 13.001 GB free (1024^3), commit 29f8166, changed files 0, backup data/backup/20261225T180915Z-pre-avro
+21:12:35 === before
+21:12:44 before: {'kafka': 25897, 'bronze': 25897, 'silver': 23078, 'late': 1745, 'dead letters': 1200, 'resolutions': 598}
+21:12:44 highest memory in GiB: job 0, registry 0.099; result OK
+old values in Prometheus: 7 hours, first [1798138800, '13105147904']
+21:14:04 === first
+21:14:17 make registry-up TOPIC=game-events: exit 0, 13 s
+21:14:17 registry: {1: 1, 2: 2}
+21:14:21 make spark-up: exit 0, 3 s
+21:15:09 both queries run
+21:15:34   {"ts": "2026-12-25T21:14:49.461+00:00", "level": "WARNING", "logger": "streaming.bronze", "msg": "upgrade: bronze columns added (Phase 5)", "component": "pipeline", "table_path": "/data/lake/bronze/game_events", "columns": ["assists", "raw_bytes", "schema_id", "decode_error"]}
+21:15:34   {"ts": "2026-12-25T21:14:59.360+00:00", "level": "WARNING", "logger": "streaming.bronze", "msg": "upgrade: silver columns added (Phase 3 / slice 3 replay / Phase 5)", "component": "pipeline", "table_path": "/data/lake/silver/game_events", "columns": ["assists"]}
+21:15:34   {"ts": "2026-12-25T21:15:03.644+00:00", "level": "WARNING", "logger": "streaming.bronze", "msg": "upgrade: late columns added (Phase 3 / slice 3 replay / Phase 5)", "component": "pipeline", "table_path": "/data/lake/silver/late_events", "columns": ["assists"]}
+21:15:34   {"ts": "2026-12-25T21:15:05.057+00:00", "level": "WARNING", "logger": "streaming.bronze", "msg": "upgrade: dead letter columns added (Phase 5)", "component": "pipeline", "table_path": "/data/lake/silver/dead_letter", "columns": ["raw_bytes", "schema_id"]}
+21:15:34 the job knows [[1, 2]]
+21:15:38 files of before still live and as long: 4559 of 4559; counts {'kafka': 25897, 'bronze': 25897, 'silver': 23078, 'late': 1745, 'dead letters': 1200, 'resolutions': 598}
+21:15:38 === v1
+21:16:22 read after 36.9 s
+21:16:26 grew by {'kafka': 319, 'bronze': 319, 'silver': 319, 'late': 0, 'dead letters': 0, 'resolutions': 0}
+21:16:38 v1: 319 ids expected, 319 found, missing 0, twice 0
+21:16:38 highest memory in GiB: job 1.245, registry 0.107; result OK
+21:16:48 === mixed
+21:17:00 registry: SIGKILL
+21:17:03 the job read on after 3.3 s
+21:17:36 Kafka was away for 33.3 s
+21:18:24 read after 30.3 s
+21:18:28 grew by {'kafka': 628, 'bronze': 628, 'silver': 628, 'late': 0, 'dead letters': 0, 'resolutions': 0}
+21:18:40 mixed-1: 311 ids expected, 311 found, missing 0, twice 0
+21:18:40 mixed-2: 317 ids expected, 317 found, missing 0, twice 0
+21:18:44 mixed-1: 96 kills, 0 with assists
+21:18:44 mixed-2: 89 kills, 66 with assists
+21:18:56 make registry-up TOPIC=game-events: exit 0, 12 s
+21:18:57 === damaged
+21:19:44 read after 39.0 s
+21:19:47 grew by {'kafka': 210, 'bronze': 210, 'silver': 166, 'late': 0, 'dead letters': 44, 'resolutions': 0}
+21:19:59 damaged: 166 ids expected, 166 found, missing 0, twice 0
+21:19:59 dead letters by reason: {'bad_avro': 20, 'unknown_schema_id': 24}
+21:20:00 === v3
+21:20:03 version 3: refused (409)
+21:20:06 === stop
+21:20:09 make spark-stop: exit 0, 2 s
+21:20:09 highest memory in GiB: job 1.909, registry 0.107; result OK
+21:58:16 === replay
+22:00:02 make replay REPLAY_ID=rp-p5-unknown-1 RULES_VERSION=3 REASONS=unknown_schema_id: exit 0, 102 s
+22:00:02 "counts": {"after:silver_rows": 24693, "after:late_rows": 1758, "after:d_open": 364, "after:d_open:bad_enum": 20, "after:d_open:missing_required_field": 107, "after:d_open:unknown_event_type": 48, "after:d_open:out_of_range": 36, "after:d_open:event_time_implausible": 37, "after:d_open:unsupported_s
+22:00:06 grew by {'kafka': 0, 'bronze': 0, 'silver': 0, 'late': 0, 'dead letters': 0, 'resolutions': 0}
+22:00:06 === batch
+22:00:47 make gold: exit 0, 41 s
+22:01:05 make warehouse: exit 0, 17 s
+22:01:05 === verify
+22:06:49 verify v1: PASS, exit 0, 345 s, result PASS R0 PASS silver PASS R4 not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -1254026 ms) R5 not checkable: isolation: not isolated: a foreign bronze row has clamped time >= min_t + W (margin -1254026 ms) R6a PASS R6b PASS R6c PASS R6d PASS R8 PASS R9 PASS R10a PASS R10b PASS R10c PASS R10d PASS R11 PASS R14 PASS R12 PASS R15 not checkable: the run has no bad copies (lake-wide: 86 valid_copy resolutions consistent) R16 PASS R12_parts {"R12a": 0, "R12b": 0, "R12c": 0, "R12d": 0, "R12e": 0, "R12f": 0, "R12g": 0, "R12h": 0, "R12i": 0} R12_unreadable_cuts [] R13_parts null
+22:12:35 verify mixed-1: PASS, exit 0, 345 s, result PASS R0 PASS silver PASS R4 PASS R5 PASS R6a PASS R6b PASS R6c PASS R6d PASS R8 PASS R9 PASS R10a PASS R10b PASS R10c PASS R10d PASS R11 PASS R14 PASS R12 PASS R15 not checkable: the run has no bad copies (lake-wide: 86 valid_copy resolutions consistent) R16 PASS R12_parts {"R12a": 0, "R12b": 0, "R12c": 0, "R12d": 0, "R12e": 0, "R12f": 0, "R12g": 0, "R12h": 0, "R12i": 0} R12_unreadable_cuts [] R13_parts null
+22:18:16 verify mixed-2: PASS, exit 0, 342 s, result PASS R0 PASS silver PASS R4 PASS R5 PASS R6a PASS R6b PASS R6c PASS R6d PASS R8 PASS R9 PASS R10a PASS R10b PASS R10c PASS R10d PASS R11 PASS R14 PASS R12 PASS R15 not checkable: the run has no bad copies (lake-wide: 86 valid_copy resolutions consistent) R16 PASS R12_parts {"R12a": 0, "R12b": 0, "R12c": 0, "R12d": 0, "R12e": 0, "R12f": 0, "R12g": 0, "R12h": 0, "R12i": 0} R12_unreadable_cuts [] R13_parts null
+22:35:19 verify damaged: PASS, exit 0, 1023 s, result PASS R0 PASS silver PASS R4 not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only R5 not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only R6a PASS R6b PASS R6c PASS R6d PASS R8 PASS R9 PASS R10a PASS R10b PASS R10c PASS R10d PASS R11 PASS R14 PASS R12 PASS R15 not checkable: the run has no bad copies (lake-wide: 86 valid_copy resolutions consistent) R16 PASS R13 PASS R12_parts {"R12a": 0, "R12b": 0, "R12c": 0, "R12d": 0, "R12e": 0, "R12f": 0, "R12g": 0, "R12h": 0, "R12i": 0} R12_unreadable_cuts [] R13_parts {"R13a": 0, "R13b": 0, "R13c": 0, "R13d": 0, "R13e": 0, "R13f": 0, "R13g": 0}
+22:35:19 === old
+22:41:13 verify old-json: PASS, exit 0, 353 s, result PASS R0 PASS silver PASS R4 not checkable: labels may not hold ((a) 484 silver batches; (b) own span: own_max >= min_t + W (margin -7201923 ms); (c) max keep wait 82404 ms >= W) R5 not checkable: labels may not hold ((a) 484 silver batches; (b) own span: own_max >= min_t + W (margin -7201923 ms); (c) max keep wait 82404 ms >= W) R6a PASS R6b PASS R6c PASS R6d PASS R8 PASS R9 PASS R10a PASS R10b PASS R10c PASS R10d PASS R11 PASS R14 PASS R12 PASS R15 not checkable: the run has no bad copies (lake-wide: 86 valid_copy resolutions consistent) R16 not checkable: the manifest does not say how the messages lay in Kafka (before v8) R12_parts {"R12a": 0, "R12b": 0, "R12c": 0, "R12d": 0, "R12e"
+22:41:13 highest memory in GiB: job 0, registry 0.109; result OK
+01:27:24 === same
+01:27:25 data files of the backup that are the same in the live lake: 5560 of 5560
+01:27:25 highest memory in GiB: job 0, registry 0; result OK

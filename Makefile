@@ -31,15 +31,29 @@ ifeq ($(NMT),1)
 export SPARK_NMT := summary
 endif
 
+# The event version that the simulator sends: SIM_EVENT_SCHEMA in .env, or in front of `make`.
+# Compose reads .env by itself; the senders that run without a container get it from here.
+ifndef SIM_EVENT_SCHEMA
+SIM_EVENT_SCHEMA := $(shell sed -n 's/^SIM_EVENT_SCHEMA=//p' .env 2>/dev/null)
+endif
+export SIM_EVENT_SCHEMA
+# These plant a match from a region that only rules version 1 refuses, and version 1 knows event
+# version 1 only (D5.8). The other two choose the version of each run themselves.
+smoke-bad smoke-replay smoke-gold smoke-faults: export QUALITY_RULES_VERSION := 1
+smoke-bad smoke-replay smoke-gold smoke-faults smoke-avro chaos: export SIM_EVENT_SCHEMA := 1
+
+# What a sender needs first: the registry with our schemas. Not for JSON (SIM_MESSAGE_FORMAT=json).
+SCHEMAS := $(if $(filter json,$(SIM_MESSAGE_FORMAT)),,registry-up)
+
 .DEFAULT_GOAL := help
 
 .PHONY: dirs
 dirs: ## Create bind-mount folders owned by you (Docker would create them as root)
 	mkdir -p data data/status data/lake/gold manifests
 
-.PHONY: help env up down ps logs topics describe-topic venv venv-dbt sim-dry sim-local sim-tiny sim \
+.PHONY: help env up down ps logs topics describe-topic registry-up registry-stop test-registry venv venv-dbt sim-dry sim-local sim-tiny sim \
 	sim-realtime sim-late timing-check consume test-unit lint spark-build spark-image spark-up \
-	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes smoke-mixed smoke-validcopy e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop smoke-recreate chaos chaos-broker chaos-gate faults-config-check replay replay-unlock smoke-replay \
+	spark-stop spark-logs verify test-spark test-spark-fast demo smoke smoke-dupes smoke-mixed smoke-validcopy e2e-images smoke-restart smoke-late smoke-bad smoke-faults smoke-stop smoke-recreate smoke-avro chaos chaos-broker chaos-gate faults-config-check replay replay-unlock smoke-replay \
 	gold gold-unlock smoke-gold optimize vacuum-dry vacuum lake-backup log-protect log-check \
 	delta-compat jars-lock warehouse-up warehouse-stop test-warehouse test-warehouse-kills dbt-docs warehouse warehouse-load \
 	warehouse-build warehouse-compare warehouse-release warehouse-rebuild venv-airflow airflow-up \
@@ -71,6 +85,13 @@ topics: ## List topics
 describe-topic: ## Describe a topic (TOPIC=game-events)
 	$(COMPOSE) exec kafka $(KAFKA_BIN)/kafka-topics.sh --bootstrap-server $(BOOTSTRAP_INTERNAL) --describe --topic $(TOPIC)
 
+registry-up: ## Start the schema registry on http://127.0.0.1:8081 and register common/schemas (TOPIC=game-events)
+	$(COMPOSE) --profile registry up -d --no-deps --wait schema-registry
+	$(PY) -m common.registry register --topic $(TOPIC)
+
+registry-stop: ## Stop the registry (its schemas stay in Kafka; a running job does not need it)
+	$(COMPOSE) --profile registry stop schema-registry
+
 consume: ## Print all messages with partition, offset and key (exits after 8 s idle)
 	$(COMPOSE) exec -T kafka $(KAFKA_BIN)/kafka-console-consumer.sh \
 		--bootstrap-server $(BOOTSTRAP_INTERNAL) --topic $(TOPIC) --from-beginning --timeout-ms 8000 \
@@ -78,13 +99,14 @@ consume: ## Print all messages with partition, offset and key (exits after 8 s i
 		--formatter-property print.key=true --formatter-property key.separator=' | '
 
 # --- Python (laptop) ----------------------------------------------------------
+# --allow-existing: after a changed requirements file the same command updates the folder (D5.1).
 
 venv: ## Create .venv (Python 3.11 via uv) and install pinned dev dependencies
 	@if [ -z "$(UV)" ]; then \
 		echo "uv not found on PATH. Install it (https://docs.astral.sh/uv/) or pass UV=/path/to/uv." >&2; \
 		exit 1; \
 	fi
-	$(UV) venv --python 3.11 $(VENV)
+	$(UV) venv --allow-existing --python 3.11 $(VENV)
 	$(UV) pip install --python $(PY) -r requirements/dev.txt
 
 venv-dbt: ## Create .venv-dbt (Python 3.11 via uv): dbt and its 60 pinned packages, apart from .venv
@@ -92,7 +114,7 @@ venv-dbt: ## Create .venv-dbt (Python 3.11 via uv): dbt and its 60 pinned packag
 		echo "uv not found on PATH. Install it (https://docs.astral.sh/uv/) or pass UV=/path/to/uv." >&2; \
 		exit 1; \
 	fi
-	$(UV) venv --python 3.11 .venv-dbt
+	$(UV) venv --allow-existing --python 3.11 .venv-dbt
 	$(UV) pip install --python .venv-dbt/bin/python -r requirements/dbt.txt
 
 venv-airflow: ## Create .venv-airflow (Python 3.11 via uv): Airflow and its 141 pinned packages, with checksums
@@ -100,26 +122,26 @@ venv-airflow: ## Create .venv-airflow (Python 3.11 via uv): Airflow and its 141 
 		echo "uv not found on PATH. Install it (https://docs.astral.sh/uv/) or pass UV=/path/to/uv." >&2; \
 		exit 1; \
 	fi
-	$(UV) venv --python 3.11 .venv-airflow
+	$(UV) venv --allow-existing --python 3.11 .venv-airflow
 	$(UV) pip install --python .venv-airflow/bin/python --require-hashes -r requirements/airflow.txt
 
 sim-dry: ## Print tiny-run events without Kafka (SEED=42)
 	$(PY) -m simulator.main --config simulator/config.tiny.yaml --seed $(SEED) --dry-run
 
-sim-tiny: dirs ## Send a tiny run (~10-14 events) from the laptop via localhost:9092 (SEED=42)
+sim-tiny: dirs $(SCHEMAS) ## Send a tiny run (~10-14 events) from the laptop via localhost:9092 (SEED=42)
 	$(PY) -m simulator.main --config simulator/config.tiny.yaml --seed $(SEED)
 
-sim-local: dirs ## Send a default run from the laptop via localhost:9092 (SEED=42)
+sim-local: dirs $(SCHEMAS) ## Send a default run from the laptop via localhost:9092 (SEED=42)
 	$(PY) -m simulator.main --config simulator/config.yaml --seed $(SEED)
 
-sim: dirs ## Send a tiny run from the simulator container via kafka:29092 (SEED=42)
+sim: dirs $(SCHEMAS) ## Send a tiny run from the simulator container via kafka:29092 (SEED=42)
 	$(COMPOSE) --profile sim run --rm --build simulator --config simulator/config.tiny.yaml --seed $(SEED)
 
-sim-realtime: dirs ## Realtime pace: tiny run, game time 10x faster, ~15 s (fresh seed unless SEED=)
+sim-realtime: dirs $(SCHEMAS) ## Realtime pace: tiny run, game time 10x faster, ~15 s (fresh seed unless SEED=)
 	$(PY) -m simulator.main --config simulator/config.tiny.yaml --seed $(FRESH_SEED) \
 		--pace realtime --time-scale 10
 
-sim-late: dirs ## Realtime pace, 30% deliberately late events (very late = 120-180 s), ~3.5 min (fresh seed unless SEED=)
+sim-late: dirs $(SCHEMAS) ## Realtime pace, 30% deliberately late events (very late = 120-180 s), ~3.5 min (fresh seed unless SEED=)
 	$(PY) -m simulator.main --config simulator/config.tiny.yaml --seed $(FRESH_SEED) \
 		--pace realtime --time-scale 10 --late-fraction 0.3
 
@@ -129,6 +151,10 @@ timing-check: ## Read a run back from Kafka: was any event sent before its event
 
 test-unit: ## Run unit tests and the chaos harness's own tests (no Docker needed)
 	$(PY) -m pytest tests/unit tests/chaos -q
+
+test-registry: ## The real registry: v1 and v2 accepted, v3 refused, one message there and back (needs Kafka)
+	$(MAKE) --no-print-directory registry-up TOPIC=registry-test
+	$(PY) -m pytest -q tests/registry
 
 lint: ## Run ruff
 	$(VENV)/bin/ruff check .
@@ -302,19 +328,20 @@ warehouse-stop: ## Stop Postgres (keeps its data volume)
 # Exit codes (in the line that each step prints): 0 done, 1 failed, 2 refused. make itself then
 # reports "Error N" and exits 2. LAKE=<folder>: another lake.
 WAREHOUSE = $(PY) -m warehouse.pipeline
-LAKE ?= data/lake
+# Not `LAKE ?=`: the maintenance commands above read LAKE too, and take any value for a copy.
+WAREHOUSE_LAKE = $(or $(LAKE),data/lake)
 
 warehouse: warehouse-up ## Load gold's newest cut into Postgres, build it with dbt, compare it with gold, release it
-	@$(WAREHOUSE) all --lake $(LAKE)
+	@$(WAREHOUSE) all --lake $(WAREHOUSE_LAKE)
 
 warehouse-load: warehouse-up ## Only the load; prints the load id for the next three steps
-	@$(WAREHOUSE) load --lake $(LAKE)
+	@$(WAREHOUSE) load --lake $(WAREHOUSE_LAKE)
 
 warehouse-build warehouse-compare warehouse-release: warehouse-up ## One later step: make warehouse-build LOAD_ID=7
-	@$(WAREHOUSE) $(@:warehouse-%=%) $(if $(LOAD_ID),--load-id $(LOAD_ID)) --lake $(LAKE)
+	@$(WAREHOUSE) $(@:warehouse-%=%) $(if $(LOAD_ID),--load-id $(LOAD_ID)) --lake $(WAREHOUSE_LAKE)
 
 warehouse-rebuild: warehouse-up ## Drop raw, staging and marts and do everything again from the lake (needs CONFIRM=1)
-	@$(WAREHOUSE) rebuild --confirm "$(CONFIRM)" --lake $(LAKE)
+	@$(WAREHOUSE) rebuild --confirm "$(CONFIRM)" --lake $(WAREHOUSE_LAKE)
 
 # Three test files at a time (Postgres allows 40 connections, 15 of them for Airflow). xargs exits
 # with an error if any file fails, and every file runs to its end.
@@ -379,7 +406,7 @@ monitor-status: ## Which sources give numbers, and which alerts fire now?
 	@$(PY) -m monitoring.service status
 
 grafana-up: ## Start Grafana on http://127.0.0.1:3000 (four dashboards; needs make monitor-up)
-	$(COMPOSE) --profile grafana up -d --wait grafana
+	$(COMPOSE) --profile grafana up -d --force-recreate --wait grafana
 
 grafana-stop: ## Stop Grafana; the alerts go on without it
 	$(COMPOSE) --profile grafana stop grafana
@@ -408,52 +435,55 @@ soak: ## Two hours of events at normal pace with 3 kills, then the SLOs, met or 
 e2e-images: ## Build the simulator and Spark images quietly (used by demo/smoke)
 	$(COMPOSE) --profile sim --profile spark build --quiet simulator spark
 
-demo: dirs up e2e-images ## Full run with explanations: simulator -> Kafka -> Spark -> verify
+demo: dirs up $(SCHEMAS) e2e-images ## Full run with explanations: simulator -> Kafka -> Spark -> verify
 	$(PY) -m e2e.orchestrator --mode demo $(E2E_ARGS)
 
-smoke: dirs up e2e-images ## Quick end-to-end check (tiny run), one JSON SUMMARY line
+smoke: dirs up $(SCHEMAS) e2e-images ## Quick end-to-end check (tiny run), one JSON SUMMARY line
 	$(PY) -m e2e.orchestrator --mode smoke $(E2E_ARGS)
 
-smoke-dupes: dirs up e2e-images ## Same seed sent twice: bronze 2 rows/id, silver 1 (first send)
+smoke-dupes: dirs up $(SCHEMAS) e2e-images ## Same seed sent twice: bronze 2 rows/id, silver 1 (first send)
 	$(PY) -m e2e.smoke_dupes $(E2E_ARGS)
 
-smoke-mixed: dirs up e2e-images ## Smoke with 30 % duplicates and a 5 s shuffle: bronze rows == messages, unique in == rows out (D4.4)
+smoke-mixed: dirs up $(SCHEMAS) e2e-images ## Smoke with 30 % duplicates and a 5 s shuffle: bronze rows == messages, unique in == rows out (D4.4)
 	$(PY) -m e2e.orchestrator --mode mixed $(E2E_ARGS)
 
-smoke-validcopy: dirs up e2e-images ## Bad copies sent in two phases, bad_first and valid_first: the valid copy is accepted, its DLQ entry resolved (D4.5)
+smoke-validcopy: dirs up $(SCHEMAS) e2e-images ## Bad copies sent in two phases, bad_first and valid_first: the valid copy is accepted, its DLQ entry resolved (D4.5)
 	$(PY) -m e2e.smoke_validcopy $(E2E_ARGS)
 
-smoke-restart: dirs up e2e-images ## Graceful stop/restart: no re-read, no skip (~3-7 min)
+smoke-restart: dirs up $(SCHEMAS) e2e-images ## Graceful stop/restart: no re-read, no skip (~3-7 min)
 	$(PY) -m e2e.smoke_restart $(E2E_ARGS)
 
-smoke-late: dirs up e2e-images ## Realtime run with late events, judged by R1-R6 (~7-9 min)
+smoke-late: dirs up $(SCHEMAS) e2e-images ## Realtime run with late events, judged by R1-R6 (~7-9 min)
 	$(PY) -m e2e.smoke_late $(E2E_ARGS)
 
-smoke-bad: dirs up e2e-images ## Backfill run with ~20 % bad data: every gate H1-H10, S1-S4 must fire (~3 min)
+smoke-bad: dirs up $(SCHEMAS) e2e-images ## Backfill run with ~20 % bad data: every gate H1-H10, S1-S4 must fire (~3 min)
 	$(PY) -m e2e.smoke_bad $(E2E_ARGS)
 
-smoke-replay: dirs up e2e-images spark-image ## Bad-data run, then replay its SEA match under rules v2 + lease probe; leaves Spark stopped (~10 min)
+smoke-replay: dirs up $(SCHEMAS) e2e-images spark-image ## Bad-data run, then replay its SEA match under rules v2 + lease probe; leaves Spark stopped (~10 min)
 	$(PY) -m e2e.smoke_replay $(E2E_ARGS)
 
-smoke-gold: dirs up e2e-images spark-image ## Bad-data run; gold before and after the replay of its SEA match + R13, both lease probes; leaves Spark stopped (~20 min)
+smoke-gold: dirs up $(SCHEMAS) e2e-images spark-image ## Bad-data run; gold before and after the replay of its SEA match + R13, both lease probes; leaves Spark stopped (~20 min)
 	$(PY) -m e2e.smoke_gold $(E2E_ARGS)
 
-smoke-faults: dirs up e2e-images ## SIGKILL a job at a write boundary, recover, judge (E2E_ARGS="--point all|phase3-batch|p1,p2 [--pair]"; D2.6, D3.10, D4.5)
+smoke-faults: dirs up $(SCHEMAS) e2e-images ## SIGKILL a job at a write boundary, recover, judge (E2E_ARGS="--point all|phase3-batch|p1,p2 [--pair]"; D2.6, D3.10, D4.5)
 	$(PY) -m e2e.smoke_faults $(E2E_ARGS)
 
-smoke-stop: dirs up e2e-images ## Stop the job at fixed moments of its start-up: exit 0, nothing written (E2E_ARGS="--fresh": scratch lake; D4.3)
+smoke-stop: dirs up $(SCHEMAS) e2e-images ## Stop the job at fixed moments of its start-up: exit 0, nothing written (E2E_ARGS="--fresh": scratch lake; D4.3)
 	$(PY) -m e2e.smoke_stop $(E2E_ARGS)
 
-smoke-recreate: dirs up e2e-images ## Delete and recreate a scratch Kafka topic: the job must refuse it (exit 2), nothing written (~6 min; D4.9)
+smoke-recreate: dirs up $(SCHEMAS) e2e-images ## Delete and recreate a scratch Kafka topic: the job must refuse it (exit 2), nothing written (~6 min; D4.9)
 	$(PY) -m e2e.smoke_recreate $(E2E_ARGS)
 
-chaos: dirs up e2e-images ## One chaos round: 10 seeded kills and restarts under load, then judge (E2E_ARGS="--round 1|2|3|4"; ~25-35 min; D4.7)
+smoke-avro: dirs up spark-image ## JSON and Avro in one topic, a new schema version, a registry that fails: scratch topic and lake (~20 min; D5.4)
+	$(PY) -m e2e.smoke_avro $(E2E_ARGS)
+
+chaos: dirs up $(SCHEMAS) e2e-images ## One chaos round: 10 seeded kills and restarts under load, then judge (E2E_ARGS="--round 1|2|3|4|7"; ~25-35 min; D4.7, D5.6)
 	$(PY) -m e2e.chaos $(E2E_ARGS)
 
-chaos-broker: dirs up e2e-images ## Chaos round 5: six Kafka broker stops (3 graceful, 3 SIGKILL) under load, then judge (~30 min; D4.8)
+chaos-broker: dirs up $(SCHEMAS) e2e-images ## Chaos round 5: six Kafka broker stops (3 graceful, 3 SIGKILL) under load, then judge (~30 min; D4.8)
 	$(PY) -m e2e.chaos_broker $(E2E_ARGS)
 
-chaos-gate: dirs up e2e-images ## The final gate's short chaos round 6: 5 SIGKILLs of the job, 2 broker restarts, then judge (~25 min; D4.9)
+chaos-gate: dirs up $(SCHEMAS) e2e-images ## The final gate's short chaos round 6: 5 SIGKILLs of the job, 2 broker restarts, then judge (~25 min; D4.9)
 	$(PY) -m e2e.chaos_gate $(E2E_ARGS)
 
 faults-config-check: ## Default compose config must not mention the fault hooks or the scratch lake: prints 0

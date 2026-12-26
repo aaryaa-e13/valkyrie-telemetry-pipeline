@@ -64,7 +64,7 @@ def test_delivery_callback_records_success_and_logs_failure(
 
 
 def _manifest(include_ids: bool = True, drop: int = 0) -> tuple[dict, list]:
-    cfg = SimulatorConfig(num_matches=3)
+    cfg = SimulatorConfig(num_matches=3, message_format="json")
     events = generate_events(cfg, START)
     delivered = [e.event_id for e in events][drop:]
     failed = [e.event_id for e in events][:drop]
@@ -130,7 +130,7 @@ def test_failed_deliveries_do_not_record_offsets() -> None:
 
 
 def test_manifest_writes_offsets_with_string_partition_keys() -> None:
-    cfg = SimulatorConfig(num_matches=2)
+    cfg = SimulatorConfig(num_matches=2, message_format="json")
     events = generate_events(cfg, START)
     tracker = DeliveryTracker()
     for i, e in enumerate(events):
@@ -142,7 +142,7 @@ def test_manifest_writes_offsets_with_string_partition_keys() -> None:
         partitions_by_match=tracker.partitions_by_match,
         offsets_by_partition=tracker.offsets_by_partition,
     )
-    assert m["manifest_version"] == 7   # v7 since Phase 6b (v5: copies null when off)
+    assert m["manifest_version"] == 8   # v8 since Phase 5 (v5: copies null when off)
     assert (m["duplicates"], m["shuffle"], m["bad_copies"]) == (None, None, None)
     assert set(m["kafka_offsets"]) == {"0", "1"}
     assert sum(o["count"] for o in m["kafka_offsets"].values()) == len(events)
@@ -162,7 +162,8 @@ def _v3(
     with_stats: bool = True, **cfg_kw: object,
 ) -> tuple[dict, list[PlannedSend]]:
     """Build a v3 manifest from a real send plan. The first `drop` planned sends fail."""
-    cfg = SimulatorConfig(num_matches=3, late_fraction=late_fraction, **cfg_kw)  # type: ignore[arg-type]
+    cfg = SimulatorConfig(num_matches=3, late_fraction=late_fraction, message_format="json",
+                          **cfg_kw)  # type: ignore[arg-type]
     events = generate_events(cfg, START)
     plan = build_schedule(events, cfg.seed, cfg.lateness())
     delivered = [p.event.event_id for p in plan][drop:]
@@ -180,7 +181,7 @@ def _v3(
 def test_v3_pacing_section_records_settings_bands_and_measurements() -> None:
     m, plan = _v3(pace="realtime", time_scale=10.0, late_too_late_share=0.5,
                   assumed_watermark_s=20.0)
-    assert m["manifest_version"] == 7
+    assert m["manifest_version"] == 8
     assert m["pacing"] == {
         "mode": "realtime",
         "time_scale": 10.0,

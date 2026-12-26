@@ -251,7 +251,7 @@ def test_broken_v3_manifests_raise_clear_errors(name: str, mutate: Any) -> None:
         parse_manifest(data)
 
 
-@pytest.mark.parametrize("version", [0, 8, 99, "3", None])
+@pytest.mark.parametrize("version", [0, 9, 99, "3", None])
 def test_unknown_versions_are_still_rejected(version: Any) -> None:
     data = copy.deepcopy(V3)
     data["manifest_version"] = version
@@ -270,7 +270,8 @@ def test_real_v3_manifest_with_late_events_roundtrips(tmp_path: Path) -> None:
     from simulator.sender import SendStats
 
     start = datetime(2026, 11, 14, tzinfo=UTC)
-    cfg = SimulatorConfig(num_matches=3, pace="realtime", time_scale=10.0, late_fraction=0.4)
+    cfg = SimulatorConfig(num_matches=3, pace="realtime", time_scale=10.0, late_fraction=0.4,
+                          message_format="json")
     events = generate_events(cfg, start)
     plan = build_schedule(events, cfg.seed, cfg.lateness())
     for include_ids in (True, False):
@@ -289,7 +290,7 @@ def test_real_v3_manifest_with_late_events_roundtrips(tmp_path: Path) -> None:
             continue
         m = load_manifest(path)
         late = [p for p in plan if p.band is not None]
-        assert m.version == 7 and m.bad_data is None   # the writer is v7 now (Phase 6b)
+        assert m.version == 8 and m.bad_data is None   # the writer is v8 now (Phase 5)
         assert m.pacing is not None and m.pacing.mode == "realtime"
         assert m.pacing.max_behind_ms == 1
         assert m.late_events is not None
@@ -307,7 +308,7 @@ def test_real_manifest_written_by_simulator_roundtrips(tmp_path: Path) -> None:
     from simulator.manifest import build_manifest, write_manifest
     from simulator.producer import PartitionOffsets
 
-    cfg = SimulatorConfig(num_matches=2)
+    cfg = SimulatorConfig(num_matches=2, message_format="json")
     events = generate_events(cfg, datetime(2026, 11, 14, tzinfo=UTC))
     ids = [e.event_id for e in events]
     offsets = {1: PartitionOffsets(0, len(ids) - 1, len(ids))}
@@ -318,7 +319,7 @@ def test_real_manifest_written_by_simulator_roundtrips(tmp_path: Path) -> None:
         partitions_by_match={e.match_id: {1} for e in events}, offsets_by_partition=offsets,
     )
     m = load_manifest(write_manifest(manifest, tmp_path))
-    assert m.version == 7 and m.bad_data is None   # current writer: v7
+    assert m.version == 8 and m.bad_data is None   # current writer: v8
     assert m.messages_delivered == m.events_delivered and m.copy_messages == 0
     assert m.late_events == {}
     assert m.event_ids == frozenset(ids)

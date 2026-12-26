@@ -410,6 +410,21 @@ def test_r15_lake_wide_checks_every_valid_copy_resolution() -> None:
     assert r["lake_violations"] == 1 and "valid_copy resolution for event x" in r["examples"][0]
 
 
+def test_r15_a_replay_brought_the_valid_copy() -> None:
+    """Phase 5 (D5.4): the good copy's schema number was unknown, a replay healed it."""
+    res = _res("x", resolved_to="silver", replay_id="rp", resolved_query_id=None,
+               resolved_batch_id=None)
+
+    def lake(res: dict[str, Any], origin: str | None, table: str = "silver") -> int:
+        r = _r15([("a", True)], [_res("a", resolved_to="silver"), res],
+                 {"a": _acc(), "x": _acc(table=table, origin=origin)}, {"id:a", "id:x"},
+                 run_ids=["a"])
+        return int(r["lake_violations"])
+    assert lake(res, "replay") == 0
+    assert (lake(res, None), lake(res, "replay", "late")) == (1, 1)
+    assert lake({**res, "resolved_batch_id": 9}, "replay") == 1
+
+
 def test_r15_is_not_checkable_without_bad_copies_unless_the_lake_fails() -> None:
     r = _r15([], [_res("x", resolved_to="silver")], {"x": _acc()}, {"id:x"}, run_ids=["a"])
     v, _ = od.r15_verdict(r)

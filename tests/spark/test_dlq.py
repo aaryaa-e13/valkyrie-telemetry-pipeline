@@ -54,7 +54,7 @@ def test_every_rule_fires_only_on_its_own_condition(spark: SparkSession, version
     df = with_gates(bronze(spark, [(o, m) for o, m, *_ in CORPUS]), version).withColumn(
         "_keyed", key_ok())
     got = {x.kafka_offset: (x._keyed, x[REASON], list(x[REASONS]), list(x.quality_flags))
-           for x in df.collect()}
+           for x in df.select("kafka_offset", "_keyed", REASON, REASONS, "quality_flags").collect()}
     for off, _, keyed, reason, reasons, flags in CORPUS:
         if version == 2 and off == 26:          # v2 accepts region SEA (replay demo)
             reason, reasons = None, []
@@ -92,7 +92,7 @@ def test_one_batch_routes_every_row_to_exactly_one_place(
     assert set(silver) == {json.loads(raw(m))["event_id"] for _, m, *_ in accepted}
     for _, m, _, _, _, flags in accepted:
         assert list(silver[json.loads(raw(m))["event_id"]]["quality_flags"]) == flags
-    assert row["flag_counts"] == {"future_event_time": 1, "self_kill": 1,
+    assert row["flag_counts"] == {"future_event_time": 2, "self_kill": 1,
                                   "player_id_sentinel": 2, "unexpected_field": 2}
     assert (row["dlq_keyless_inserted_this_attempt"], row["dlq_keyed_inserted_this_attempt"]) \
         == (len(keyless), len(rejected))

@@ -1,0 +1,18 @@
+docker run --rm -v ./monitoring/prometheus:/r:ro -w /r --entrypoint promtool prom/prometheus@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9 check config prometheus.yml
+Checking prometheus.yml
+  WARNING: file "/targets/*.json" for file_sd in scrape job "scratch" does not exist
+  SUCCESS: 1 rule files found
+ SUCCESS: prometheus.yml is valid prometheus config file syntax
+
+Checking rules.yml
+  SUCCESS: 16 rules found
+
+docker run --rm -v ./monitoring/prometheus:/r:ro -w /r --entrypoint promtool prom/prometheus@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9 test rules rules_test.yml
+  SUCCESS
+
+docker run --rm -v ./monitoring/prometheus:/r:ro -w /r --entrypoint promtool prom/prometheus@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9 check rules panels.yml
+Checking panels.yml
+  SUCCESS: 52 rules found
+
+docker run --rm -v ./monitoring/prometheus:/r:ro -w /r --entrypoint promtool prom/prometheus@sha256:51c6c8c4b7866c76507995b1a16559e32ea8e96a75f77aba60d681ff40a973b9 test rules panels_test.yml
+  SUCCESS

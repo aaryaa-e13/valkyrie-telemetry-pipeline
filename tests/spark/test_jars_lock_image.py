@@ -44,7 +44,7 @@ def _args(lock: Path) -> list[str]:
 
 
 def test_real_lock_matches_real_jars() -> None:
-    assert len(LISTS) == 3  # kafka, delta, jackson
+    assert len(LISTS) == 4  # avro, delta, jackson, kafka
     assert jl.main(_args(LOCK_DIR / "jars.sha256")) == 0
     assert (LOCK_DIR / "lock-verified.txt").is_file()
 

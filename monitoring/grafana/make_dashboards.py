@@ -190,7 +190,7 @@ RESOURCES = [
          'sort_desc(valkyrie_container_memory_bytes{kind="used"} / ignoring (kind) '
          'valkyrie_container_memory_bytes{kind="limit"})', "{{name}}", "percentunit", max=1),
     lines("The job's heap, at its highest", "Spark's own number since its start, only while it "
-          "runs. The heap may take 1.5 GiB.",
+          "runs. The heap may take 1.25 GiB.",
           ("max(metrics_executor_JVMHeapMemory_bytes)", "heap"), unit="bytes"),
     number("Free on C:", "The lake lies there too. An alert comes under 10 GiB.",
            'valkyrie_disk_free_bytes{disk="c"}', "bytes",

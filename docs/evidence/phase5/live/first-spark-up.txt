@@ -1,0 +1,7 @@
+mkdir -p data data/status data/lake/gold manifests
+docker compose --profile spark up -d spark
+ Image valkyrie-spark:dev Building 
+ Image valkyrie-spark:dev Built 
+time="2026-12-25T21:14:20Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+ Container valkyrie-spark Recreate 
+ Container valkyrie-spark Recreated 

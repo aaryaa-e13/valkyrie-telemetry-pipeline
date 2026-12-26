@@ -1,0 +1,3 @@
+docker compose --profile spark stop spark
+ Container valkyrie-spark Stopping 
+ Container valkyrie-spark Stopped 

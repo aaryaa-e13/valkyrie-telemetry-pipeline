@@ -1,0 +1,19 @@
+06:10:39 power Online; C: 24.535 GiB = 26.34 GB free; commit 29f8166; Kafka 28800
+06:11:03 make monitor-up: exit 0, 24 s
+06:11:34 before: {"silver": {"live files": 748, "rows": 25703, "on disk": 1122}, "control": {"live files": 759, "rows": 1040, "on disk": 1162}, "late": {"live files": 330, "rows": 1797, "on disk": 427}, "dead letters": {"live files": 304, "rows": 1456, "on disk": 321}, "bronze": {"live files": 2718, "rows": 28800, "on disk": 2846}}
+06:11:34 alerts since the start, after the start: none; C: 24.52 GiB free
+06:11:46 make optimize BACKUP=pre-optimize-p5: exit 2, 3 s
+06:11:46 STOP: make optimize BACKUP=pre-optimize-p5: exit 2
+07:33:57 make optimize LAKE= BACKUP=pre-optimize-p5: exit 2, 3786 s
+07:33:57 STOP: make optimize LAKE= BACKUP=pre-optimize-p5: exit 2
+10:34:42 power Online; C: 21.02 GiB; locks []; tables {"silver": {"live files": 22, "rows": 25703, "on disk": 1133}, "control": {"live files": 1, "rows": 1040, "on disk": 1163}, "late": {"live files": 330, "rows": 1797, "on disk": 427}, "dead letters": {"live files": 304, "rows": 1456, "on disk": 321}, "bronze": {"live files": 2718, "rows": 28800, "on disk": 2846}}
+10:34:49 make spark-up: exit 0, 4 s
+10:34:49 alerts since the start, after the job's start: ['StaleLease']; C: 21.02 GiB free
+10:48:53 make smoke-late: exit 0, 844 s
+10:48:57 PASS: 246 messages, ids 246 of 246, missing 0, twice 0, verify PASS; batches {'batches': 21, 'median_add_batch_ms': 13938, 'max_add_batch_ms': 22055, 'trigger_ms': 10000, 'over_trigger': 21, 'ended_mid_version': []}; late 3831 ms, watermark 1404 ms; longest wait 57052 ms; error None
+10:48:58 after the test: {"silver": {"live files": 39, "rows": 25935, "on disk": 1152}, "control": {"live files": 22, "rows": 1061, "on disk": 1186}, "late": {"live files": 342, "rows": 1811, "on disk": 448}, "dead letters": {"live files": 304, "rows": 1456, "on disk": 321}, "bronze": {"live files": 2784, "rows": 29046, "on disk": 2915}}
+10:48:58 alerts since the start, after smoke-late: ['ManyLateEvents', 'StaleLease']; C: 20.98 GiB free
+10:49:03 make spark-stop: exit 0, 5 s
+10:49:03 alerts since the start, after the job's stop: ['ManyLateEvents', 'StaleLease']; C: 20.98 GiB free
+10:49:07 make monitor-stop: exit 0, 4 s
+10:49:11 Kafka 29046; C: 20.98 GiB free

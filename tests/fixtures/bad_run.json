@@ -2,6 +2,7 @@
  "manifest": {
   "bad_copies": null,
   "bad_data": {
+   "avro_damage_fraction": 0.0,
    "bad_counts": {
     "bad_patch": 5,
     "bad_team": 2,
@@ -1238,6 +1239,7 @@
   "cheating": null,
   "config": {
    "assumed_watermark_s": 60.0,
+   "avro_damage_fraction": 0.0,
    "bad_copy_fraction": 0.0,
    "bad_copy_order": "bad_first",
    "bad_fraction": 0.2,
@@ -1247,6 +1249,7 @@
    "cheater_fraction": 0.0,
    "client_id": "valkyrie-simulator",
    "dup_fraction": 0.0,
+   "event_schema": 1,
    "flush_timeout_s": 30.0,
    "items_per_player_max": 4,
    "items_per_player_min": 1,
@@ -1260,6 +1263,7 @@
    "match_duration_s_max": 120,
    "match_duration_s_min": 60,
    "match_interval_s": 5,
+   "message_format": "json",
    "num_matches": 8,
    "pace": "backfill",
    "patch_version": "14.3",
@@ -1273,6 +1277,7 @@
     "KR",
     "BR"
    ],
+   "registry_url": "http://localhost:8081",
    "seed": 157,
    "shuffle_window_s": 0.0,
    "start_time": null,
@@ -1300,7 +1305,7 @@
   },
   "late_events": [],
   "late_events_omitted_reason": null,
-  "manifest_version": 7,
+  "manifest_version": 8,
   "matches": {
    "0799fb3e-0434-4f08-a91d-9a1c398c8574": {
     "event_ids": [
@@ -1663,6 +1668,14 @@
    "events_generated": 239,
    "matches": 8,
    "messages_delivered": 239
+  },
+  "wire": {
+   "assists": null,
+   "assists_omitted_reason": null,
+   "format": "json",
+   "schema_fingerprint": null,
+   "schema_number": null,
+   "schema_version": 1
   }
  },
  "messages": [

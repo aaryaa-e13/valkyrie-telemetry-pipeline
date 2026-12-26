@@ -259,7 +259,9 @@ def test_the_v4_lake_passes_every_rule_with_exact_evidence(
     dl = rep["dlq"]
     for r in ("R8", "R9", "R10a", "R10b", "R10c", "R10d", "R11", "R14"):
         assert dl["verdicts"][r] == "PASS", (r, dl["verdicts"][r])
-    assert set(bd.expected_rejections) == set(og.HARD_CODES)          # every hard gate
+    # Every hard gate, less the three that damaged JSON cannot meet (they are in test_avro.py).
+    assert set(bd.expected_rejections) == set(og.HARD_CODES) - {
+        "unknown_schema_id", "bad_avro", "not_storable"}
     assert set(bd.expected_flags) == set(og.SOFT_CODES)               # every soft gate
     assert dl["r10c"]["found_by_reason"] == bd.expected_rejections
     assert dl["r10c"]["extra_by_reason"] == {}

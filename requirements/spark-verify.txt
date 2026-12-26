@@ -1,0 +1,4 @@
+# What only verify needs in the Spark image (streaming/oracle_avro.py): it decodes Avro messages
+# with another library than the job. A file of its own, so that a change here does not download
+# pyspark again. docker/spark/pip_gate.py checks both files together.
+fastavro==1.14.0

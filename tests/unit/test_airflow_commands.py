@@ -94,7 +94,10 @@ def test_the_command_dies_with_its_task(tmp_path: Path) -> None:
 
 
 # --- the command and everything it starts (D7.2c) ----------------------------------------------
-# A command with one child. The child notes its pid, and each SIGTERM that it gets.
+# A command with one child. The child notes its pid, and each SIGTERM that it gets. It sleeps far
+# longer than SOON_S: on a busy laptop all this takes seconds, but whoever waits for the child is
+# seen at once (M10).
+SOON_S = 20
 CHILD = """
 import os, pathlib, signal, sys, time
 notes = pathlib.Path(sys.argv[1])
@@ -104,7 +107,7 @@ def told(*_):
         os._exit(0)
 signal.signal(signal.SIGTERM, told)
 notes.write_text(f"{os.getpid()} ")
-time.sleep(12)
+time.sleep(60)
 """
 
 
@@ -128,15 +131,16 @@ def child_of(notes: Path) -> tuple[int, int]:
     return int(pid), len(told)
 
 
-@pytest.mark.parametrize("kind, grace_s, longest_s", [("obeys", 30, 3), ("ignores it", 1, 4.5)])
+@pytest.mark.parametrize("kind, grace_s", [("obeys", 30), ("ignores it", 1)])
 def test_at_the_limit_everything_that_the_command_started_ends(
-        kind: str, grace_s: float, longest_s: float, tmp_path: Path) -> None:
-    """The child keeps the output open. Before, the limit of 2 s came after 12 s (the mentor)."""
+        kind: str, grace_s: float, tmp_path: Path) -> None:
+    """The child keeps the output open. Before, the limit of 2 s came only when the child had
+    ended by itself (the mentor)."""
     log: list[str] = []
     t0 = time.monotonic()
     with pytest.raises(commands.Failed, match="stopped after 2 s: at work"):
         commands.run_command(with_child(tmp_path / "n", kind), 2, log.append, grace_s=grace_s)
-    assert 2 <= time.monotonic() - t0 < longest_s and log[-1] == "at work"
+    assert 2 <= time.monotonic() - t0 < SOON_S and log[-1] == "at work"
     pid, told = child_of(tmp_path / "n")
     assert told == 1 and gone(pid)
 
@@ -144,9 +148,9 @@ def test_at_the_limit_everything_that_the_command_started_ends(
 def test_a_child_outside_the_group_cannot_hold_up_the_limit(tmp_path: Path) -> None:
     t0 = time.monotonic()
     try:
-        with pytest.raises(commands.Failed, match="stopped after 1 s"):
-            commands.run_command(with_child(tmp_path / "n", session=True), 1)
-        assert time.monotonic() - t0 < 4
+        with pytest.raises(commands.Failed, match="stopped after 3 s"):
+            commands.run_command(with_child(tmp_path / "n", session=True), 3)
+        assert time.monotonic() - t0 < SOON_S
     finally:
         os.kill(child_of(tmp_path / "n")[0], signal.SIGKILL)
 
@@ -155,7 +159,7 @@ def test_a_command_that_ended_well_leaves_no_child(tmp_path: Path) -> None:
     t0 = time.monotonic()
     assert commands.run_command(with_child(tmp_path / "n", then="pass"), 60) == ["at work"]
     pid, told = child_of(tmp_path / "n")
-    assert time.monotonic() - t0 < 6 and told == 1 and gone(pid)
+    assert time.monotonic() - t0 < SOON_S and told == 1 and gone(pid)
 
 
 def test_when_airflow_ends_the_task_the_whole_group_ends(tmp_path: Path) -> None:

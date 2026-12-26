@@ -1,0 +1,6 @@
+mkdir -p data data/status data/lake/gold manifests
+ Image valkyrie-spark:dev Building 
+ Image valkyrie-spark:dev Built 
+.venv/bin/python -m e2e.maintenance_run  --lake data/lake --backup pre-optimize-p5 --op optimize
+MAINTENANCE {"backup": null, "checks": {}, "exit_code": 2, "job": [], "job_exit": null, "lake": "data/lake", "leases": "not taken", "op": "optimize", "preconditions": {}, "problems": [], "refused": "--lake data/lake must be a copy under data/, not the live lake", "saved": null, "tables": ["silver", "control"], "takeovers": [], "token": "mt-optimize-20261226T061146Z-6820"}
+make: *** [Makefile:219: optimize] Error 2

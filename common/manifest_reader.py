@@ -20,6 +20,9 @@ Supported versions:
     7  as v6, plus `cheating` (Phase 6b, D6b.1): who cheated on purpose; None when cheating was
        off. A v7 file without the key is refused, and so is one whose settings say that players
        cheat while the block is null. v1-v6: None (the simulator could not do it).
+    8  as v7, plus `wire` (Phase 5, D5.3, D5.6): JSON or Avro, the schema's version, number and
+       fingerprint, and for version 2 each delivered kill's `assists`. A v8 file without it is
+       refused. v1-v7: None, which means JSON in schema version 1; there was nothing else.
 
 What "no lateness information" means depends on the version:
     v1/v2  lateness was NOT RECORDED: `pacing`, `late_counts` and `late_events`
@@ -39,7 +42,7 @@ from typing import Any
 
 from common.topic_id import canonical_topic_id
 
-SUPPORTED_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7})
+SUPPORTED_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8})
 TOPIC_ID_VERSION = 6                 # the first version that must carry the topic's Kafka ID
 BAD_CLASSES = frozenset({"dlq", "flag"})
 KEY_KINDS = frozenset({"id", "offset"})
@@ -230,6 +233,18 @@ class Cheating:
 
 
 @dataclass(frozen=True)
+class Wire:
+    """How a v8 run's events lay in Kafka."""
+
+    format: str                                   # "json" or "avro"
+    schema_version: int
+    schema_number: int | None                     # Avro only, like the fingerprint
+    schema_fingerprint: str | None
+    assists: dict[str, int | None] | None         # delivered kill -> helpers; None for version 1
+    assists_omitted_reason: str | None            # ... or left out, for this reason
+
+
+@dataclass(frozen=True)
 class Manifest:
     """The parts of a run manifest that verification needs."""
 
@@ -262,6 +277,8 @@ class Manifest:
     topic_id: str | None = None
     # v7 (Phase 6b): None when nobody cheated on purpose, and for v1-v6.
     cheating: Cheating | None = None
+    # v8 (Phase 5): always set; None for v1-v7 (JSON, schema version 1).
+    wire: Wire | None = None
 
     @property
     def event_ids(self) -> frozenset[str]:
@@ -536,6 +553,28 @@ def _parse_cheating(data: dict[str, Any]) -> Cheating | None:
     return out
 
 
+def _parse_wire(raw: Any, delivered_ids: set[str]) -> Wire:
+    """The v8 `wire` block. It must say all of it, and not contradict itself."""
+    assists = raw["assists"]
+    out = Wire(str(raw["format"]), int(raw["schema_version"]), _opt_int(raw["schema_number"]),
+               raw["schema_fingerprint"],
+               None if assists is None else {str(k): _opt_int(v) for k, v in assists.items()},
+               raw["assists_omitted_reason"])
+    if out.format not in ("json", "avro"):
+        raise ValueError(f"unknown format {out.format!r}")
+    if ((out.schema_number is None, out.schema_fingerprint is None)
+            != ((out.format == "json"),) * 2):
+        raise ValueError("an Avro run has a schema number and a fingerprint, a JSON run neither")
+    if out.schema_version < 2:
+        if out.assists is not None:
+            raise ValueError("schema version 1 has no assists")
+    elif (out.assists is None) == (out.assists_omitted_reason is None):
+        raise ValueError("version 2: give exactly one of assists and assists_omitted_reason")
+    if strange := sorted(set(out.assists or ()) - delivered_ids):
+        raise ValueError(f"assists of events that were not delivered: {strange[:3]}")
+    return out
+
+
 def parse_manifest(data: dict[str, Any], path: Path | str = "<memory>") -> Manifest:
     """Validate and convert a manifest dict.
 
@@ -616,6 +655,13 @@ def parse_manifest(data: dict[str, Any], path: Path | str = "<memory>") -> Manif
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             raise ManifestError(f"{path}: invalid cheating: {exc!r}") from exc
 
+    wire: Wire | None = None
+    if version >= 8:
+        try:
+            wire = _parse_wire(data["wire"], {event_id for _, event_id in pairs})
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise ManifestError(f"{path}: invalid wire: {exc!r}") from exc
+
     return Manifest(
         path=path,
         version=version,
@@ -632,6 +678,7 @@ def parse_manifest(data: dict[str, Any], path: Path | str = "<memory>") -> Manif
         bad_data=bad_data,
         topic_id=topic_id,
         cheating=cheating,
+        wire=wire,
         **v5,
     )
 

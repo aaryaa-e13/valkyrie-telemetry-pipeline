@@ -1,0 +1,20 @@
+21:57:55 chaos (rules 3): exit 0, 2257 s, 544 messages; 
+21:57:55 every step asked for passed: chaos
+22:48:42 smoke (rules 3): exit 0, 431 s, 14 messages; PASS: bronze 14/14 ids, 0 duplicates; silver ∪ late 14/14 ids, 0 duplicates; 414.0s total
+22:56:22 dupes (rules 3): exit 0, 453 s, 26 messages; PASS: 13 ids; bronze 26 rows (each id twice); silver ∪ late 13 rows, all from the first send; 437.1s total
+23:02:53 mixed (rules 3): exit 0, 384 s, 18 messages; PASS: bronze 14/14 ids, 4 duplicates; silver ∪ late 14/14 ids, 0 duplicates; 368.3s total
+23:10:21 restart (rules 3): exit 0, 442 s, 14 messages; 
+23:22:39 late (rules 3): exit 2, 731 s, 253 messages; 
+23:22:42 STOP after late; the job is stopped
+23:45:37 validcopy (rules 3): exit 0, 892 s, 56 messages; PASS: V1 {'silver': 10, 'late': 0} resolved; V2 6 copies rejected_dup_of_accepted; 874.2 s
+23:50:20 stop (rules 3): exit 0, 277 s, 0 messages; 
+23:50:47 recreate (rules 3): exit 2, 23 s, 0 messages; FAIL (exit 2): the simulator run R1 failed (exit 2, manifests []): 849+00:00", "level": "ERROR", "logger": "simulator", "msg": "schema registry preflight failed", "component": "simulator", "error": "g
+23:50:47 STOP after recreate; the job is stopped
+00:28:50 faults1 (rules 1): exit 0, 1760 s, 81 messages; PASS after_resolutions: batch 1035; B 12 -> late, C 15 -> silver, A' +0, P 14 valid copies -> late, 14 valid_copy resolutions; one control row per batch; 1737.8 s
+00:37:14 faults2 (rules 1): exit 0, 498 s, 14 messages; PASS inside_bronze: state (i) on attempt 1; replay correct; 481.0 s
+00:44:25 bad (rules 1): exit 0, 423 s, 239 messages; PASS: every gate fired (14 gates, 5 pieces each); 407.8s total
+01:06:25 replay (rules 1): exit 0, 1313 s, 243 messages; PASS: 34 SEA events replayed by rp-20261226T004452Z_seed1798245888839 (63 to silver, 0 to late); 1294.1s total
+01:27:11 gold (rules 1): exit 0, 1238 s, 244 messages; PASS: G1 run 34, G2 run 35 at replay rp-20261226T010654Z_seed1798247210723: +1 complete match (0ea54630-4513-4b4b-9eac-2ea9dfa08321), 6 stat rows changed; 1217.2s total
+01:27:11 every step asked for passed: faults1 faults2 bad replay gold
+01:35:52 recreate (rules 3): exit 0, 368 s, 0 messages; 
+01:35:52 every step asked for passed: recreate

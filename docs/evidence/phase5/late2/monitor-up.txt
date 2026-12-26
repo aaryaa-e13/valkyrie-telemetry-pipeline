@@ -1,0 +1,69 @@
+mkdir -p data data/status data/lake/gold manifests
+ Image valkyrie-exporter:dev Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 524B done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 795B 0.0s done
+#2 DONE 0.1s
+
+#3 [internal] load metadata for docker.io/library/python:3.11.18-slim-bookworm
+#3 DONE 0.1s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 499B done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 DONE 0.0s
+
+#6 [1/7] FROM docker.io/library/python:3.11.18-slim-bookworm@sha256:a83ba18aef0f865b1a4a611c2cf460fe446f2795673bbb9fe43be570439e3b39
+#6 resolve docker.io/library/python:3.11.18-slim-bookworm@sha256:a83ba18aef0f865b1a4a611c2cf460fe446f2795673bbb9fe43be570439e3b39 0.1s done
+#6 DONE 0.1s
+
+#5 [internal] load build context
+#5 transferring context: 231.33kB 0.0s done
+#5 DONE 0.1s
+
+#7 [5/7] COPY common/ common/
+#7 CACHED
+
+#8 [6/7] COPY monitoring/ monitoring/
+#8 CACHED
+
+#9 [2/7] WORKDIR /app
+#9 CACHED
+
+#10 [3/7] COPY requirements/simulator.txt requirements/warehouse.txt requirements/exporter.txt requirements/
+#10 CACHED
+
+#11 [4/7] RUN pip install -r requirements/exporter.txt
+#11 CACHED
+
+#12 [7/7] RUN useradd --uid 1000 --create-home appuser
+#12 CACHED
+
+#13 exporting to image
+#13 exporting layers done
+#13 exporting manifest sha256:6e2ed2799dd40ddc3f33a15373df623ada8cca3c0b7814a6f6a7b8515b6af8ed done
+#13 exporting config sha256:ab7db3a1a19a535d131e87099e170da8d9c6b4c2b07821461ae8fa930f9190f9 done
+#13 exporting attestation manifest sha256:0430e9ace7e3c279fc4125e111846f2f6465e4055e7b04937abc69faf248a5f6 0.1s done
+#13 exporting manifest list sha256:1da4fab736b051f5c776a045402064615d76d89793186ad195a28663dfa9e7b6
+#13 exporting manifest list sha256:1da4fab736b051f5c776a045402064615d76d89793186ad195a28663dfa9e7b6 0.1s done
+#13 naming to docker.io/library/valkyrie-exporter:dev 0.0s done
+#13 unpacking to docker.io/library/valkyrie-exporter:dev 0.0s done
+#13 DONE 0.3s
+
+#14 resolving provenance for metadata file
+#14 DONE 0.0s
+ Image valkyrie-exporter:dev Built 
+time="2026-12-26T06:10:43Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+ Container valkyrie-exporter Recreate 
+ Container valkyrie-exporter Recreated 
+time="2026-12-26T06:10:56Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+ Container valkyrie-alertmanager Recreate 
+ Container valkyrie-prometheus Recreate 
+ Container valkyrie-alertmanager Recreated 
+ Container valkyrie-prometheus Recreated 
+Prometheus answers on http://127.0.0.1:9090. Alerts are written to <home>/.local/state/valkyrie/monitoring/alerts/alerts.jsonl

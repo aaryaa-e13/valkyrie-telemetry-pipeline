@@ -21,7 +21,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from simulator import cheating
+from simulator import assists, cheating
 from simulator.catalog import CHAMPIONS, ITEMS, TEAMS
 from simulator.config import SimulatorConfig
 from simulator.events import EventType, GameEvent
@@ -164,6 +164,8 @@ def generate_events(cfg: SimulatorConfig, start_time: datetime) -> list[GameEven
         raise ValueError("start_time must be timezone-aware")
     events = [e for match in generate_matches(cfg, start_time) for e in match]
     events.sort(key=lambda e: (e.event_time, e.match_id, e.match_seq))
+    if cfg.event_schema == 2:
+        events = assists.upgrade(events, cfg.seed, cfg.players_per_team)
     return events
 
 

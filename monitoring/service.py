@@ -31,6 +31,7 @@ REPO = Path(__file__).resolve().parent.parent
 UNIT = "valkyrie-sampler.service"
 LOGIN = "monitor"
 SERVICES = ("exporter", "alert-log", "prometheus", "alertmanager")
+FROM_FOLDERS = ("prometheus", "alertmanager")           # they read their settings from the repo
 
 
 class Refused(RuntimeError):
@@ -102,7 +103,11 @@ def up() -> None:
                         "-p", "Restart=always", "-p", "RestartSec=5", "-p", "MemoryMax=128M",
                         "-p", f"WorkingDirectory={REPO}", sys.executable, "-m",
                         "monitoring.sampler", "--state", str(state())], check=True)
-    compose("up", "-d", "--build", "--wait", *SERVICES)
+    compose("up", "-d", "--build", "--wait", *(s for s in SERVICES if s not in FROM_FOLDERS))
+    # Made new each time; what they know is in a volume and stays. A container keeps the folder it
+    # was made with. After a change of branches that folder is gone, and it does not start ("no such
+    # file or directory") or goes on with the old rules (WHAT_BROKE, Phase 5).
+    compose("up", "-d", "--no-deps", "--force-recreate", "--wait", *FROM_FOLDERS)
     print("Prometheus answers on http://127.0.0.1:9090. Alerts are written to "
           f"{folder / 'alerts' / 'alerts.jsonl'}")
 

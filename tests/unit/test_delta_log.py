@@ -23,6 +23,7 @@ from common.delta_log import (
     read_commits,
     table_id,
 )
+from streaming import log_protection
 
 
 def _commit(table: Path, version: int, actions: list[dict[str, Any]]) -> None:
@@ -93,6 +94,21 @@ def test_appended_between_fails_loudly(tmp_path: Path, actions: list[dict],
     _commit(t, 3, actions)
     with pytest.raises(DeltaLogError, match=message):
         appended_between(t, 2, 3)
+
+
+def test_a_commit_is_cut_at_newlines_only(tmp_path: Path) -> None:
+    """Delta writes the smallest and largest text of each file into its log as it is. splitlines()
+    also cuts at these signs: one valid event stopped the job at every start (D5.7)."""
+    odd = "m-2\x85\u2028\u2029\x7f"
+    actions = [{"commitInfo": {}}, {"add": {"path": "a", "stats": json.dumps(
+        {"numRecords": 1, "maxValues": {"match_id": odd}}, ensure_ascii=False)}}]
+    t = tmp_path / "bronze"
+    (t / "_delta_log").mkdir(parents=True)
+    (t / "_delta_log" / f"{0:020d}.json").write_text(
+        "\n".join(json.dumps(a, ensure_ascii=False) for a in actions) + "\n", encoding="utf-8")
+    for read in (read_commit, log_protection.read_actions):
+        assert read(t, 0) == actions
+    assert appended_between(t, -1, 0).rows == 1
 
 
 def test_gap_and_backwards_range_fail(tmp_path: Path) -> None:

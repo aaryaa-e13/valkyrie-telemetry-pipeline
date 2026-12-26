@@ -1,0 +1,108 @@
+mkdir -p data data/status data/lake/gold manifests
+ Image valkyrie-exporter:dev Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 524B done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 795B done
+#2 DONE 0.1s
+
+#3 [internal] load metadata for docker.io/library/python:3.11.18-slim-bookworm
+#3 DONE 0.1s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 499B done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 DONE 0.0s
+
+#6 [1/7] FROM docker.io/library/python:3.11.18-slim-bookworm@sha256:a83ba18aef0f865b1a4a611c2cf460fe446f2795673bbb9fe43be570439e3b39
+#6 resolve docker.io/library/python:3.11.18-slim-bookworm@sha256:a83ba18aef0f865b1a4a611c2cf460fe446f2795673bbb9fe43be570439e3b39 0.1s done
+#6 DONE 0.1s
+
+#5 [internal] load build context
+#5 transferring context: 219.11kB 0.0s done
+#5 DONE 0.1s
+
+#7 [2/7] WORKDIR /app
+#7 CACHED
+
+#8 [3/7] COPY requirements/simulator.txt requirements/warehouse.txt requirements/exporter.txt requirements/
+#8 DONE 0.2s
+
+#9 [4/7] RUN pip install -r requirements/exporter.txt
+#9 3.205 Collecting confluent-kafka==2.16.1 (from -r requirements/simulator.txt (line 2))
+#9 3.564   Downloading confluent_kafka-2.16.1-cp311-cp311-manylinux_2_28_x86_64.whl.metadata (38 kB)
+#9 3.692 Collecting PyYAML==6.0.3 (from -r requirements/simulator.txt (line 3))
+#9 3.709   Downloading pyyaml-6.0.3-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.4 kB)
+#9 4.071 Collecting fastavro==1.14.0 (from -r requirements/simulator.txt (line 5))
+#9 4.090   Downloading fastavro-1.14.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (6.3 kB)
+#9 4.151 Collecting psycopg==3.3.10 (from -r requirements/warehouse.txt (line 4))
+#9 4.169   Downloading psycopg-3.3.10-py3-none-any.whl.metadata (4.3 kB)
+#9 4.604 Collecting psycopg-binary==3.3.10 (from -r requirements/warehouse.txt (line 5))
+#9 4.625   Downloading psycopg_binary-3.3.10-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (2.7 kB)
+#9 4.672 Collecting typing-extensions==4.16.0 (from -r requirements/warehouse.txt (line 6))
+#9 4.690   Downloading typing_extensions-4.16.0-py3-none-any.whl.metadata (3.3 kB)
+#9 4.910 Collecting pyarrow==26.0.1 (from -r requirements/warehouse.txt (line 7))
+#9 4.927   Downloading pyarrow-26.0.1-cp311-cp311-manylinux_2_28_x86_64.whl.metadata (3.0 kB)
+#9 4.973 Collecting prometheus-client==0.27.0 (from -r requirements/exporter.txt (line 6))
+#9 4.990   Downloading prometheus_client-0.27.0-py3-none-any.whl.metadata (2.0 kB)
+#9 5.747 Downloading confluent_kafka-2.16.1-cp311-cp311-manylinux_2_28_x86_64.whl (5.0 MB)
+#9 7.525    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5.0/5.0 MB 2.8 MB/s eta 0:00:00
+#9 7.543 Downloading pyyaml-6.0.3-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (806 kB)
+#9 7.606    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 806.6/806.6 kB 13.9 MB/s eta 0:00:00
+#9 7.624 Downloading fastavro-1.14.0-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (3.8 MB)
+#9 7.903    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3.8/3.8 MB 13.8 MB/s eta 0:00:00
+#9 7.920 Downloading psycopg-3.3.10-py3-none-any.whl (228 kB)
+#9 7.942    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 228.3/228.3 kB 12.7 MB/s eta 0:00:00
+#9 7.960 Downloading psycopg_binary-3.3.10-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (4.0 MB)
+#9 8.283    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.0/4.0 MB 12.7 MB/s eta 0:00:00
+#9 8.302 Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+#9 8.310    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 45.6/45.6 kB 35.0 MB/s eta 0:00:00
+#9 8.327 Downloading pyarrow-26.0.1-cp311-cp311-manylinux_2_28_x86_64.whl (55.0 MB)
+#9 12.29    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 55.0/55.0 MB 13.8 MB/s eta 0:00:00
+#9 12.31 Downloading prometheus_client-0.27.0-py3-none-any.whl (68 kB)
+#9 12.31    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 68.5/68.5 kB 110.5 MB/s eta 0:00:00
+#9 13.11 Installing collected packages: typing-extensions, PyYAML, pyarrow, psycopg-binary, prometheus-client, fastavro, confluent-kafka, psycopg
+#9 18.62 Successfully installed PyYAML-6.0.3 confluent-kafka-2.16.1 fastavro-1.14.0 prometheus-client-0.27.0 psycopg-3.3.10 psycopg-binary-3.3.10 pyarrow-26.0.1 typing-extensions-4.16.0
+#9 18.62 WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv
+#9 DONE 19.3s
+
+#10 [5/7] COPY common/ common/
+#10 DONE 0.2s
+
+#11 [6/7] COPY monitoring/ monitoring/
+#11 DONE 0.2s
+
+#12 [7/7] RUN useradd --uid 1000 --create-home appuser
+#12 DONE 0.7s
+
+#13 exporting to image
+#13 exporting layers
+#13 exporting layers 15.8s done
+#13 exporting manifest sha256:6e2ed2799dd40ddc3f33a15373df623ada8cca3c0b7814a6f6a7b8515b6af8ed 0.1s done
+#13 exporting config sha256:ab7db3a1a19a535d131e87099e170da8d9c6b4c2b07821461ae8fa930f9190f9 0.1s done
+#13 exporting attestation manifest sha256:39dd32741e1a748ba71695156cf6db64ea11f351171f47dcaaae32103418a731 0.1s done
+#13 exporting manifest list sha256:78b2a3e8df44e4e048507ee867f435fd3c7cb0ddf456b4a6b86cab30e7f30841
+#13 exporting manifest list sha256:78b2a3e8df44e4e048507ee867f435fd3c7cb0ddf456b4a6b86cab30e7f30841 0.1s done
+#13 naming to docker.io/library/valkyrie-exporter:dev done
+#13 unpacking to docker.io/library/valkyrie-exporter:dev
+#13 unpacking to docker.io/library/valkyrie-exporter:dev 2.8s done
+#13 DONE 19.0s
+
+#14 resolving provenance for metadata file
+#14 DONE 0.0s
+ Image valkyrie-exporter:dev Built 
+time="2026-12-25T21:13:26Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+ Container valkyrie-exporter Recreate 
+ Container valkyrie-exporter Recreated 
+ Container valkyrie-alert-log Recreate 
+ Container valkyrie-alert-log Recreated 
+time="2026-12-25T21:13:39Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+ Container valkyrie-prometheus Recreate 
+ Container valkyrie-alertmanager Recreate 
+ Container valkyrie-alertmanager Recreated 
+ Container valkyrie-prometheus Recreated 
+Prometheus answers on http://127.0.0.1:9090. Alerts are written to <home>/.local/state/valkyrie/monitoring/alerts/alerts.jsonl

@@ -1302,3 +1302,105 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Checked:** I wrote down when the alarm had to end if this was the reason (10 minutes after the step, 23:56:10 UTC). It ended at 23:55:20. The reason holds, my time was 50 s wrong: what counts is the clone's last "0", noted at 23:45:20, and not the step after it.
 - **Fix: none in the code;** it is a limit in the README (D8.6).
 - **Lesson:** a test in a new folder is not a test in a new world. What has a fixed name is shared.
+
+## Phase 5: Avro and a schema that changes
+
+### One JSON message with a strange year could end the job for good
+- **What happened:** the new test compares the two copies of the quality rules on thousands of odd events. With `"event_time": "+999999-01-01T00:00:00.000Z"` Spark did not answer at all: "long overflow". The function is called *try*_to_timestamp and
+  gives an empty value for bad text, but for this one it raises.
+- **Why that is bad:** the message stays in Kafka. The job ends, starts, reads the same message and ends again. A dead-letter queue does not help when the message never gets that far.
+- **Not new:** the code from before Phase 5 fails in the same way (tried with the old image). No such message has come so far.
+- **Looking for relatives found three more:** a year from 10000 on or before 1 (Python has no such date), the last week of the year 9999 (the job adds 7 days for its search), and a year before 1000 (it reaches Java as "1-01-03"). Each ended the silver job.
+- **Fix:** a time outside the years 1 to 9999 counts as no time where the message is read, so it is a dead letter `bad_event_time`. The search stops at the ends of the calendar, and dates go to Spark as full texts. Five such times are now in the common list of
+  test messages, and go through the whole batch code.
+- **Lesson:** "bad data" in my tests was bad in the ways that I had thought of. Two readers and thousands of random odd values found in one minute what 19 hand-made kinds of damage had not found in four phases.
+
+### "Healthy" meant that the registry could read, not that it could write
+- **What happened:** the first full run of `make smoke-avro` ended in its first step. Docker called the new registry healthy, and one second later it refused our schema: "500: Error while forwarding the request to the master".
+- **Why:** a registry can be several copies, and only the elected master writes. Ours is alone, but it still holds that election after it starts to answer. Our health check asks for the list of schemas, and that answer comes too early.
+- **Nothing was lost:** no message had been sent. The same gap is in `make registry-up`; there it ends with an error, and the second try works.
+- **Fix:** the health check asks the registry's own `/master_available` for `true`. That holds only when it has read all its schemas and may write.
+- **How we know that the check can fail:** Karapace has a setting for a copy that may never become the master. Such a registry answers questions and refuses every write, for good. The old check called it healthy after 10 seconds, the new one never does (`tests/registry/test_health_check.py`, also on GitHub).
+- **Checked:** five fresh starts of `make registry-up`, each registering at once: no error. Before, two of the starts of that day had failed.
+- **Lesson:** a health check must ask for what you are about to do.
+
+### A new test needed five starts, and two of its four stops were faults outside the test
+`make smoke-avro` had 30 tests of its own with a stand-in for Kafka, registry and job, all green. On the real thing it stopped four times before it passed:
+
+1. **The registry could not write yet** (above).
+2. **My order was wrong:** the run with damaged messages came first. One of the damages is "a good event under the other version's number", and that version was not registered yet. The simulator refused, as it should.
+3. **The kill came too late:** the test waited for version 2 among the dead letters, about 50 s, and the sending takes 47. The test noticed that itself and did not count the kill. It now watches bronze, where version 2 shows up after 17 s.
+4. **Verify had stopped looking at one place.** For a run with an unknown number it said "R10c: not checkable, the job did not know the number yet". But those 12 messages were damaged on purpose, with a number that nobody ever registered. It now tells "learned later" from "never registered", and finds
+   all 31 planted damages.
+
+- **Lesson:** the fourth is the dangerous one. "Not checkable" is not red, and nobody reads it twice. The smoke test caught it only because it names the rules that must say PASS, and takes nothing else.
+
+### One valid event could stop the job for good, because of an invisible sign (found in the mentor's review)
+- **What happened:** an event with the match id `"m-2\u2028"` went through the job as it should. Every later start ended with `JSONDecodeError`. `make warehouse-load` failed too, and the monitoring lost its numbers of the lake.
+- **Why:** Delta notes the smallest and the largest text of every file in its log, one JSON object per line. We cut that log into lines with Python's `splitlines()`. It also cuts at U+0085, U+2028 and U+2029, signs that may stand in JSON as they are. So one line became two
+  halves, and neither is JSON.
+- **Since when:** since Phase 2. Nobody noticed, because the simulator sends no such sign.
+- **Fix:** `split("\n")`, in both places that read Delta's log (D5.7).
+- **Checked:** a unit test with those signs, and the test with 1,500 odd messages, which holds such a text in each of its two files. With `splitlines()` back both are red.
+- **Lesson:** "lines" means something else in Python than in the file's format. And a job that runs well can still be unable to start again: test the second start, not only the first.
+
+### Two events in one message: the second vanished without a trace (found in the mentor's review)
+- **What happened:** for a message `{A}{B}`, A was stored and B was gone: no dead letter, no count, no warning. The same with a line ending or a comma between them, or with any text behind A.
+- **Why:** Spark's JSON functions read the first object and never look at the rest. Our rule `not_json` asked "is there an object?" and not "is that all?".
+- **Why that is the worst kind of fault here:** everything else in this project ends in a count that verify can compare. This one was in no count.
+- **Fix:** under rules version 3 such a message is `not_json`, whole, with its text (D5.7). While testing the mentor's check I found a message that passed it, `{A}]{B}`, so there is a second check beside it.
+- **Lesson:** a reader that succeeds has not said that it read everything.
+
+### A number in the message's envelope could stop the job for good (found in the mentor's review)
+- **What happened:** Kafka accepted a message with the timestamp -(2^62). Spark's Kafka source ended with "long overflow", at every start again. The message itself was fine.
+- **Why:** Kafka keeps the time in milliseconds and Spark in microseconds. Times 1,000, the number does not fit any more. That happens inside Spark, before our code and our dead letters.
+- **Fix:** the topic refuses it at the door: a timestamp over 10 years back is not taken (D5.7). Set once on the live topic on 2026-12-25, and `make up` sets it on every other.
+- **Checked:** on the real broker (`tests/registry/test_topic_limits.py`): without the limit the message is taken, with it the sender gets `INVALID_TIMESTAMP`. Today's messages and nine years old ones still pass.
+- **Lesson:** a dead-letter queue protects only from what gets as far as our code. What stands before it needs a limit of its own.
+
+### `make monitor-up` failed after a change of branches
+- **What happened:** "error mounting ... to rootfs at /etc/prometheus: no such file or directory". The folder was there.
+- **Why:** a container keeps the folder it was made with. `~/valkyrie` had been on `main` for a while, where `monitoring/` does not exist, and git makes a new folder when it comes back. The stopped container still pointed at the old one.
+- **Nothing was lost:** Prometheus' numbers lie in a volume, and yesterday's values were there.
+- **Fix:** `make monitor-up` makes these two containers new each time (D5.7).
+- **Lesson:** a container remembers folders, not paths.
+
+### Three tries for the Spark image, and all three asked the same server
+- **What happened:** on GitHub, machine 2 of 11 could not build the Spark image (run 51820166922; machine 3 the day before). All three tries failed.
+- **Why:** `repo1.maven.org` sometimes answers 404 for a file that exists, for a minute or more. The mentor saw it on his machine. That it was the reason on GitHub too is likely, not proven. Three tries against the same server within two minutes are nearly one try.
+- **Fix:** `docker/spark/fetch_jars.sh` asks three copies of Maven Central, one after the other, each time with an empty folder (D5.7). The three tries around it stay (D10.4).
+- **Why other servers are no risk for the content:** each jar must have the checksum in `jars.sha256`, wherever it came from.
+- **Checked:** a whole image was built with a first server that has nothing. All four packages came from the second server, 14 of 14 jars match `jars.sha256`, and all 301 files in Spark's jar folder are the same as before. Google's copy alone has all 14 too. `tests/unit/test_fetch_jars.py` is red with the old script.
+- **Lesson:** a second try helps only if something is different in it.
+
+### `make smoke-recreate` could not begin with Avro (found in the live run)
+- **What happened:** the test stopped after 7 seconds, before any message: "game_event_v1.avsc is not registered for topic 'game-events-p4-recreate'".
+- **Why:** this test deletes and makes a topic of its own. `make registry-up` registers the schemas for the live topic only. The simulator did its job and refused. The alert test `TopicRecreated` uses the same function and had the same fault.
+- **Why nobody saw it before:** the unit tests put a stand-in in the place of the simulator, and the real test had not run since the sender switched to Avro.
+- **Fix:** the test registers the schemas for its own topic before it sends.
+- **Lesson:** after a change of the format, every test that has its own topic must run once for real.
+
+### A setting for the simulator changed a unit test (found by the fresh clone)
+- **What happened:** in a new clone, after `make up`, one of 1,979 unit tests was red. In the folder where the change was made all were green.
+- **Why:** `.env` of a new clone says `SIM_EVENT_SCHEMA=2`. The Makefile hands this to everything it starts, so to the tests too, and the example file `bad_run.json` was built with it. The other folder had an older `.env` without that line.
+- **Fix:** the example is built from its settings file alone, never from the environment.
+- **Lesson:** a change of `.env.example` is only tested in a folder that has the new `.env`.
+
+### Tests with a tight clock were red on a busy laptop (found in the mentor's review, M10)
+- **What happened:** the tests of a command's time limit allowed 3 to 6 s. Under load one of nine runs was red, with nothing wrong in the code.
+- **Why so tight:** the child that nobody may wait for slept only 12 s, so the limit had to be far below that.
+- **Fix:** the child sleeps 60 s, and the tests allow 20 s. With the old code they are still red: it takes 60 s.
+- **Lesson:** a test on time needs a wide gap between "right" and "wrong". Make the wrong way slower, not the right way stricter.
+
+### `make optimize` had refused for three days, and nobody knew (found after the live run)
+- **What happened:** `make optimize` ended after 3 s: "data/lake must be a copy under data/, not the live lake". So did `vacuum-dry`, `vacuum`, `log-protect` and `log-check`. Nothing was damaged: they refuse before they start.
+- **Why:** Phase 6 gave the variable `LAKE` a default, for the warehouse commands. The maintenance commands read the same variable, and for them any value means "a copy".
+- **Fix:** the warehouse has a variable of its own. `tests/unit/test_makefile_lake.py` asks `make` what it would run.
+- **Lesson:** a command that nobody runs is only as good as its last test. In a Makefile every variable belongs to all commands.
+
+### `make optimize` did its work and still ended with an error (found on the live tables)
+- **What happened:** the files were joined after 3 minutes. Then a check reads every old version. After one hour the command gave up: "timed out after 3600s". Its two locks stayed, so the job could not start, and the alert `StaleLease` fired, rightly.
+- **Why:** the check opens every file again for every version. In Phase 3 that were 556 versions and 54 minutes; now 2,046 versions and 640,000 file reads. The limit of one hour was never far away.
+- **What helped:** the same question with every file opened once: 20 seconds, no version with a difference. The check in the container went on for four hours in all and said the same. Only then were the locks released.
+- **Not fixed yet:** the new check is the first step of the speed tests (10b). Until then `make optimize` and `make vacuum` on the live lake end like this.
+- **Lesson:** a check whose time grows with the age of the lake needs a limit that somebody looks at, or another way to ask.

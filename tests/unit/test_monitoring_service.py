@@ -32,6 +32,24 @@ def test_the_commands_start_every_container_of_the_profile():
     assert set(OURS) == {*service.SERVICES, "grafana"}
 
 
+def test_what_reads_its_settings_from_the_repo_is_made_new_at_every_start(tmp_path, monkeypatch):
+    """After a change of branches the old container's folder is gone (D5.7). Its volume stays."""
+    ours = {n for n in service.SERVICES for v in OURS[n].get("volumes", [])
+            if isinstance(v, str) and v.startswith("./monitoring")}
+    assert set(service.FROM_FOLDERS) == ours
+    monkeypatch.setenv("VALKYRIE_STATE", str(tmp_path))
+    monkeypatch.setattr(service, "login", lambda: None)
+    monkeypatch.setattr(service, "systemctl", lambda *a: "active")
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(service, "compose", lambda *a: calls.append(a))
+    service.up()
+    new = [c for c in calls if "--force-recreate" in c]
+    assert len(new) == 1 and "--no-deps" in new[0] and ours <= set(new[0])
+    assert {s for c in calls for s in c if s in service.SERVICES} == set(service.SERVICES)
+    assert not any({"-v", "--volumes", "-V", "--renew-anon-volumes", "down", "rm"} & set(c)
+                   for c in calls)
+
+
 @pytest.mark.parametrize("name", OURS)
 def test_ports_are_open_on_this_laptop_only(name):
     for port in OURS[name].get("ports", []):

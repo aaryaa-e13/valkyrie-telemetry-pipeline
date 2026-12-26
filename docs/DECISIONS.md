@@ -4601,3 +4601,126 @@ its own evidence, it fired within its waiting time plus 60 s, it cleared after t
 - **Checked by a prediction:** if that is the reason, it clears by itself 10 minutes after the last step, at 23:56:10 UTC. It ended at 23:55:20. The reason holds, my time was 50 s wrong: what counts is the clone's last "0", noted at 23:45:20, and not the step after it.
 - **Not changed.** Only somebody who starts the monitoring from a second folder sees this. A name of its own per folder would allow two Prometheus on the same port. It stands in the README's limits.
 - **`make monitor-status` can show an alert that is over,** for up to 5 minutes after a restart of Prometheus, because it reads the last known value.
+
+## Phase 5: Avro, a schema registry, and a schema that changes
+
+### D5.1 Slice 5.0a: what the review of Phase 8 asked for (2026-12-25)
+- **Kafka and Spark's page answer on this laptop only.** Their ports are bound to 127.0.0.1. Before, anybody in the same network could write into the topic. Kafka's container was made new once for this; its volume stayed. The topic's
+  ID, all offsets and the settings are the same before and after. From WSL's own network address both ports refuse.
+- **A lease's owner that has ended but is not cleared away counts as gone.** Such a process (a "zombie") still has its number, so `make replay` thought its owner was alive and refused for ever. Its state is now read as well.
+- **Three alert rules got a test at their edge.** The mentor broke 26 rules and 3 stayed green: both leases held at once; 2 late rows for 19 on time; `valkyrie:released` at 1,799, 1,800 and 1,801 s. With each rule broken on purpose, its test is red.
+- **Gold's container has ended either way.** Newer Docker versions pass the stop signal on, so our own rule never gets its turn. The test accepts both ways, and a third case with SIGKILL holds only through our rule.
+- **`make venv` updates a folder that has an environment** (`uv venv --allow-existing`, all three).
+- **"Recovers" has a better question, for the next run only:** the oldest message waits at most 30 s again, within 180 s of the restart. Measured first, on last night's 318 moments without a kill: the new question misses none, the old
+  one 3.1 %. The three kills of that night would have needed 94.8, 89.2 and 95.2 s. That night's result stays "missed".
+
+### D5.2 Slice 5.0b: the job's memory, three hours side by side (2026-12-25)
+- **The question:** the job had reached 2.891 of its 3 GiB (D8.5), and Avro needs room. The line: highest value under 2.7 GiB, batches at most 10 % slower.
+- **How it was measured** (`bench/memory_hour.py`): two jobs at a time read the same messages for an hour, each into its own copy of the real lake, and differ in one setting. The expected number was written down before each hour.
+
+  | Setting | Highest | Expected |
+  |---|---|---|
+  | heap 1536m (before) | 2.962 GiB | 2.85 |
+  | heap 1280m | 2.735 GiB | 2.64 |
+  | heap 1280m, `MALLOC_ARENA_MAX=2` | 2.206 GiB | 2.50 |
+  | the same and `-XX:TrimNativeHeapInterval=10000` | 2.172 GiB | 2.40 |
+  | heap 1280m, new Avro code and Avro messages | 2.829 GiB | 2.78 |
+  | **heap 1280m, `MALLOC_ARENA_MAX=2`, Avro (now)** | **2.352 GiB** | 2.25 |
+
+- **Decision: heap 1280m and `MALLOC_ARENA_MAX=2`.** The limit stays 3 GiB and the budget line 8.6.
+- **Why the second setting does so much:** the C library gives threads memory from up to 64 pools (arenas) here, and what is freed stays in its pool. The job has about 500 threads. The memory that Java itself does not count went from about 600 MiB to 86.
+- **The price:** silver's middle batch 1.5 % slower through the heap and 2.9 % through the arenas, so about 4.5 % together.
+- **Not taken: the trim setting.** 0.03 GiB more is not worth one more setting to explain. A limit of 3.5 GiB was the fallback, and is not needed.
+- **Only the two jobs of one hour may be compared.** In hour 2 the same job's middle batch took 21.4 s in one quarter and 16.0 s in another, and the job beside it did the same: that is the laptop.
+
+### D5.3 Slice 5.1: the registry, and how an event lies in Kafka (2026-12-25)
+- **Karapace 6.2.4** (Apache licence, 114 to 128 MiB here) in place of Confluent's registry. It speaks the same protocol, so a change back is one image. It runs only while something is sent or the job starts, and keeps its schemas in Kafka.
+- **An Avro message is: a zero byte, the schema's number (4 bytes), the event.** JSON never starts with a zero byte, so both can lie in the same topic, and no old message has to be converted. The simulator sends Avro unless told otherwise.
+- **git holds the schemas** (`common/schemas`), and only `python -m common.registry register` puts them into the registry. The simulator asks for a number and registers nothing: a producer that registers what it sends would make the rule worthless.
+- **The rule is FULL_TRANSITIVE:** every version can read what every other one wrote, because old and new messages lie mixed for as long as Kafka keeps them. The price: only optional fields can come or go.
+- **What the events are does not depend on the format.** The same seed gives the same events, checked byte by byte.
+- **Healthy means that it can write.** The health check asks the registry's `/master_available` for `true`. Before, it asked for the list of schemas, and that answer comes seconds too early (WHAT_BROKE). `make registry-up` and the job on GitHub wait for nothing else.
+
+### D5.4 Slice 5.2: the job reads both, and a number it does not know can be healed (2026-12-25)
+- **The job asks the registry once, when it starts,** and keeps number, schema and fingerprint in a file beside its checkpoint. While it runs it needs no registry, and a dead one never stops it. Without an answer at its start it goes on with
+  the file.
+- **A number whose schema is another one now is refused** (exit 2, nothing written). That happens when a registry loses its memory and gives the numbers anew. Reading on would give wrong values without any error.
+- **An unknown number is a dead letter, `unknown_schema_id`,** with its bytes. After a restart that knows the number, `make replay` reads it again and puts the event where its watermark says. So the right order is: register, restart the job, then
+  send. The wrong order costs a replay and loses nothing.
+- **Bytes that are not what their number says are `bad_avro`.** Avro has no checksum: cut or strange bytes can still give an "event". So the job writes each event back into bytes and compares. A message that says "a text of 2 GB follows"
+  must not take that memory: the library's limits stand at 1 MiB.
+- **Bronze keeps the bytes and the number, and the event as JSON text in `raw_value`.** Everything after bronze goes on reading JSON. Four new columns: `assists`, `raw_bytes`, `schema_id` and `decode_error`. The plan had two; without the last one nobody could tell "unknown number" from "broken" later.
+- **Verify reads the bytes with another library** (fastavro, not Spark's) and compares every event of the run: rule R16.
+
+### D5.5 Slice 5.3: rules version 3, what the warehouse cannot hold (2026-12-25)
+- **One new last rule, `not_storable`:** a NUL character in a text, a key over 200 characters, gold over 10^12. Before, such an event passed every check, and then the warehouse's loader refused the whole load (D6.2, F3).
+  Now one event waits as a dead letter, and the rest is loaded.
+- **The fourth value, a time outside the years 1 to 9999, is `bad_event_time`, and under every rules version.** The plan had it in the new rule. But the tests showed that such a message does not reach any rule: it ends the job (WHAT_BROKE). So it is refused where the
+  message is read, the same for JSON and Avro.
+- **It is the last rule,** so a message that was refused before keeps its old reason.
+- **For new messages only.** The live job stays on version 1 until the owner changes it (`QUALITY_RULES_VERSION`). The loader keeps its own check: events accepted under the old rules are still there.
+- **The limits stand in two files,** the job's and the loader's, because neither may import the other. A test compares them.
+
+### D5.6 Slice 5.4: version 2, `assists` (2026-12-25)
+- **`kill` gets `assists`: how many players helped.** Optional and empty by default, so version 1 stays readable and an old reader is not disturbed.
+- **It goes to silver and no further.** The warehouse's loader names the column that it does not know and goes on.
+- **Version 2 events need rules version 3.** Under versions 1 and 2 the old rule `unsupported_schema_version` refuses them, as it should.
+- **A chaos round over the switch, for the live step** (`make chaos E2E_ARGS="--round 7"`): version 1 first, version 2 from the first start after its end, ten kills across both. It does not begin when the job's rules refuse version 2, and it fails when no kill came after the
+  switch. Every Avro run in a chaos round must also pass R16. Tried with the stand-ins only; the first real run belongs to slice 5.6.
+
+### D5.7 What the mentor's review of Phase 5 changed (2026-12-25)
+The mentor sent 59,000 odd messages through the code. Three older faults stopped the job for good or lost an event (WHAT_BROKE). These are the decisions behind the fixes.
+
+- **Delta's log is cut at `\n` only,** in both places that read it. Python's `splitlines()` also cuts at U+0085, U+2028 and U+2029, and Delta writes texts from the events into its log as they are. All other uses of `splitlines()` were looked at: they read Docker's
+  output, `.env`, Spark's own offsets or error texts, and our log lines are plain ASCII. None of them reads a text from an event as data.
+- **Rules version 3: a message is exactly one JSON object, or it is `not_json`.** Spark reads the first object and does not look further. The mentor's check puts the message into brackets and counts: `[{A}]` has one element. One case got past it: `{A}]{B}` closes our
+  bracket early and still counts as one. So a second array must have one more element behind the message. No text can pass both and hide something.
+- **Such a dead letter gives no event at all:** all its fields are empty and its key is the Kafka offset. With the id of A as its key, a later valid copy of A would mark the only trace of B as solved. The whole text stays in `raw_value`. Verify learns from the dead
+  letter which messages these are, and rule R11 judges the decision itself.
+- **Also in version 3: `\z` in place of `$`** for patch and player id. `$` lets one line ending pass at the very end, and gold would show two patches that look the same.
+- **Versions 1 and 2 keep their verdicts.** What was accepted stays accepted, also in a rebuild.
+- **The topic refuses a message whose timestamp is over 10 years back** (`message.timestamp.before.max.ms`). Kafka takes any number, and Spark's own Kafka source stops on one like -(2^62) before our code sees it. `make up` gives the limit to a new topic and to one that is
+  there already. Too far ahead was never possible: Kafka's default is one hour.
+- **Verify has a JSON reader of its own now, 120 lines.** Python's `json` differs from Spark's reader in both directions: it takes NaN, refuses 'single quotes', and ends with an error on 1,000 brackets or 5,000 digits. The new one was compared with Spark on 11,000 odd texts.
+  Under version 3 both say the same, down to every reason. Under 1 and 2 one difference is known and written in the file: broken JSON inside a text field.
+- **`make monitor-up` makes the containers of Prometheus and Alertmanager new each time,** `make grafana-up` the one of Grafana. They keep the folder they were made with, and a change of branches takes it away. The numbers lie in a volume and stay. The price: some seconds
+  without a look at every start.
+- **At exactly 1,800 s the number `valkyrie:released` says "in time",** as the alert and the judge do. Before, the panel said "too late" one second earlier than the alert.
+- **One class of Spark may only log errors** (`AvroSerializer`). It wrote the same harmless warning over 4,000 times an hour, and the job's log was six times as long.
+- **The jars of the Spark image come from one of three servers:** `repo1.maven.org`, `repo.maven.apache.org`, and Google's copy of Maven Central. The next one is asked only if the one before does not have everything. `jars.sha256` decides whether a jar is the right one, not the
+  server. Before, a jar that Maven Central did not have was also looked for at `repos.spark-packages.org`; now it is not.
+- **The check for "one message, one object" runs once per message.** As a part of every rule it doubled the time of the rules. Now version 3 needs 9.0 s for 400,000 messages, version 2 needs 7.0.
+- **A permanent test,** `tests/spark/test_odd_messages.py`: 1,500 odd messages from a fixed seed, JSON and Avro, through bronze and silver in two starts, then verify and gold. Every message must end in exactly one place.
+
+### D5.8 Slice 5.6: Avro on the live tables (2026-12-25)
+- **The order was: backup, registry, job, sender.** The registry had versions 1 and 2 before the job started, so the job knew both numbers before the first Avro message came. The seven runs, the replay, gold and verify were rehearsed on a topic of their own; the chaos round, Kafka's stop and the warehouse were not. The expected numbers were written
+  down before that.
+- **Old rows did not change.** Bronze got four columns, the dead letters two, silver and late one (`assists`), all empty in old rows. The same 25,897 messages, 23,078 rows in silver, 1,745 late and 1,200 dead letters were there after the start, and all 4,559 data files.
+  At the very end, after every test, all 5,560 data files of the backup were still in the lake, byte for byte.
+- **The live job judges by rules version 3** since 21:15 UTC on 25 December. Older messages keep their verdict.
+- **Seven runs, 1,701 messages,** as planned: versions 1 and 2, 44 of them damaged on purpose. All 1,628 events are in silver or late exactly once, 29 duplicates were dropped, and the 44 damaged messages are dead letters, each with the reason that the plan named.
+- **While two runs were being sent, the registry got a SIGKILL and Kafka was away for 33 s.** The job read on, without a new start.
+- **Chaos round 7:** ten SIGKILLs in one run, six under version 1 and four under version 2. 544 messages, 515 of 515 events, none twice, verify PASS for all three parts. Version 2 began before start 7; the plan had guessed stop 4 to 6. Two kills hit the start-up phase, where
+  the round wishes for four; it only reports that.
+- **A replay of the 24 messages with an unknown number heals nothing,** as planned: these numbers never existed. All 24 stay open, and no table changed.
+- **Gold and the warehouse** know nothing of `assists`: the loader names the two columns and goes on. Gold run 33, load 13, build 21, compare equal, released.
+- **Memory:** the job at most 2.08 GiB, the registry 0.12.
+- **The smoke tests of the final gate, on the live topic:** 11 of 13 runs passed at the first try, one at the second, one gave no verdict. In all 2,903 messages went into the live topic.
+  - `smoke-recreate` could not begin: it did not register the schemas for its own topic (WHAT_BROKE). Fixed, run once more, passed.
+  - **`smoke-late` said "not checkable".** Its 253 events are all there, none twice. The test may judge the sorting of late events only when every event reached its batch within 60 s, and one needed 61.7 s. That is no accident: a silver batch now
+    takes 19.4 s, so the test had 17 of them, against 26 and 20 in Phase 4 (longest waits 52.2 and 49.7 s). The next points say what was found out since.
+- **Alerts:** `DeadLetters`, `ManyLateEvents`, `DataNotFresh` and `JobDown` fired where a test sends bad or late events or kills the job, and cleared. **`DiskLow` fired by itself, and it was right:** for one reading of 15 s C: had 9.5 GB free, then 12.2 again. Something in
+  Windows took 2.7 GB for a moment; it is not known what. Nothing was damaged. The script of the live run did not look at the alerts between the tests; the next one should.
+- **From here on the pair is: rules version 3 and event version 2.** Both stand in `.env.example`, so `make up` in a new clone sets them. Without a `.env` the old pair stays the default: a person who updates decides alone. Four smoke tests need the old pair and set it in the
+  Makefile. The alternative was new test data for them; that would change tests that Phases 3 and 4 were accepted with.
+- **There is no way back to the code before Phase 5.** It makes a dead letter of every Avro message (the mentor tried it). The live folder `~/valkyrie` stays on a commit that has Phase 5.
+- **Final gate:** the whole Spark suite once (29 files, 326 tests), 167 warehouse tests, the registry, alert and DAG tests at `cb3c207`; `make smoke-avro` at `29f8166`; lint and 2,004 unit tests in two time zones at `c02850f`. Outputs: `docs/evidence/phase5/`.
+- **A fresh clone found one red unit test, and it is repaired.** The new `.env` says event version 2, the Makefile hands that to the tests, and one example file was then built differently. Nothing that the pipeline runs was touched. Then a new clone of `c02850f` was green: 15 of 15 steps, 2,004 unit tests.
+- **`make optimize` on the live tables (26 December).** It had refused since Phase 6, because the Makefile passed the live lake as if it were a copy; so did four other commands (WHAT_BROKE). With a checked backup first: silver 748 live files became 22, the control table 759 became 1, and all rows are equal, value by value.
+  - **Its last check needs four hours now.** It opens every file again for each of 2,046 old versions. The command gives it one hour, so it ended with an error and left its two locks. The check went on in its container and found no difference. Then the owner had the locks released.
+  - The same question with every file opened once takes 20 seconds. That check is the first step of the speed tests (10b). Until then, `make optimize` on the live lake cannot end green.
+- **`smoke-late` once more, after that.** PASS: 246 of 246 events, none twice, verify PASS. The longest wait was 57.1 s, so it is still close to the limit of 60.
+  - **The middle silver batch took 13.9 s instead of 19.0,** 21 batches instead of 17. Batches with late events went from 19.7 to 14.0 s, those without from 19.7 to 15.7 s (measured from one batch to the next).
+  - **By the rule fixed before the run (14 s or less) the many small files were the reason.** The forecast, 16 to 19 s, was wrong. Three things keep this from being a proof: it is one run each; the PC was restarted between them; and the code before Phase 5 took only 13 s with the
+    same number of files. The speed tests (10b) must measure it.
+- **Not shown:** Avro over days; a registry with more than one copy; a sender that is not ours.

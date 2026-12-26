@@ -21,19 +21,27 @@
 # Maven coordinate (group:artifact:version) from Ivy's cache; jars_lock.py uses
 # the add lines, delta_compat_check C2 checks both.
 #
+# Servers: repo1.maven.org sometimes answers 404 for a file that exists, for a minute or more. So
+# each try asks another copy of Maven Central, with an empty Ivy folder (docs/WHAT_BROKE.md, Phase 5).
+#
 # Integrity: Ivy does NOT verify .sha1/.md5 checksums here (tested in slice 1,
 # docs/DECISIONS.md D2.1). Every added jar is instead checked against the
 # committed SHA-256 lock (docker/spark/jars.sha256) after all fetches.
 
 set -euo pipefail
 
+SERVERS=(
+  https://repo1.maven.org/maven2/
+  https://repo.maven.apache.org/maven2/
+  https://maven-central.storage-download.googleapis.com/maven2/
+)
+
 COORD="${1:?maven coordinate required}"
 LIST_NAME="${2:?list name required (e.g. kafka, delta)}"
 EXCLUDES="${3:-}"
-LIST_DIR="/opt/valkyrie"
+LIST_DIR="${JARS_LIST_DIR:-/opt/valkyrie}"   # another folder only in the unit tests
 LIST_FILE="${LIST_DIR}/jars-${LIST_NAME}.txt"
 SPARK_HOME="$(python -c 'import os, pyspark; print(os.path.dirname(pyspark.__file__))')"
-IVY_DIR="$(mktemp -d)"
 NOOP="$(mktemp --suffix=.py)"
 echo 'pass' > "$NOOP"
 
@@ -48,10 +56,24 @@ mkdir -p "$LIST_DIR"
   echo "# excluded:   ${EXCLUDES:-none}"
 } > "$LIST_FILE"
 
-echo "resolving ${COORD} into ${IVY_DIR} (excluded: ${EXCLUDES:-none})"
-"$SPARK_HOME/bin/spark-submit" --master 'local[1]' \
-  --conf "spark.jars.ivy=${IVY_DIR}" --packages "$COORD" "${EXCLUDE_ARGS[@]}" \
-  "$NOOP" > /dev/null
+IVY_DIR=""
+for server in "${SERVERS[@]}"; do
+  try_dir="$(mktemp -d)"
+  echo "resolving ${COORD} from ${server} into ${try_dir} (excluded: ${EXCLUDES:-none})"
+  # Spark asks this server in place of Maven Central and of its own package server.
+  if DEFAULT_ARTIFACT_REPOSITORY="$server" "$SPARK_HOME/bin/spark-submit" --master 'local[1]' \
+      --conf "spark.jars.ivy=${try_dir}" --packages "$COORD" "${EXCLUDE_ARGS[@]}" \
+      "$NOOP" > /dev/null; then
+    IVY_DIR="$try_dir"
+    break
+  fi
+  echo "WARNING: ${COORD} did not resolve from ${server}" >&2
+  rm -rf "$try_dir"
+done
+if [[ -z "$IVY_DIR" ]]; then
+  echo "ERROR: none of the ${#SERVERS[@]} servers has all of ${COORD}" >&2
+  exit 1
+fi
 
 echo "resolved jars:"
 for jar in "$IVY_DIR"/jars/*.jar; do

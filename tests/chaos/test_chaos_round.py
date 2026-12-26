@@ -6,11 +6,13 @@ halts there, or FAILs in the judging, and that the job is never started again af
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from common.manifest_reader import Wire
 from e2e import chaos
 from e2e import chaos_plan as plan
 from e2e.orchestrator import EXIT_PASS, EXIT_SETUP, EXIT_VERIFY, Abort
@@ -43,11 +45,40 @@ def test_a_good_round_passes(n: int) -> None:
         assert ops.starts == 12 and ops.gold_on == seeds[3]       # phase 1, ten stops, the last
         assert ops.sent_while_up == []                            # everything sent while down
         assert ev["pair"]["checks"]["resolved"] == {"silver": 4, "late": 0}
+    elif n == 7:
+        assert names == ["version 1", "version 2", "smoke-config run 2"]
+        assert ops.backgrounds == [(seeds[0], ("--event-schema", "1"), False),
+                                   (seeds[1], ("--event-schema", "2"), False)]
+        assert ops.starts == 11 and ops.gold_on == seeds[2]
+        assert 1 < ev["version_2_from_stop"] <= plan.STOPS       # kills on both sides of it
     else:
         assert names == ["long run", "smoke-config run 1"]
         assert ops.starts == 11 and ops.gold_on == seeds[1]
         assert ops.background == (plan.CHAOS_CONFIG, seeds[0],
                                   plan.BACKFILL_ARGS if n == 4 else ())
+
+
+def test_the_switch_does_not_begin_when_the_rules_refuse_version_2() -> None:
+    ops = FakeOps(rules_version=2)
+    with pytest.raises(Abort, match="QUALITY_RULES_VERSION=3") as no:
+        chaos.play(plan.ROUNDS[7], ops, {"round": 7, "seed": 0, "stops": []})
+    assert no.value.code == EXIT_SETUP and ops.starts == 0 and ops.kafka == []
+
+
+def test_a_switch_that_no_kill_follows_is_a_problem() -> None:
+    code, ev, ops = play(7, long_run_s=1e5)
+    assert code == EXIT_VERIFY and any("no kill came after" in p for p in ev["problems"])
+    assert len(ops.backgrounds) == 1
+
+
+def test_an_avro_run_must_have_its_bytes_checked() -> None:
+    ops, ev = FakeOps(), {"stops": []}
+    wire = Wire("avro", 1, 1, "f", None, None)
+    m = replace(ops.manifest(5, 0, 0), wire=wire)
+    chaos.judge_data(ops, ev, [("version 1", m)])
+    assert ev["runs"][0]["must_also"] == ["R16"]
+    chaos.judge_data(ops, ev, [("old", replace(m, wire=None))])
+    assert "must_also" not in ev["runs"][0]
 
 
 def test_the_stops_happen_at_the_drawn_moments() -> None:

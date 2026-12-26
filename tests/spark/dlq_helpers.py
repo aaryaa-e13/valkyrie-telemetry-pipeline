@@ -44,14 +44,15 @@ Msg = tuple[int, "dict[str, Any] | str"]          # (offset, event dict or raw t
 
 def bronze(spark: SparkSession, msgs: list[Msg], kafka_delay_s: int = 1) -> DataFrame:
     """Bronze rows (to_raw_rows) for these messages, partition 0; Kafka time = event_time
-    + kafka_delay_s when the event has a parseable time, else T0."""
+    + kafka_delay_s when the event has a parseable time of this age, else T0."""
     data = []
     for off, m in msgs:
         when = T0
         if isinstance(m, dict) and isinstance(m.get("event_time"), str):
             with contextlib.suppress(ValueError):
-                when = datetime.strptime(m["event_time"], "%Y-%m-%dT%H:%M:%S.%fZ").replace(
+                told = datetime.strptime(m["event_time"], "%Y-%m-%dT%H:%M:%S.%fZ").replace(
                     tzinfo=UTC)
+                when = told if 1970 <= told.year < 3000 else T0
         data.append((b"m-1", raw(m), TOPIC, 0, off, when + timedelta(seconds=kafka_delay_s)))
     return to_raw_rows(spark.createDataFrame(data, KAFKA_SCHEMA))
 

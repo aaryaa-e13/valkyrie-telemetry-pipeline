@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +11,8 @@ import pytest
 import yaml
 
 from e2e import smoke_alerts as sa
+from simulator.config import load_config
+from simulator.main import prepare_run
 
 ROOT = Path(__file__).resolve().parents[2]
 START = 1_800_000_000.0
@@ -138,6 +140,24 @@ def test_every_alert_has_a_point_or_is_named_as_not_proven():
     for name, p in sa.POINTS.items():                      # the wait is at least the rule's `for`
         assert p.waits >= float(alerts[name].removesuffix("s")), name
         assert p.companions < set(alerts)
+
+
+def test_the_late_fault_clears_its_rule_by_far_on_paper():
+    """ManyLateEvents asks for 10 %. For 300 seeds: the plan as the simulator makes it."""
+    now, shares, most = datetime(2026, 12, 25, 12, tzinfo=UTC), [], 0
+    for seed in range(300):
+        plans = []
+        for matches, start in ((sa.GOOD_CLOCK_MATCHES, None),
+                               (sa.SLOW_CLOCK_MATCHES, now - timedelta(seconds=sa.SLOW_BY_S))):
+            cfg = load_config(ROOT / "simulator/config.soak.yaml", overrides={
+                "seed": seed, "num_matches": matches,
+                "start_time": start and start.isoformat()}, env={})
+            plans.append([p.event.event_time for p in prepare_run(cfg, now=now)[1]])
+        good, slow = plans
+        assert max(slow) < max(good) - timedelta(seconds=60 + 300)      # the watermark, and room
+        shares.append(len(slow) / (len(good) + len(slow)))
+        most = max(most, len(good) + len(slow))
+    assert min(shares) > 0.38 and most <= 200
 
 
 # --- NotReleased: the wrong row has to be found, not only something red

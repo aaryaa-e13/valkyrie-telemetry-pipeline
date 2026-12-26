@@ -43,6 +43,7 @@ KILL, TERM = "KILL", "TERM"
 RUNNING_DELAY_S = (0.0, 60.0)
 STARTUP_DELAY_S = (1.0, 40.0)
 REALTIME, PAIR, BACKFILL = "realtime", "pair + smoke runs", "rate-limited backfill"
+SWITCH = "realtime, event version 1, then 2"
 # The middle of the first silver batch after a restart with data waiting (S6.1: from about 9
 # to 27 s after "query started"). Round 2 has four small sends for 10 stops, so each goes
 # before the running stops whose drawn delay is nearest to this. The stops do not move.
@@ -54,6 +55,8 @@ SMOKE_CONFIG = "simulator/config.smoke.yaml"
 PAIR_CONFIG = "simulator/config.validcopy.yaml"
 BACKFILL_ARGS = ("--pace", "backfill", "--time-scale", "1", "--late-fraction", "0",
                  "--rate", "0.4")
+VERSION_1, VERSION_2 = ("--event-schema", "1"), ("--event-schema", "2")
+VERSION_2_RULES = 3             # older quality rules refuse version 2 (streaming/gates.py, D5.6)
 
 
 @dataclass(frozen=True)
@@ -76,6 +79,8 @@ ROUNDS: dict[int, Round] = {
     2: Round(2, BASE_SEED + 1, PAIR, startup_stops=2, term_stops=0),
     3: Round(3, BASE_SEED + 2, REALTIME, startup_stops=2, term_stops=5),
     4: Round(4, BASE_SEED + 3, BACKFILL, startup_stops=0, term_stops=0),
+    # 5 and 6 are below; they have programs of their own.
+    7: Round(7, BASE_SEED + 6, SWITCH, startup_stops=2, term_stops=0),
 }
 
 
