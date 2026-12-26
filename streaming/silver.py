@@ -690,6 +690,56 @@ def prepare_silver(spark: SparkSession, cfg: SilverJobConfig) -> str:
 # --- per-batch processing -------------------------------------------------------------
 
 
+class Memory:
+    """What the last batch left behind, so that the next one reads less (D10.7). Only reads are
+    saved: a batch writes the same with it and without it.
+
+    Nothing is taken on trust. Each value counts only while its tables have the versions that this
+    job saw last. If anybody else writes to one of them, it is read again. A new job starts with an
+    empty memory."""
+
+    def __init__(self) -> None:
+        self._after: tuple[str, int] | None = None      # the last batch with a control row
+        self._control_version: int | None = None
+        self._max_us: int | None = None
+        self._open: DataFrame | None = None
+        self._open_at: tuple[int | None, int | None] | None = None
+
+    def prior_max_us(self, spark: SparkSession, cfg: SilverJobConfig, query_id: str,
+                     batch_id: int) -> int | None:
+        """As the function of this name, without a read if the batch before was ours."""
+        if (self._after == (query_id, batch_id - 1) and self._control_version is not None
+                and self._control_version == delta_log.current_version(cfg.control_path)):
+            return self._max_us
+        return prior_max_us(spark, cfg.control_path, query_id, batch_id)
+
+    def control_row_written(self, cfg: SilverJobConfig, plan: BatchPlan) -> None:
+        """The next batch's watermark comes from every row up to this one. In the snapshot nobody
+        read the rows before it, so nothing is known."""
+        self._after = None
+        if not plan.in_snapshot:
+            known = [m for m in (plan.prior_max_us, plan.counts.clamped_max_us) if m is not None]
+            self._max_us = max(known, default=None)
+            self._control_version = delta_log.current_version(cfg.control_path)
+            self._after = (plan.query_id, plan.batch_id)
+
+    def open_keyed_ids(self, spark: SparkSession, cfg: SilverJobConfig) -> DataFrame:
+        """The dead letters that still wait for a valid copy. The versions are taken before the
+        read: a write in between makes the next batch read again."""
+        now = (delta_log.current_version(cfg.dlq_path),
+               delta_log.current_version(cfg.resolutions_path))
+        if self._open is None or self._open_at != now:
+            self.forget_open_ids()
+            self._open = dlq.open_keyed_ids(spark, cfg.dlq_path, cfg.resolutions_path).persist()
+            self._open_at = now
+        return self._open
+
+    def forget_open_ids(self) -> None:
+        if self._open is not None:
+            self._open.unpersist()
+        self._open = self._open_at = None
+
+
 class BatchProcessor:
     """The foreachBatch function. Reads its query id from the checkpoint `metadata`
     file (written by Spark before the first batch, stable across restarts)."""
@@ -697,6 +747,7 @@ class BatchProcessor:
     def __init__(self, cfg: SilverJobConfig) -> None:
         self.cfg = cfg
         self._query_id: str | None = None
+        self.memory = Memory()
 
     @property
     def query_id(self) -> str:
@@ -708,7 +759,7 @@ class BatchProcessor:
         return self._query_id
 
     def __call__(self, df: DataFrame, batch_id: int) -> None:
-        process_batch(df, batch_id, self.cfg, self.query_id)
+        process_batch(df, batch_id, self.cfg, self.query_id, self.memory)
 
 
 @dataclass
@@ -726,6 +777,7 @@ class BatchPlan:
     rows: DataFrame          # deduped keyed rows, silver-shaped + LATE_FLAG + PLAN_EXTRA
     keyless: DataFrame | None = None   # the batch's keyless rows + gate columns (lazy)
     rules_version: int = 1
+    prior_max_us: int | None = None
 
     def release(self) -> None:
         self.rows.unpersist()
@@ -741,7 +793,7 @@ def prior_max_us(spark: SparkSession, control_path: str, query_id: str,
 
 
 def plan_batch(df: DataFrame, batch_id: int, cfg: SilverJobConfig, query_id: str,
-               started: datetime) -> BatchPlan:
+               started: datetime, memory: Memory | None = None) -> BatchPlan:
     """Snapshot status, wm(N), counts, gates, dedupe and split; fails before any write.
 
     Raises:
@@ -752,7 +804,8 @@ def plan_batch(df: DataFrame, batch_id: int, cfg: SilverJobConfig, query_id: str
     spark = df.sparkSession
     in_snapshot = batch_starts_in_snapshot(cfg.checkpoint_path, batch_id)
     t0 = time.monotonic()
-    prior = None if in_snapshot else prior_max_us(spark, cfg.control_path, query_id, batch_id)
+    prior = None if in_snapshot else (memory or Memory()).prior_max_us(
+        spark, cfg, query_id, batch_id)
     wm_read_ms = int((time.monotonic() - t0) * 1000)
     wm = watermark_us(prior, cfg.watermark_delay_s, in_snapshot)
     gated = with_gates(df, cfg.rules_version)
@@ -768,7 +821,7 @@ def plan_batch(df: DataFrame, batch_id: int, cfg: SilverJobConfig, query_id: str
         rows.unpersist()
         raise
     return BatchPlan(int(batch_id), query_id, started, in_snapshot, wm, wm_read_ms, counts,
-                     split, rows, gated.where(~key_ok()), cfg.rules_version)
+                     split, rows, gated.where(~key_ok()), cfg.rules_version, prior)
 
 
 # --- writes: DLQ -> late -> silver (plan 2.4) -------------------------------------------
@@ -1014,8 +1067,8 @@ def _batch_rows(spark: SparkSession, path: str, plan: BatchPlan, lo: date | None
             .select("event_id"))
 
 
-def write_resolutions(spark: SparkSession, cfg: SilverJobConfig,
-                      plan: BatchPlan) -> ResolutionResult:
+def write_resolutions(spark: SparkSession, cfg: SilverJobConfig, plan: BatchPlan,
+                      memory: Memory | None = None) -> ResolutionResult:
     """Step 4b: resolve the DLQ entries this batch's valid copies settle (D3.1).
 
     After the data writes, every stream row of batch N in silver or late whose id is still
@@ -1042,7 +1095,8 @@ def write_resolutions(spark: SparkSession, cfg: SilverJobConfig,
     if plan.split.late + plan.split.ontime == 0:
         return ResolutionResult()
     t0 = time.monotonic()
-    d_open = dlq.open_keyed_ids(spark, cfg.dlq_path, cfg.resolutions_path)
+    d_open = (memory.open_keyed_ids(spark, cfg) if memory
+              else dlq.open_keyed_ids(spark, cfg.dlq_path, cfg.resolutions_path))
     accepted = plan.rows.where(F.col(REASON).isNull()).select("event_id")
     open_ids = accepted.join(d_open, "event_id", "left_semi").persist()
     try:
@@ -1179,10 +1233,12 @@ def control_row(cfg: SilverJobConfig, plan: BatchPlan, late: LateResult,
     }
 
 
-def process_batch(df: DataFrame, batch_id: int, cfg: SilverJobConfig,
-                  query_id: str) -> dict[str, Any]:
+def process_batch(df: DataFrame, batch_id: int, cfg: SilverJobConfig, query_id: str,
+                  memory: Memory | None = None) -> dict[str, Any]:
     """One bronze micro-batch -> DLQ, late, silver, resolutions, cut, control row (in that
     order; resolutions: Phase 4 slice 5b, D4.5).
+
+    `memory`: what the job kept from the batch before (none: everything is read).
 
     Returns the control row as a dict (also logged as "silver batch", with the
     resolution step's counts, which the control table does not store).
@@ -1193,7 +1249,7 @@ def process_batch(df: DataFrame, batch_id: int, cfg: SilverJobConfig,
     started = datetime.now(UTC)
     df = df.persist()
     try:
-        plan = plan_batch(df, batch_id, cfg, query_id, started)
+        plan = plan_batch(df, batch_id, cfg, query_id, started, memory)
         n_late, n_ontime = plan.split.late, plan.split.ontime
         try:
             faults.hit("after_read", batch_id, n_late, n_ontime)   # test-only hooks (D2.6)
@@ -1204,7 +1260,7 @@ def process_batch(df: DataFrame, batch_id: int, cfg: SilverJobConfig,
             faults.hit("after_late", batch_id, n_late, n_ontime)
             silver = write_silver(spark, cfg, plan)
             faults.hit("after_silver", batch_id, n_late, n_ontime)
-            res = write_resolutions(spark, cfg, plan)
+            res = write_resolutions(spark, cfg, plan, memory)
             faults.hit("after_resolutions", batch_id, n_late, n_ontime,
                        resolutions=res.inserted)
         finally:
@@ -1212,6 +1268,8 @@ def process_batch(df: DataFrame, batch_id: int, cfg: SilverJobConfig,
         cut = read_cut(cfg)
         row = control_row(cfg, plan, late, silver, dlq_res, cut, res.d_open_ms)
         write_control_row(spark, cfg.control_path, row)
+        if memory:
+            memory.control_row_written(cfg, plan)
         faults.hit("after_control", batch_id, n_late, n_ontime)
         if res.found:
             log.info("valid copies resolved their DLQ entries (D3.1)", extra={"fields": {

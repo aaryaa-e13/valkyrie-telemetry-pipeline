@@ -4777,3 +4777,10 @@ The mentor sent 59,000 odd messages through the code. Three older faults stopped
 - **Delta gets `DELTA_SNAPSHOT_PARTITIONS` here too** (4 instead of 50), as in the job, gold and the replay.
 - **After its hour a run that only reads is ended, container included, and both locks are given back.** Before, the container went on alone and the locks stayed. After a run that writes they still stay: nobody knows how far it came.
 - *Tradeoff:* one look of Delta takes 1.7 s on the laptop, so the check still grows with the lake: 8 minutes for the copy of the live lake (2,086 versions of silver and control, 2,115 files). 7.6 of them are Delta's 209 looks; reading every file took 14 seconds. With other work beside it.
+
+### D10.7 Silver remembers its last batch (2026-12-26)
+- **Every silver batch read two things again that only this job writes:** the control table, for the watermark, and the open dead letters. Now it keeps both from the batch before.
+- **Nothing is taken on trust.** Each value counts only while its tables have the versions that this job saw last. After any other write, for example a replay's, it is read again. A new job, a batch that runs again and the first batch after the snapshot read as before.
+- **What a batch writes, and in which order, is unchanged.** The test runs nine batches with and without the memory: every table and every control row are equal, clocks and first attempts aside (`tests/spark/test_silver_memory.py`).
+- *Rejected: trust the lease alone.* Only one job writes while it holds the lease, but a table can also be changed by hand, and looking at the newest version costs one look into a folder.
+- *Tradeoff:* the ids of the open dead letters stay in Spark's memory between batches.
