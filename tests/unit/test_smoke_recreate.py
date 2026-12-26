@@ -11,8 +11,11 @@ from typing import Any
 
 import pytest
 
+from common import avro_wire
 from common.manifest_reader import Manifest, OffsetRange
+from common.registry import Registered, RegistryUnavailable
 from e2e import smoke_recreate as sr
+from e2e.docker_ops import Result
 from e2e.orchestrator import Abort
 from simulator.config import load_config
 from simulator.generator import generate_events
@@ -304,3 +307,66 @@ def test_expected_loss_counts_the_messages_below_the_old_offsets() -> None:
     r3 = m.send("R3")
     assert sr.expected_loss({0: 13}, r3) == 8 and sr.expected_loss({}, r3) == 0
     assert sr.expected_loss({0: 100}, r3) == 15 and sr.expected_loss({0: 5}, r3) == 0
+
+
+# --- the scratch topic needs schemas of its own (Phase 5, found in the live run) ----------------
+
+class FakeRegistry:
+    """What is registered, per subject. `down`: no answer."""
+    known: dict[str, list[str]] = {}
+    down = False
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+
+    def set_rule(self, subject: str) -> None:
+        if self.down:
+            raise RegistryUnavailable("connection refused")
+
+    def register(self, subject: str, schema: str) -> int:
+        found = self.known.setdefault(subject, [])
+        found += [] if schema in found else [schema]
+        return found.index(schema) + 1
+
+    def all(self, subject: str) -> list[Registered]:
+        return [Registered(i, i, s) for i, s in enumerate(self.known.get(subject, []), 1)]
+
+
+@pytest.fixture
+def sent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[list[str]]:
+    """The versions that the registry knew for the scratch topic at each start of the simulator."""
+    seen: list[list[str]] = []
+
+    def simulator(*_: Any, **__: Any) -> Result:
+        seen.append(list(FakeRegistry.known.get(avro_wire.subject(sr.SCRATCH_TOPIC), [])))
+        return Result(2, "", "not a real run")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("SIM_MESSAGE_FORMAT", raising=False)
+    monkeypatch.setattr(FakeRegistry, "known", {})
+    monkeypatch.setattr(sr, "Registry", FakeRegistry)
+    monkeypatch.setattr(sr, "run_simulator", simulator)
+    return seen
+
+
+def test_the_schemas_are_there_before_the_first_message(sent: list[list[str]]) -> None:
+    for name in ("R1", "R2"):                                 # twice: the same again is no problem
+        with pytest.raises(Abort, match="simulator run"):
+            sr.Ops("game-events", "x").send(name)
+    ours = [avro_wire.schema_text(v) for v in avro_wire.versions()]
+    assert sent == [ours, ours] and list(FakeRegistry.known) == [f"{sr.SCRATCH_TOPIC}-value"]
+
+
+def test_json_needs_no_registry(sent: list[list[str]], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SIM_MESSAGE_FORMAT", "json")
+    monkeypatch.setattr(FakeRegistry, "down", True)
+    with pytest.raises(Abort, match="simulator run"):
+        sr.Ops("game-events", "x").send("R1")
+    assert sent == [[]]
+
+
+def test_without_the_registry_nothing_is_sent(
+        sent: list[list[str]], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(FakeRegistry, "down", True)
+    with pytest.raises(Abort, match="make registry-up") as exc:
+        sr.Ops("game-events", "x").send("R1")
+    assert exc.value.code == sr.EXIT_SETUP and sent == []

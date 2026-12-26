@@ -1372,3 +1372,10 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Why other servers are no risk for the content:** each jar must have the checksum in `jars.sha256`, wherever it came from.
 - **Checked:** a whole image was built with a first server that has nothing. All four packages came from the second server, 14 of 14 jars match `jars.sha256`, and all 301 files in Spark's jar folder are the same as before. Google's copy alone has all 14 too. `tests/unit/test_fetch_jars.py` is red with the old script.
 - **Lesson:** a second try helps only if something is different in it.
+
+### `make smoke-recreate` could not begin with Avro (found in the live run)
+- **What happened:** the test stopped after 7 seconds, before any message: "game_event_v1.avsc is not registered for topic 'game-events-p4-recreate'".
+- **Why:** this test deletes and makes a topic of its own. `make registry-up` registers the schemas for the live topic only. The simulator did its job and refused. The alert test `TopicRecreated` uses the same function and had the same fault.
+- **Why nobody saw it before:** the unit tests put a stand-in in the place of the simulator, and the real test had not run since the sender switched to Avro.
+- **Fix:** the test registers the schemas for its own topic before it sends.
+- **Lesson:** after a change of the format, every test that has its own topic must run once for real.

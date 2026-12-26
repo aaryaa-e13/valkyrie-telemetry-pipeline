@@ -43,8 +43,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from common import delta_log
+from common import avro_wire, delta_log
 from common.manifest_reader import Manifest, load_manifest
+from common.registry import (
+    DEFAULT_URL,
+    Registry,
+    RegistryRefused,
+    RegistryUnavailable,
+    register_ours,
+)
 from common.topic_id import canonical_topic_id
 from e2e import catchup
 from e2e import faults_check as fc
@@ -149,7 +156,19 @@ class Ops:
     def delete_topic(self) -> None:
         delete_topic(SCRATCH_TOPIC)
 
+    def register(self) -> None:
+        """The schemas for this topic: `make registry-up` registers them for the live one only."""
+        if os.environ.get("SIM_MESSAGE_FORMAT") == "json":
+            return
+        try:
+            register_ours(Registry(os.environ.get("SCHEMA_REGISTRY_URL") or DEFAULT_URL),
+                          SCRATCH_TOPIC, list(avro_wire.versions()))
+        except (RegistryUnavailable, RegistryRefused) as exc:
+            raise Abort(EXIT_SETUP, f"the registry did not take the schemas for {SCRATCH_TOPIC} "
+                                    f"(does it run? make registry-up): {exc}") from exc
+
     def send(self, name: str) -> Manifest:
+        self.register()
         seed, matches = RUNS[name]
         folder = MANIFESTS / self.stamp
         res = run_simulator(CONFIG, seed, ["--matches", str(matches), "--topic", SCRATCH_TOPIC,
