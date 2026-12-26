@@ -1,0 +1,14 @@
+# The dashboard's settings (make dashboard). Read when it is started in the project's folder.
+
+[server]
+address = "127.0.0.1"           # this laptop only. Streamlit's own default is every network
+port = 8501
+headless = true                 # no question for an e-mail address, no browser window
+fileWatcherType = "none"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+showErrorDetails = "none"       # an unexpected error goes to the terminal, never to the page
+toolbarMode = "minimal"

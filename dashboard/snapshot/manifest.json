@@ -1,0 +1,47 @@
+{
+ "format": 1,
+ "written_at": "2026-12-26T09:54:24+00:00",
+ "release": {
+  "build_id": 2,
+  "load_id": 2,
+  "gold_run_id": 2,
+  "released_at": "2026-12-26T09:54:24.257196+00:00",
+  "equal": true
+ },
+ "flag_rule": {
+  "version": 1,
+  "limit": 4.0
+ },
+ "tables": {
+  "marts.champion_patch_stats": {
+   "file": "champion_patch_stats.parquet",
+   "rows": 20,
+   "sha256": "ef640fc2908d6ac1ed1285ecd821c9afd69f8336c83b405c56f29317eee25372"
+  },
+  "marts.dim_patch": {
+   "file": "dim_patch.parquet",
+   "rows": 4,
+   "sha256": "7feaed63b52a31492ae20e8a8c722d470d213108641f820e9a544547b5f4e767"
+  },
+  "marts.fct_match": {
+   "file": "fct_match.parquet",
+   "rows": 240,
+   "sha256": "f742a2443cf6b7cf8b23bf7b97ccd5effdfe25cd13dc84fd7d20eb4ebbca22a8"
+  },
+  "marts.fct_player_match": {
+   "file": "fct_player_match.parquet",
+   "rows": 2400,
+   "sha256": "8315a4112a37eea9e2623dfad7887a66189a1417705cb6ef0dc0b45fc9cb9d78"
+  },
+  "marts.player_flags": {
+   "file": "player_flags.parquet",
+   "rows": 199,
+   "sha256": "26bab1f397c9e150efcec619ab88ce151ac62c6e50acedf6f6ca390768a31cc8"
+  },
+  "ops.flag_changes": {
+   "file": "flag_changes.parquet",
+   "rows": 10,
+   "sha256": "7bf070f87a87f7fbaafd106b5532fdba5c0e8076d39eba2fc4a7e0774b5bcd3f"
+  }
+ }
+}
