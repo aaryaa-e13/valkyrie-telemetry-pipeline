@@ -7,7 +7,7 @@ implementations must give exactly these rows:
 Moved here from test_dlq.py in Phase 3 slice 2 (rows 45+ added for the slice 2 kinds).
 Phase 5 (D5.5): CORPUS_V3, what rules version 3 changes, and `odd_messages`, random messages on
 which the two must agree (tests/spark/test_avro.py). D5.7: ODD_JSON and `odd_json`, the same for
-texts that are not quite JSON.
+texts that are not quite JSON. DR.3: CORPUS_V4, purchases without a price (rules version 4).
 """
 
 from __future__ import annotations
@@ -157,7 +157,7 @@ CORPUS: list[tuple[int, Any, bool, str | None, list[str], list[str]]] = [
 GOOD: tuple[str | None, list[str]] = (None, [])
 UNSTORABLE: tuple[str | None, list[str]] = ("not_storable", [])
 OLD_SCHEMA: tuple[str | None, list[str]] = ("unsupported_schema_version", [])
-# (offset, message, (reason_code, flags) under rules versions 1 and 2, the same under 3)
+# (offset, message, (reason_code, flags) under rules versions 1 and 2, the same from 3 on)
 CORPUS_V3: list[tuple[int, Any, tuple[str | None, list[str]], tuple[str | None, list[str]]]] = [
     (101, ev("n\0ul"), GOOD, UNSTORABLE),
     (102, ev("v1", item_id="it\0"), GOOD, UNSTORABLE),             # any text, not only keys
@@ -175,6 +175,28 @@ CORPUS_V3: list[tuple[int, Any, tuple[str | None, list[str]], tuple[str | None, 
     (116, ev("v12", gold=-1, item_id="\0"), ("out_of_range", []), ("out_of_range", [])),
 ]
 
+FREE: tuple[str | None, list[str]] = (None, ["price_unknown"])
+NO_FIELD: tuple[str | None, list[str]] = ("missing_required_field", [])
+NO_PRICE: tuple[str | None, list[str]] = ("missing_required_field", ["price_unknown"])
+OUT: tuple[str | None, list[str]] = ("out_of_range", [])
+# (offset, message, (reason_code, flags) under rules versions 1 to 3, the same under 4) (DR.3)
+CORPUS_V4: list[tuple[int, Any, tuple[str | None, list[str]], tuple[str | None, list[str]]]] = [
+    (301, ev("p1", gold=DROP), NO_FIELD, FREE),
+    (302, ev("p2", gold=None), NO_FIELD, FREE),
+    (303, ev("p3", gold=0), OUT, OUT),                               # wrong is not missing
+    (304, ev("p4", gold=-1), OUT, OUT),
+    (305, ev("p5", gold="100"), NO_FIELD, FREE),                     # a text is no number: NULL
+    (306, ev("p6", gold=2**63), NO_FIELD, FREE),                     # nor is one over 64 bits
+    (307, ev("p7", gold=DROP, item_id=DROP), NO_FIELD, NO_PRICE),
+    (308, ev("p8", gold=DROP, player_id=DROP), NO_FIELD, NO_PRICE),
+    (309, ev("p9", gold=DROP, team="blue", player_id="0"), ("missing_required_field", [
+        "player_id_sentinel", "unexpected_field"]),
+     (None, ["player_id_sentinel", "unexpected_field", "price_unknown"])),
+    (310, ev("p10", kind="kill"), GOOD, GOOD),                       # only a purchase has a price
+    (311, ev("p11", kind="match_start"), GOOD, GOOD),
+    (312, ev("p12", gold=1), GOOD, GOOD),
+]
+
 # --- texts that are not quite JSON, or more than one event (D5.7) -------------------------
 
 def with_token(field: str, token: str) -> str:
@@ -184,7 +206,7 @@ def with_token(field: str, token: str) -> str:
 
 _A, _B = json.dumps(ev("A")), json.dumps(ev("B"))
 NOT_JSON = "not_json"
-# (offset, message, (keyed, reason_code) under rules versions 1 and 2, the same under 3)
+# (offset, message, (keyed, reason_code) under rules versions 1 and 2, the same from 3 on)
 ODD_JSON: list[tuple[int, str, tuple[bool, str | None], tuple[bool, str | None]]] = [
     (201, _A + _B, (True, None), (False, NOT_JSON)),                 # B vanished without a trace
     (202, _A + "\n" + _B, (True, None), (False, NOT_JSON)),

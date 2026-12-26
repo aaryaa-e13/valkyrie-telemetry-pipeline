@@ -37,7 +37,7 @@ actions as (
         player_id,
         count(*) filter (where event_type = 'kill') as kills,
         count(*) filter (where event_type = 'item_purchase') as items,
-        coalesce(sum(gold) filter (where event_type = 'item_purchase'), 0) as gold_spent
+        {{ gold_spent("event_type = 'item_purchase'") }} as gold_spent
     from events
     where event_type in ('kill', 'item_purchase')
     group by match_id, player_id
@@ -69,7 +69,9 @@ select
     case when p.player_known then coalesce(a.kills, 0) end as kills,
     case when p.player_known then coalesce(d.deaths, 0) end as deaths,
     case when p.player_known then coalesce(a.items, 0) end as items,
-    case when p.player_known then coalesce(a.gold_spent, 0) end::bigint as gold_spent,
+    -- no action at all is 0; an action row whose sum is NULL has a purchase without a price
+    case when p.player_known and a.player_id is null then 0 when p.player_known then a.gold_spent end::bigint
+        as gold_spent,
     coalesce(c.champion_key, 'unknown') as champion_key,
     coalesce(dp.patch_version, 'unknown') as patch_key,
     -- The winner comes from fct_match. If that has not read this match's newest load yet, this is

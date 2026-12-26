@@ -38,6 +38,7 @@ from streaming.silver import REASON, REASONS, key_ok, with_gates  # noqa: E402
 from streaming.spark_session import AVRO_WRITER, quiet_logs  # noqa: E402
 from tests.gates_corpus import (  # noqa: E402
     CORPUS_V3,
+    CORPUS_V4,
     ODD_JSON,
     ev,
     odd_json,
@@ -168,7 +169,7 @@ def test_the_two_copies_of_the_rules_agree_on_odd_events(spark: SparkSession, ve
         assert (r["_keyed"], r[REASON], tuple(r[REASONS]), tuple(r["quality_flags"])) == (
             v.keyed, v.reason_code, v.reasons, v.flags), text
         seen[v.reason_code] = seen.get(v.reason_code, 0) + 1
-    assert ("not_storable" in seen) == (version == 3), seen
+    assert ("not_storable" in seen) == (version >= 3), seen
     assert seen[None] > 100 and len(seen) >= 7, seen
 
 
@@ -178,7 +179,16 @@ def test_what_rules_version_3_changes(spark: SparkSession, version: int) -> None
     for r in rows:
         off, _, before, after = CORPUS_V3[r["kafka_offset"]]
         assert r["_keyed"] and (r[REASON], r["quality_flags"]) == (
-            after if version == 3 else before), off
+            after if version >= 3 else before), off
+
+
+@pytest.mark.parametrize("version", og.RULES_VERSIONS)
+def test_a_purchase_without_a_price(spark: SparkSession, version: int) -> None:
+    rows = judged(spark, [raw(m) for _, m, _, _ in CORPUS_V4], version)
+    for r in rows:
+        off, _, before, after = CORPUS_V4[r["kafka_offset"]]
+        assert r["_keyed"] and (r[REASON], r["quality_flags"]) == (
+            after if version >= 4 else before), off
 
 
 @pytest.mark.parametrize("version", og.RULES_VERSIONS)
@@ -186,7 +196,7 @@ def test_what_is_one_event(spark: SparkSession, version: int) -> None:
     rows = judged(spark, [m.encode() for _, m, _, _ in ODD_JSON], version)
     for r in rows:
         off, _, before, after = ODD_JSON[r["kafka_offset"]]
-        assert (r["_keyed"], r[REASON]) == (after if version == 3 else before), off
+        assert (r["_keyed"], r[REASON]) == (after if version >= 3 else before), off
 
 
 @pytest.mark.parametrize("version", og.RULES_VERSIONS)

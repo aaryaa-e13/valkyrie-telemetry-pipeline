@@ -173,8 +173,8 @@ def test_what_the_quality_rules_say() -> None:
             no_player or e.event_type is EventType.ITEM_PURCHASE) else ()
         assert (v.reasons, v.flags) == (expect, ())
     c = tr.count([make()], SECRET)
-    assert c.dead_letters == {"missing_required_field": 6}
-    assert c.dead_letters_if_gold_may_be_missing == {"missing_required_field": 2}
+    assert c.dead_letters == {"missing_required_field": 2}
+    assert c.dead_letters_under_version_3 == {"missing_required_field": 6}
 
 
 def spoiled(what: str) -> tuple[dict[str, Any], dict[str, Any]]:

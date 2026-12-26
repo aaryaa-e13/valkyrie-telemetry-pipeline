@@ -45,6 +45,8 @@ into our five events. It uses no network and no Kafka, writes no file and prints
 | Messages (used + 50 starts + 500 picks) | 15,028, each with an id of its own |
 | of them copies of an equal event | 193, all purchases |
 | Dead letters because of "player 0" | 107: 7 kills and 100 purchases |
-| **Dead letters with today's rules** | **11,606:** `gold` is required, and no purchase has it |
+| Dead letters with rules versions 1 to 3 | 11,606: `gold` is required, and no purchase has it |
+| **Dead letters with rules version 4** | **107**, the ones with "player 0" |
 
-**Open before slice R.2:** what to do about the missing price. It is never guessed here.
+**Settled: rules version 4** keeps a purchase without a price, with the flag `price_unknown`. Its sums are
+"not known" (DR.3). A price is never guessed.

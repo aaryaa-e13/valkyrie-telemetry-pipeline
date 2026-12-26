@@ -1471,7 +1471,9 @@ said "heap peak <= 0.66 GiB", but after_silver's heap peak was 0.781 GiB.)
 - **Found: a real purchase has no price.** The plan had missed it. Our rules require `gold`, so today
   all 11,599 purchases of the sample would be dead letters. The translator leaves `gold` empty. A
   price list would be a guess: an upgrade costs less than its list price, and some items are free.
-  **Open, the owner decides before slice R.2.**
+  **Settled: DR.3.**
+- **The secret for the codes** will lie in a file in `realdata/`, which git ignores (the owner's
+  choice, for slice R.2). Today each run takes a new one, because it only counts.
 - **A match that is not whole is refused as a whole:** two files that do not belong together, not
   ten players, other seats, no end, another winner. Half a match would give wrong win rates.
 - **Checked:** 35 unit tests with invented matches; seven planted faults, each red. One run over the
@@ -1479,6 +1481,15 @@ said "heap peak <= 0.66 GiB", but after_silver's heap peak was 0.781 GiB.)
   Before it prints, the command looks for all real ids and names in its own output.
 
 ---
+
+### DR.3 Rules version 4: a purchase without a price is kept (2026-12-26)
+- **The owner's choice C:** such a purchase passes with the soft flag S5 `price_unknown`. Before, all 11,599 purchases of the sample would have been dead letters.
+- **Missing is not wrong.** A price of 0 or less stays a hard refusal (H10). A price that is no whole number in JSON counts as missing, as in every other field; Avro has none of these.
+- **A sum with a missing price in it is NULL,** not the sum of the others: SUM leaves a NULL out, and a part would look like the whole. That holds for a player, for a match and for the gold that no player row can hold. The dashboard shows "not known". A dbt test checks both ways: a match's gold is NULL exactly if a part of it is.
+- **Versions 1 to 3 judge as before,** and the live job stays on 3. Verify's own rules know version 4 too.
+- *Rejected: a price list.* It would be a guess (DR.2). *Rejected: 0 for a missing price.* Then "spent nothing" and "nobody knows" look the same.
+- *Tradeoff:* the columns `gold_spent` and `gold_without_player` of `fct_match` may be NULL now. A database that was built before keeps the old NOT NULL, so it needs one full build before its job goes to version 4. The real matches get a database of their own.
+- The simulator plants its faults for versions 1 to 3: a purchase that lost its price is a dead letter there. So the smoke tests with bad data do not run with version 4.
 
 ## Phase 3: quality gates, dead-letter queue, replay, gold
 

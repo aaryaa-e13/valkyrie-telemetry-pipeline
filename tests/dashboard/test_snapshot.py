@@ -180,6 +180,16 @@ def test_without_one_the_page_says_what_to_do(tmp_path: Path, show: Open) -> Non
     assert at.error[0].value == "There is no snapshot yet: run make dashboard-snapshot."
 
 
+def test_gold_with_a_missing_price_is_not_known(tmp_path: Path, show: Open) -> None:
+    """Rules version 4 keeps a purchase without a price, and its sums are NULL (DR.3)."""
+    write(Fixed(tables("marts.fct_player_match", player_id="p_000018", team="red", kills=2,
+                       deaths=0, items=3, gold_spent=None)), tmp_path / "snapshot")
+    [found] = [row for table in show("matches", snapshot=tmp_path / "snapshot").dataframe
+               for row in table.value.to_dict("records") if row.get("Player") == "p_000018"]
+    assert (found["Kills"], found["Deaths"], found["Items"], found["Gold"]) == (
+        "2", "0", "3", "not known")
+
+
 def test_the_fixture_lakes_matches_are_refused(released: Args, role: Args, tmp_path: Path) -> None:
     """m01 is no UUID, and a player 0 is no player of the simulator."""
     with pytest.raises(NotOurs, match="have a match_id .* have a player_id"):

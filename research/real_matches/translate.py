@@ -34,7 +34,7 @@ import sys
 import uuid
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -57,7 +57,7 @@ from streaming.oracle_gates import classify
 NAMESPACE = uuid.UUID("0c0f1c0e-52a4-4a52-9d0b-6a7b1f6f5e21")
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 EVENT_VERSION = 2                         # kills have `assists`
-RULES_VERSION = 3
+RULES_VERSION = 4             # the first that keeps a purchase without a price (DR.3)
 SEATS = range(1, 11)
 TEAMS = {100: "blue", 200: "red"}
 REGIONS = {"EUW1": "EUW", "NA1": "NA", "KR": "KR", "BR1": "BR", "SG2": "SEA"}
@@ -202,7 +202,7 @@ class Counts:
     copies: int = 0
     different_ids: int = 0
     dead_letters: Counter[str] = field(default_factory=Counter)
-    dead_letters_if_gold_may_be_missing: Counter[str] = field(default_factory=Counter)
+    dead_letters_under_version_3: Counter[str] = field(default_factory=Counter)
 
     def problems(self) -> list[str]:
         """Empty if every timeline event and every message is accounted for."""
@@ -219,10 +219,10 @@ class Counts:
         return [name for name, holds in checks.items() if not holds]
 
 
-def refused_by_the_rules(events: Iterable[GameEvent]) -> Counter[str]:
+def refused_by_the_rules(events: Iterable[GameEvent], version: int) -> Counter[str]:
     """What the job will send to the dead letters, by verify's own copy of the rules."""
     reasons = (classify(e.to_json_bytes().decode(), topic="", partition=0, offset=0,
-                        ingest_time=None, rules_version=RULES_VERSION).reason_code for e in events)
+                        ingest_time=None, rules_version=version).reason_code for e in events)
     return Counter(r for r in reasons if r)
 
 
@@ -247,10 +247,8 @@ def count(pairs: Iterable[tuple[Any, Any]], secret: bytes) -> Counts:
         out.messages.update(e.event_type.value for e in t.events)
         out.copies += t.copies
         ids.update(e.event_id for e in t.events)
-        out.dead_letters += refused_by_the_rules(t.events)
-        out.dead_letters_if_gold_may_be_missing += refused_by_the_rules(
-            replace(e, gold=1) if e.event_type is EventType.ITEM_PURCHASE else e
-            for e in t.events)
+        out.dead_letters += refused_by_the_rules(t.events, RULES_VERSION)
+        out.dead_letters_under_version_3 += refused_by_the_rules(t.events, 3)
     out.different_ids = len(ids)
     return out
 

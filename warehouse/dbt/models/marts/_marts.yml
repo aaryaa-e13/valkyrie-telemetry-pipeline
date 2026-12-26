@@ -83,8 +83,7 @@ models:
           - type: not_null
       - name: gold_spent
         data_type: bigint
-        constraints:
-          - type: not_null
+        description: NULL if a purchase in it has no price (rules version 4, flag price_unknown)
       - name: kills_without_player
         data_type: bigint
         description: Kills whose killer has no known pick in this match
@@ -100,8 +99,7 @@ models:
           - type: not_null
       - name: gold_without_player
         data_type: bigint
-        constraints:
-          - type: not_null
+        description: Gold that no player row can hold; NULL if one of these purchases has no price
       - name: patch_key
         data_type: text
         description: The row in dim_patch; unknown if the match has no single known patch
@@ -158,7 +156,7 @@ models:
         description: NULL if the player is not known
       - name: gold_spent
         data_type: bigint
-        description: NULL if the player is not known
+        description: NULL if the player is not known or a purchase has no price
       - name: champion_key
         data_type: text
         description: The row in dim_champion that was valid on the pick's own patch
