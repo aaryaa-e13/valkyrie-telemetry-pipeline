@@ -1453,6 +1453,31 @@ said "heap peak <= 0.66 GiB", but after_silver's heap peak was 0.781 GiB.)
   at 2.59-2.67 GiB of its 3 GiB limit on runs of about 250 events (D2.5). How memory scales
   with events per batch is UNVERIFIED.
 
+### DR.2 The translator: real matches as our five events (slice R.1, 2026-12-26)
+- **Where it lives:** `research/real_matches/`, next to DR.1's folder and under its rule: no studio
+  name outside `research/`, except the one line in the README. It imports from the pipeline, and
+  nothing in the pipeline imports it.
+- **Players are seats 1 to 10, and a match has a code** (HMAC with a secret). A plain hash of a
+  match id could be undone by trying all numbers. *Tradeoff:* the same person in two matches cannot
+  be seen as one, and that is intended.
+- **DR.1's open question, the event id: a fingerprint of the content plus "copy 1, 2, 3".** It does
+  not need a stable order, only the same events and the same number of equal ones. The code of the
+  match is a part of it. `match_seq` follows time and content, for the same reason. *Rejected:* the
+  position in the file. **Settled by slice R.0** (the mentor, 2026-12-26): 5 of 5 matches fetched
+  again with another key had the same events, order and copies (14 to 92 each). Only the players' ids
+  differ per key, and they are in no event and in no fingerprint.
+- **Seat 0 stays "no player".** The rules refuse such events: 107 in 50 matches, 7 kills and 100
+  purchases, as the plan said. The translator repairs nothing.
+- **Found: a real purchase has no price.** The plan had missed it. Our rules require `gold`, so today
+  all 11,599 purchases of the sample would be dead letters. The translator leaves `gold` empty. A
+  price list would be a guess: an upgrade costs less than its list price, and some items are free.
+  **Open, the owner decides before slice R.2.**
+- **A match that is not whole is refused as a whole:** two files that do not belong together, not
+  ten players, other seats, no end, another winner. Half a match would give wrong win rates.
+- **Checked:** 35 unit tests with invented matches; seven planted faults, each red. One run over the
+  50 local files, counts only: 58,540 timeline events, 15,028 messages, nothing unaccounted for.
+  Before it prints, the command looks for all real ids and names in its own output.
+
 ---
 
 ## Phase 3: quality gates, dead-letter queue, replay, gold

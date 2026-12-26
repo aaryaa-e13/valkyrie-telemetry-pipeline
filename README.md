@@ -1062,7 +1062,7 @@ in docs/DECISIONS.md and docs/WHAT_BROKE.md.
 | `e2e/` | Orchestrators for `demo`, `smoke`, `smoke-dupes`, `smoke-restart`, `smoke-late`, `smoke-faults`, `smoke-bad`, `smoke-replay`, `smoke-gold`, `smoke-mixed`, `smoke-validcopy`, `smoke-stop`, `smoke-recreate`, `smoke-alerts`, `smoke-avro`, `soak` and the chaos rounds; the replay, gold and maintenance wrappers; the timing check |
 | `bench/` | Timing probes used for D2.4; the memory and batch-time measurer for the smoke runs (Phase 3; with `NMT=1` also the JVM's native memory, `e2e/nmt.py`, D4.6) |
 | `tests/` | Unit tests, the chaos harness's own tests (`tests/chaos/`), Spark tests, warehouse tests, manifest fixtures |
-| `research/` | One-off research outside the pipeline: real match data vs the simulator (counts only) |
+| `research/` | Outside the pipeline: real match data vs the simulator (counts only), and a translator from real matches to our events (`real_matches/`, first slice) |
 | `docker/`, `docker-compose.yml` | Images and services (Compose profiles keep memory use low) |
 | `docker-compose.faults.yml` | Test only: turns the fault hooks on; used only by `make smoke-faults` |
 | `requirements/` | Pinned Python dependencies: laptop (`dev.txt`), simulator image, Spark image, dbt's own environment (`dbt.txt`), Airflow's (`airflow.txt`), the dashboard's (`dashboard.txt`) |
