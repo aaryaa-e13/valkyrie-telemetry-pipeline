@@ -61,6 +61,12 @@ def test_the_postgres_service_is_local_pinned_and_optional() -> None:
     assert "jit=off" in pg["command"]                          # D6.3b
 
 
+def test_postgres_never_gets_a_lost_health_check() -> None:
+    """As number 1 of its container Postgres would take it for a crash and restart (WHAT_BROKE)."""
+    services = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    assert services["postgres"]["init"] is True
+
+
 def test_no_password_in_the_example_file() -> None:
     assert read_env_file(ROOT / ".env.example")["WAREHOUSE_PASSWORD"] == ""
 

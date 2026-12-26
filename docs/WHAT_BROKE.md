@@ -1453,3 +1453,12 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Not seen before,** because no test had more than 1,250 messages waiting. The runs over 1 million passed by luck: the batches grew there, too.
 - **Fix (D10.8):** a silver batch has a limit in bytes, and Spark builds join tables in memory only for small sides.
 - **Lesson:** a limit in files is no limit when the files grow. And a job that reads its plan from a checkpoint needs a test for "fails, starts again".
+
+### Our own health check stopped Postgres while 5 million events were built
+- **What happened:** the load of 4,930,654 events went well. 73 seconds into dbt's build, while `fct_match` was made, Postgres ended every session and restarted itself inside its container. dbt failed, so nothing was compared and nothing released. After 18 seconds Postgres was back, and every other database in it was complete, also the live warehouse.
+- **Not the system's memory killer:** its counter is 0. But the container was full to its limit of 512 MB, so everything in it was slow.
+- **Why:** every 2 seconds Docker asks `pg_isready` whether Postgres answers. This time the answer took longer than 5 seconds. Docker then kills the shell that it had started, not the `pg_isready` inside it. A process that lost its parent goes to process number 1 of the container, and that is Postgres. `pg_isready` ended with code 2, "no answer". Postgres takes an unknown child that ends with 2 for a crashed part of itself, and ends all sessions to be safe. Its log says "untracked child process exited with exit code 2".
+- **Checked on two throwaway containers:** a lost child that ends with 2 restarts Postgres. With a small init process as number 1, nothing happens.
+- **Fix:** `init: true` for the Postgres service, as our Spark containers have it. It holds from the next time that the container is made. The build at 5 million was not run again.
+- **Not seen before,** because at 1 million events every health check got its answer in time.
+- **Lesson:** a check that looks at a program must not be able to hurt it. And a check is most likely to fail when the program is busy, so that is when it has to be harmless.

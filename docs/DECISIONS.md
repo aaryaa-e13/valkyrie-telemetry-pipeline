@@ -4792,7 +4792,7 @@ On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker 
 - **The processor is full first.** The machine is at 75 to 79 % in the middle, the disk is busy 4 % of the time, Kafka uses a tenth of one core, the job stays under 2.4 of its 3 GiB.
 - **Every run ends with the same 986,492 events, each once.** Counted with Spark SQL that imports nothing from the job; verify agrees for one of the runs.
 - **The batch size decides how many events are late,** because the generator sends match by match, so the times jump back between batches. Late events go to their own table, and gold reads both.
-- **5 million did not get through.** After 11 minutes a join of silver's seventh batch no longer fitted into memory (WHAT_BROKE). So these speeds hold for 1 million waiting messages, not for any number.
+- **5 million did not get through at first.** After 11 minutes a join of silver's seventh batch no longer fitted into memory (WHAT_BROKE). With the limit of D10.8 they do, with a SIGKILL in the middle of a silver batch: 5,005,261 messages in 2,441 s, the kill and the new start included, so 2,050 a second. No silver batch had more than 133,350 messages, and the job used at most 2.5 of its 3 GiB. Spark SQL then found 4,930,654 events, each once, 24,691 dead letters and nothing missing.
 
 **A steady rate** (10 minutes each, the job's usual settings, from Kafka's clock to the commit):
 
@@ -4810,6 +4810,7 @@ On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker 
 |---|---|---|---|---|
 | 99,888 | 58 s | 3.7 s | 15 s | 0 differences |
 | 1,001,323 | 89 s | 39 s | 85 s | 0 differences |
+| 5,005,261 | 221 s | 454 s | stopped after 73 s: our own health check restarted Postgres (WHAT_BROKE) | not done |
 
 - **Verify needs more than its 1 GB heap for 1 million messages.** It loads every raw message of a run at once and gave up after 8 minutes. With 2.5 GB, set from outside, it says PASS after 16 minutes. For larger runs only the count is left.
 - Each number is one run, except where three stand. Nothing else computed beside them.
