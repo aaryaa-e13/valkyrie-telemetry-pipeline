@@ -15,8 +15,9 @@ import pyarrow.parquet as pq
 import pytest
 
 from dashboard import snapshot
+from dashboard.postgres import PostgresSource
 from dashboard.snapshot import FOLDER, NotOurs, SnapshotSource, write
-from dashboard.source import PostgresSource, SourceError
+from dashboard.source import SourceError
 from dashboard.tables import TABLES, Answer, Release, as_table
 from simulator.catalog import CHAMPIONS
 from tests.dashboard.conftest import Args, Open, texts

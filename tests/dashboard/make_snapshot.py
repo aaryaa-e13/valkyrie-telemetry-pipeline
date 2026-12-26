@@ -9,8 +9,8 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
+from dashboard.postgres import PostgresSource
 from dashboard.snapshot import FOLDER, write
-from dashboard.source import PostgresSource
 from tests.dashboard.warehouses import simulated
 
 if __name__ == "__main__":

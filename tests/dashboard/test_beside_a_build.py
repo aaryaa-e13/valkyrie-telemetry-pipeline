@@ -13,7 +13,8 @@ from pathlib import Path
 
 import psycopg
 
-from dashboard.source import NotReleased, PostgresSource
+from dashboard.postgres import PostgresSource
+from dashboard.source import NotReleased
 from dashboard.tables import TABLES
 from tests.dashboard.conftest import Args, Open
 from tests.warehouse.lakes import lake_at

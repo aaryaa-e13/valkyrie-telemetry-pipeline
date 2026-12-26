@@ -16,7 +16,7 @@ from streamlit.testing.v1 import AppTest
 
 from dashboard import snapshot
 from dashboard.numbers import X_CHECKS, Z95
-from dashboard.source import PostgresSource
+from dashboard.postgres import PostgresSource
 from tests.dashboard.conftest import APP, Args, Open, texts
 from tests.dashboard.warehouses import simulated
 from tests.warehouse.pipelines import execute, query
@@ -65,6 +65,17 @@ def metrics(at: AppTest) -> dict[str, str]:
 
 def said(value: Any) -> str:
     return NOT_KNOWN if value is None else f"{value:,}" if isinstance(value, int) else str(value)
+
+
+@pytest.mark.parametrize("page", ["champions", "matches", "players"])
+def test_the_left_side(case: tuple[Args, Draw], page: str, request: pytest.FixtureRequest) -> None:
+    """What this is and where the code is, on every page. "Simulated" only where that is checked:
+    a live warehouse could hold anything."""
+    left = "\n".join(m.value for m in case[1](page).sidebar.markdown)
+    assert "None is lost and none is counted twice" in left
+    assert "(https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline)" in left
+    assert ("All matches here are simulated." in left) == ("[snapshot-" in request.node.name
+                                                           or "-snapshot]" in request.node.name)
 
 
 def test_a_page_can_be_the_first_one_of_a_fresh_server(released: Args, show: Open) -> None:

@@ -29,8 +29,10 @@ def free_port() -> int:
 def listens_on(port: int) -> set[str]:
     """The addresses on which somebody listens at this port, from the kernel's own tables."""
     out = set()
-    for table in ("tcp", "tcp6"):
-        for line in Path(f"/proc/net/{table}").read_text().splitlines()[1:]:
+    for table in map(Path, ("/proc/net/tcp", "/proc/net/tcp6")):
+        if not table.exists():                          # a machine without IPv6 has no second one
+            continue
+        for line in table.read_text().splitlines()[1:]:
             address, state = line.split()[1], line.split()[3]
             host, _, at = address.rpartition(":")
             if state == "0A" and int(at, 16) == port:

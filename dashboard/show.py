@@ -1,4 +1,5 @@
-"""What every page has: the source, the strip on top, and what to say when there is nothing."""
+"""What every page has: the menu, the source, the strip on top, and what to say when there is
+nothing."""
 
 from __future__ import annotations
 
@@ -14,12 +15,27 @@ from dashboard.tables import Answer
 
 # Two colours of Phase 8's dashboards, checked there for colour-blind readers. Shapes differ too.
 BLUE, ORANGE, GREY = "#338ced", "#e76624", "#9c9c9c"
+REPO = "https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline"
+
+# Who opens the source. The public page (public/app.py) puts the snapshot here.
+opener: Callable[[], Source] = open_source
+
+
+def menu() -> None:
+    """The three pages. The paths count from the start file, start/app.py or public/app.py."""
+    st.set_page_config(page_title="VALKYRIE", page_icon=":material/monitoring:", layout="wide")
+    st.navigation([
+        st.Page("../pages/champions.py", title="Champions", icon=":material/leaderboard:",
+                default=True),
+        st.Page("../pages/matches.py", title="Matches", icon=":material/swords:"),
+        st.Page("../pages/players.py", title="Players to look at", icon=":material/person_search:"),
+    ]).run()
 
 
 @st.cache_resource
 def source() -> Source:
     """One for all visitors: the tables are read once per release."""
-    return open_source()
+    return opener()
 
 
 def limit_of(version: int) -> float | None:
@@ -60,10 +76,22 @@ def strip(answer: Answer) -> None:
         st.caption("From a saved snapshot of this release, not from the live warehouse.")
 
 
+def about() -> None:
+    """On the left, under the menu: what this is, and where the code is."""
+    with st.sidebar:
+        st.markdown("VALKYRIE follows the events of an invented game from Kafka through Spark and "
+                    "dbt to this page. None is lost and none is counted twice, even when parts of "
+                    "it are killed.")
+        st.markdown(f":material/code: [The code on GitHub]({REPO})")
+        if isinstance(source(), SnapshotSource):
+            st.markdown("**All matches here are simulated.**")
+
+
 def page(title: str, draw: Callable[[Answer], None]) -> None:
     """One page: title, strip, and then its own part."""
     st.title(title)
     try:
+        about()
         answer = source().read()
     except SourceError as exc:
         st.error(str(exc), icon=":material/error:")

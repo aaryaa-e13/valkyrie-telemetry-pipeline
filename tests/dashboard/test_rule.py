@@ -9,13 +9,8 @@ from pathlib import Path
 import psycopg
 import pytest
 
-from dashboard.source import (
-    Away,
-    NotReleased,
-    PostgresSource,
-    SourceError,
-    open_source,
-)
+from dashboard.postgres import PostgresSource
+from dashboard.source import Away, NotReleased, SourceError, open_source
 from dashboard.tables import TABLES, Answer, as_table
 from tests.dashboard.conftest import Args, Open, texts
 from tests.warehouse.conftest import scratch_database
