@@ -4691,3 +4691,27 @@ The mentor sent 59,000 odd messages through the code. Three older faults stopped
   server. Before, a jar that Maven Central did not have was also looked for at `repos.spark-packages.org`; now it is not.
 - **The check for "one message, one object" runs once per message.** As a part of every rule it doubled the time of the rules. Now version 3 needs 9.0 s for 400,000 messages, version 2 needs 7.0.
 - **A permanent test,** `tests/spark/test_odd_messages.py`: 1,500 odd messages from a fixed seed, JSON and Avro, through bronze and silver in two starts, then verify and gold. Every message must end in exactly one place.
+
+### D5.8 Slice 5.6: Avro on the live tables (2026-12-25)
+- **The order was: backup, registry, job, sender.** The registry had versions 1 and 2 before the job started, so the job knew both numbers before the first Avro message came. Every step ran once on a topic of its own first, with my script; the numbers were written down
+  before that.
+- **Old rows did not change.** Bronze got four columns, the dead letters two, silver and late one (`assists`), all empty in old rows. The same 25,897 messages, 23,078 rows in silver, 1,745 late and 1,200 dead letters were there after the start, and all 4,559 data files.
+  At the very end, after every test, all 5,560 data files of the backup were still in the lake, byte for byte.
+- **The live job judges by rules version 3** since 21:15 UTC on 25 December. Older messages keep their verdict.
+- **Seven runs, 1,701 messages,** as planned: versions 1 and 2, 44 of them damaged on purpose. All 1,628 events are in silver or late exactly once, 29 duplicates were dropped, and the 44 damaged messages are dead letters, each with the reason that the plan named.
+- **While two runs were being sent, the registry got a SIGKILL and Kafka was away for 33 s.** The job read on, without a new start.
+- **Chaos round 7:** ten SIGKILLs in one run, six under version 1 and four under version 2. 544 messages, 515 of 515 events, none twice, verify PASS for all three parts. Version 2 began before start 7; the plan had guessed stop 4 to 6. Two kills hit the start-up phase, where
+  the round wishes for four; it only reports that.
+- **A replay of the 24 messages with an unknown number heals nothing,** as planned: these numbers never existed. All 24 stay open, and no table changed.
+- **Gold and the warehouse** know nothing of `assists`: the loader names the two columns and goes on. Gold run 33, load 13, build 21, compare equal, released.
+- **Memory:** the job at most 2.08 GiB, the registry 0.12.
+- **The smoke tests of the final gate, on the live topic:** 11 of 13 runs passed at the first try, one at the second, one gave no verdict. In all 2,903 messages went into the live topic.
+  - `smoke-recreate` could not begin: it did not register the schemas for its own topic (WHAT_BROKE). Fixed, run once more, passed.
+  - **`smoke-late` says "not checkable", and that stays open.** Its 253 events are all there, none twice. But the test may judge the sorting of late events only when every event reached its batch within 60 s, and one needed 61.7 s. That is no accident: a silver batch now
+    takes 19.4 s, so the test had 17 of them, against 26 and 20 in Phase 4 (longest waits 52.2 and 49.7 s). It is not known which part is the larger lake and which the new code.
+- **Alerts:** `DeadLetters`, `ManyLateEvents`, `DataNotFresh` and `JobDown` fired where a test sends bad or late events or kills the job, and cleared. **`DiskLow` fired by itself, and it was right:** for one reading of 15 s C: had 9.5 GB free, then 12.2 again. Something in
+  Windows took 2.7 GB for a moment; it is not known what. Nothing was damaged. The script of the live run did not look at the alerts between the tests; the next one should.
+- **From here on the pair is: rules version 3 and event version 2.** Both stand in `.env.example`, so `make up` in a new clone sets them. Without a `.env` the old pair stays the default: a person who updates decides alone. Four smoke tests need the old pair and set it in the
+  Makefile. The alternative was new test data for them; that would change tests that Phases 3 and 4 were accepted with.
+- **There is no way back to the code before Phase 5.** It makes a dead letter of every Avro message (the mentor tried it). `~/valkyrie` stays on this branch.
+- **Not shown:** Avro over days; a registry with more than one copy; a sender that is not ours.
