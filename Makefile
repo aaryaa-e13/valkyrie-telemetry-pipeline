@@ -125,6 +125,14 @@ venv-airflow: ## Create .venv-airflow (Python 3.11 via uv): Airflow and its 141 
 	$(UV) venv --allow-existing --python 3.11 .venv-airflow
 	$(UV) pip install --python .venv-airflow/bin/python --require-hashes -r requirements/airflow.txt
 
+venv-dashboard: ## Create .venv-dashboard (Python 3.11 via uv): Streamlit and its pinned packages, 41 in all
+	@if [ -z "$(UV)" ]; then \
+		echo "uv not found on PATH. Install it (https://docs.astral.sh/uv/) or pass UV=/path/to/uv." >&2; \
+		exit 1; \
+	fi
+	$(UV) venv --allow-existing --python 3.11 .venv-dashboard
+	$(UV) pip install --python .venv-dashboard/bin/python -r requirements/dashboard.txt
+
 sim-dry: ## Print tiny-run events without Kafka (SEED=42)
 	$(PY) -m simulator.main --config simulator/config.tiny.yaml --seed $(SEED) --dry-run
 
@@ -390,6 +398,33 @@ test-airflow-runs: warehouse-up ## Real DAG runs: an old build is refused once, 
 # else may use it now. On battery Windows puts the laptop to sleep in the middle. KILLS="-k p1".
 test-airflow-kills: warehouse-up ## SIGKILL, sleep and power cut in the middle of real DAG runs, then heal (about 31 min, mains power)
 	@$(PY) -m pytest -q tests/airflow/kills.py $(KILLS)
+
+# --- Dashboard (Phase 9, D9.x) --------------------------------------------------
+# On this laptop only (.streamlit/config.toml). It reads Postgres with a login of its own, `dashboard`,
+# or, with DASHBOARD_SOURCE=snapshot, the files in dashboard/snapshot and no Postgres at all.
+# Neither command starts Postgres: `warehouse-up` with a WAREHOUSE_* variable set would make its
+# container new, and a reader must never do that.
+
+DASH_PY := .venv-dashboard/bin/python
+DASHBOARD_INSTALLED = test -x $(DASH_PY) || (echo "Streamlit is not installed: run make venv-dashboard first" >&2 && exit 2)
+
+.PHONY: venv-dashboard dashboard dashboard-snapshot test-dashboard
+dashboard: ## Start the dashboard on http://127.0.0.1:8501; Ctrl+C ends it ([DASHBOARD_SOURCE=snapshot]: without Postgres)
+	@$(DASHBOARD_INSTALLED)
+ifneq ($(DASHBOARD_SOURCE),snapshot)
+	@$(DASH_PY) -m dashboard.login
+endif
+	@exec $(DASH_PY) -m streamlit run dashboard/app.py
+
+dashboard-snapshot: ## Write the newest release's tables to dashboard/snapshot (only the simulator's matches, or nothing)
+	@$(DASHBOARD_INSTALLED)
+	@$(DASH_PY) -m dashboard.login
+	@$(DASH_PY) -m dashboard.snapshot
+
+test-dashboard: warehouse-up ## The dashboard's tests, in scratch databases (needs Postgres, .venv-dbt and .venv-dashboard)
+	@$(DASHBOARD_INSTALLED)
+	@test -x .venv-dbt/bin/dbt || (echo "dbt is not installed: run make venv-dbt first" >&2 && exit 2)
+	@ls tests/dashboard/test_*.py | xargs -P 3 -n 1 $(DASH_PY) -m pytest -q -p no:cacheprovider
 
 # --- Monitoring (Phase 8, D8.x) ------------------------------------------------
 # The exporter, Prometheus, Alertmanager and the alert log are containers; the sampler is a service
