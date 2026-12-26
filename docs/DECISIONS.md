@@ -4821,3 +4821,23 @@ On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker 
 - *Rejected: trust the lease alone.* Only one job writes while it holds the lease, but a table can also be changed by hand, and looking at the newest version costs one look into a folder.
 - *Tradeoff:* the ids of the open dead letters stay in Spark's memory between batches.
 - **The second change: the dead letters' step asks Spark once for all its counts,** not three times (by reason, already accepted, already there). Then the MERGE takes its rows from the same memory. The rows and the order of the writes are unchanged; the tests with crashes after each step say so.
+
+### D10.8 A silver batch has a limit in bytes (2026-12-26)
+- **Why:** while the job catches up, silver's batches grew to 280,000 messages, and a join no longer fitted into memory. The job ended, and every new start failed at the same batch, because it was already planned in the checkpoint (WHAT_BROKE).
+- **`SILVER_MAX_BYTES_PER_TRIGGER`, 32 MiB,** beside the limit of 1,000 files. In quiet times the files are tiny and neither limit matters; while catching up a file has 0.84 MB and 3,333 messages, so a batch gets about 133,000. *Rejected: fewer files.* The same number would be far too small in quiet times or too large while catching up.
+- **It is a soft limit:** Delta stops at the first file that reaches it, so a batch can be larger by one file.
+- **Spark builds a join table in memory only for sides under 1 MB** (its own default is 10). It measures the compressed rows, and the table in memory is many times larger. Small batches keep the fast way. In the mentor's test this alone was not enough: a batch of 520,000 messages died later, with "Java heap space".
+- **A batch may now end inside a bronze version.** The limit of 1,000 files allowed that before, but it was rare. What it means:
+  - *Late events:* each batch is judged by the batches before it, so rows of one bronze version can be judged by its other rows. Smaller batches make more events late. They go to the late table, and none is lost.
+  - *A kill:* the checkpoint holds the place inside the version, so the batch runs again with the same rows and the same split (tested).
+  - *Replay:* it takes each dead letter's own watermark, never a bronze version.
+  - *verify, `make optimize` and the catch-up check* do not take a version as read until its last file is read. When the job has caught up, that is always so.
+- **The way out for a job with such a batch in its checkpoint:** start it once with this fix, or once with a larger heap. Both were done with the lake that crashed:
+
+| Start | Result |
+|---|---|
+| Old code, heap 1,280 MB | the same crash, after 3 minutes |
+| New code, heap 1,280 MB | the batch of 279,967 goes through in 88 s, the next ones have 133,000 |
+| Old code, heap 2,560 MB in a container of 5 GB | goes through in 90 s, and a batch of 559,955 after it in 143 s |
+
+- The command for the larger heap: `make spark-up SPARK_DRIVER_MEMORY=2560m SPARK_MEM_LIMIT=5g`, and without the two settings the next time.

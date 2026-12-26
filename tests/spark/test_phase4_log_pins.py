@@ -363,6 +363,7 @@ def test_l5a_counter_stream_through_an_alter_of_its_source(spark: SparkSession,
         n0 = len(seen)
         q = (spark.readStream.format("delta")
              .option("maxFilesPerTrigger", s.max_files_per_trigger)   # the job's
+             .option("maxBytesPerTrigger", s.max_bytes_per_trigger)   # the job's
              .load(src).writeStream.option("checkpointLocation", cp)
              .foreachBatch(record).trigger(availableNow=True).start())
         q.awaitTermination(300)

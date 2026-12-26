@@ -157,11 +157,12 @@ class SparkSteps:
 
     def start_jvm(self) -> None:
         from streaming.progress import ProgressLogger
-        from streaming.spark_session import build_spark, quiet_logs
+        from streaming.spark_session import JOB_CONF, build_spark, quiet_logs
 
         bcfg, scfg = self.bcfg, self.scfg
         snapshot_partitions = delta_snapshot_partitions_from_env()
         self._spark = build_spark("valkyrie-pipeline", self.master, self.driver_memory,
+                                  extra=JOB_CONF,
                                   delta_snapshot_partitions=snapshot_partitions)
         quiet_logs(self.spark)
         self._listener = ProgressLogger({bcfg.query_name: bcfg.status_path,
@@ -175,6 +176,7 @@ class SparkSteps:
             "dedupe_horizon_days": scfg.dedupe_horizon_days,
             "watermark_delay_s": scfg.watermark_delay_s, "late_path": scfg.late_path,
             "silver_max_files_per_trigger": scfg.max_files_per_trigger,
+            "silver_max_bytes_per_trigger": scfg.max_bytes_per_trigger,
             "delta_snapshot_partitions": snapshot_partitions or "default (50)",
             "bronze_allow_rebuild": bcfg.allow_rebuild,
             "silver_allow_rebuild": scfg.allow_rebuild}})

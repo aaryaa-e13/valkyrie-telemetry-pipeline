@@ -1,7 +1,8 @@
 """Silver job: bronze Delta -> silver + late Delta, one row per event_id (D2.3, D2.4).
 
 A streaming query reads the bronze table (Delta source, at most
-SILVER_MAX_FILES_PER_TRIGGER files per batch) and, per micro-batch
+SILVER_MAX_FILES_PER_TRIGGER files and about SILVER_MAX_BYTES_PER_TRIGGER bytes per
+batch; it may end inside a bronze version, D10.8) and, per micro-batch
 (`foreachBatch` -> process_batch):
 
   plan (no writes; plan_batch):
@@ -1330,6 +1331,7 @@ def start_silver_query(spark: SparkSession, cfg: SilverJobConfig,
     Path(cfg.checkpoint_path).parent.mkdir(parents=True, exist_ok=True)
     writer = (spark.readStream.format("delta")
               .option("maxFilesPerTrigger", cfg.max_files_per_trigger)
+              .option("maxBytesPerTrigger", cfg.max_bytes_per_trigger)      # D10.8
               .load(cfg.bronze_path)
               .writeStream.queryName(cfg.query_name)
               .option("checkpointLocation", cfg.checkpoint_path)

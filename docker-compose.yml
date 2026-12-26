@@ -205,6 +205,8 @@ services:
       WATERMARK_DELAY_S: ${WATERMARK_DELAY_S:-60}
       # Bronze files per silver batch (Delta's own default, made explicit; D2.4).
       SILVER_MAX_FILES_PER_TRIGGER: ${SILVER_MAX_FILES_PER_TRIGGER:-1000}
+      # Their size in bytes, 32 MiB: the limit that counts while the job catches up (D10.8).
+      SILVER_MAX_BYTES_PER_TRIGGER: ${SILVER_MAX_BYTES_PER_TRIGGER:-33554432}
       # Tasks per Delta snapshot rebuild (Delta default 50). 4 halved a small silver
       # batch on this laptop (DECISIONS D2.3, slice 3 follow-up). Empty = Delta default.
       DELTA_SNAPSHOT_PARTITIONS: ${DELTA_SNAPSHOT_PARTITIONS-4}
@@ -247,6 +249,7 @@ services:
     image: valkyrie-spark:dev                 # built by `make spark-build`
     pull_policy: never                        # never try Docker Hub for a local image
     environment:
+      SPARK_DRIVER_MEMORY: ${SPARK_TOOLS_DRIVER_MEMORY:-1g}
       SPARK_LOCAL_DIRS: /tmp/spark-local
       SPARK_NMT: ${SPARK_NMT:-}                 # as in `spark`
       LOG_LEVEL: INFO
@@ -263,7 +266,8 @@ services:
         read_only: true
         bind:
           create_host_path: false
-    # verify keeps a 1g driver heap; the rest is room for native memory, not a bigger JVM.
+    # verify has a 1g driver heap; the rest is room for native memory, not a bigger JVM. It loads
+    # every message of a run, so 1 million need 2560m in a container of 5g (D10.6).
     # 1536m -> 2g in Phase 3 (D3.7 results; D3.8 Q1 A); 2g -> 2.5g (2560m) in Phase 4: a verify
     # of the whole history filled 2 GiB and swapped 23 MiB (D4.5, S5b.5). With Kafka 1 GiB and
     # the job 3 GiB it is exactly the laptop's 6.5 GiB budget.

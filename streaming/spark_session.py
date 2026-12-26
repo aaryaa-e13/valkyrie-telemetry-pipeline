@@ -44,6 +44,12 @@ AVRO_LIMITS = " ".join(f"-Dorg.apache.avro.limits.{what}.maxLength={AVRO_LIMIT_B
                        for what in ("string", "bytes", "collectionItems"))
 
 
+# Spark joins by sending one side to every task as a table in memory if it looks smaller than
+# this. It measures the compressed rows, and the table in memory is many times larger: with
+# Spark's own 10 MB a catch-up batch filled the job's heap and ended the job (D10.8). Only for the
+# streaming job; gold and verify have sessions of their own.
+JOB_CONF = {"spark.sql.autoBroadcastJoinThreshold": "1m"}
+
 AVRO_WRITER = "org.apache.spark.sql.avro.AvroSerializer"
 
 
