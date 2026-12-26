@@ -10,8 +10,8 @@ from dashboard.tables import Answer
 
 def chart(steps: list[Row], limit: float | None) -> alt.LayerChart:
     """All players by score, so that one flag can be seen against everybody."""
-    x = alt.X("from:Q", title="Score (standard deviations above chance)")
-    bars = alt.Chart(alt.Data(values=steps)).mark_bar(color=BLUE, binSpacing=2).encode(
+    x = alt.X("from:Q", bin="binned", title="Score (standard deviations above chance)")
+    bars = alt.Chart(alt.Data(values=steps)).mark_bar(color=BLUE, binSpacing=1).encode(
         x=x, x2="to:Q", y=alt.Y("players:Q", title="Players", axis=alt.Axis(tickMinStep=1)),
         tooltip=[alt.Tooltip("from:Q", title="Score from"), alt.Tooltip("to:Q", title="to"),
                  alt.Tooltip("players:Q", title="Players")])
@@ -54,12 +54,14 @@ def draw(answer: Answer) -> None:
 
     def score(value: float | None) -> str:
         return NOT_KNOWN if value is None else f"{value:.2f}"
+    right = st.column_config.TextColumn(alignment="right")        # text, because of "not known"
     st.dataframe(
         [{"When": moment(c["changed_at"]), "Build": c["build_id"], "Player": c["player_id"],
           "Flag": "came" if c["flagged"] else "went", "Score before": score(c["score_before"]),
           "Score after": score(c["score_after"]), "Matches before": known(c["matches_before"]),
           "Matches after": known(c["matches_after"])} for c in changes],
-        width="stretch", hide_index=True)
+        width="stretch", hide_index=True, column_config={
+            c: right for c in ("Score before", "Score after", "Matches before", "Matches after")})
     st.caption("Not known: the player had too few matches for a score then.")
 
 

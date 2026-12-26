@@ -414,7 +414,7 @@ dashboard: ## Start the dashboard on http://127.0.0.1:8501; Ctrl+C ends it ([DAS
 ifneq ($(DASHBOARD_SOURCE),snapshot)
 	@$(DASH_PY) -m dashboard.login
 endif
-	@exec $(DASH_PY) -m streamlit run dashboard/app.py
+	@exec $(DASH_PY) -m streamlit run dashboard/start/app.py
 
 dashboard-snapshot: ## Write the newest release's tables to dashboard/snapshot (only the simulator's matches, or nothing)
 	@$(DASHBOARD_INSTALLED)

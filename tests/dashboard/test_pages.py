@@ -17,7 +17,7 @@ from streamlit.testing.v1 import AppTest
 from dashboard import snapshot
 from dashboard.numbers import X_CHECKS, Z95
 from dashboard.source import PostgresSource
-from tests.dashboard.conftest import Args, Open, texts
+from tests.dashboard.conftest import APP, Args, Open, texts
 from tests.dashboard.warehouses import simulated
 from tests.warehouse.pipelines import execute, query
 
@@ -67,6 +67,16 @@ def said(value: Any) -> str:
     return NOT_KNOWN if value is None else f"{value:,}" if isinstance(value, int) else str(value)
 
 
+def test_a_page_can_be_the_first_one_of_a_fresh_server(released: Args, show: Open) -> None:
+    """Somebody opens /matches before anybody opened the start page. With a folder `pages` next to
+    the start file, Streamlit showed a menu of file names then."""
+    show("champions", released)                                   # only for its settings
+    at = AppTest.from_file(str(APP), default_timeout=60)
+    at.switch_page("../pages/matches.py").run()
+    assert at.title[0].value == "Matches" and not at.exception
+    assert not (APP.parent / "pages").exists()
+
+
 @pytest.mark.parametrize("page", ["champions", "matches", "players"])
 def test_the_strip(case: tuple[Args, Draw], page: str) -> None:
     db, draw = case
@@ -76,7 +86,7 @@ def test_the_strip(case: tuple[Args, Draw], page: str) -> None:
     shown = metrics(at)
     assert (shown["Released (UTC)"], shown["Build"], shown["Load"], shown["Gold run"]) == (
         s["at"], str(s["build_id"]), str(s["load_id"]), str(s["gold_run_id"]))
-    assert "minute" in shown["Age"]
+    assert " min" in shown["Age"]
     assert "Every column equals Spark's gold." in texts(at) and not at.warning or page == "matches"
 
 
@@ -167,8 +177,8 @@ def test_matches(case: tuple[Args, Draw]) -> None:
         at.text_input(key="search").set_value(m["match_id"]).run()
         shown = metrics(at)
         s = m["duration_s"]
-        assert (shown["Winner"], shown["Length"]) == (
-            said(m["winning_team"]), NOT_KNOWN if s is None else f"{s // 60} min {s % 60:02d} s")
+        assert (shown["Winner"], shown["Length (min:s)"]) == (
+            said(m["winning_team"]), NOT_KNOWN if s is None else f"{s // 60}:{s % 60:02d}")
         assert (shown["Events"], shown["Late events"], shown["Replayed events"]) == (
             said(m["n_events"]), said(m["n_late"]), said(m["n_replayed"]))
         want = [{k: said(v) for k, v in p.items()}

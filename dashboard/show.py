@@ -36,13 +36,18 @@ def strip(answer: Answer) -> None:
         st.warning(f"{answer.note} Below are the last good numbers, released "
                    f"{moment(r.released_at)}.", icon=":material/history:")
     old = age(datetime.now(UTC) - r.released_at)
-    columns = st.columns([2, 1, 1, 1, 1])
+    columns = st.columns([5, 3, 2, 2, 2])
     for column, (label, value) in zip(columns, (
             ("Released (UTC)", f"{r.released_at:%Y-%m-%d %H:%M}"), ("Age", old),
             ("Build", str(r.build_id)),
             ("Load", str(r.load_id)), ("Gold run", str(r.gold_run_id))), strict=True):
         column.metric(label, value)
-    if r.equal:
+    s = source()
+    saved = isinstance(s, SnapshotSource)
+    if saved and s.example:
+        st.info("Example data: matches made by the simulator for the tests. Spark never saw them, "
+                "so nothing was compared with its gold.", icon=":material/science:")
+    elif r.equal:
         st.markdown(":material/check_circle: Every column equals Spark's gold.",
                     help="Before a release, every value of the matches and of the champions' "
                          "numbers is compared with the tables that Spark made from the same "
@@ -51,7 +56,7 @@ def strip(answer: Answer) -> None:
     else:
         st.error("The newest comparison with Spark's gold found differences.",
                  icon=":material/error:")
-    if isinstance(source(), SnapshotSource):
+    if saved:
         st.caption("From a saved snapshot of this release, not from the live warehouse.")
 
 

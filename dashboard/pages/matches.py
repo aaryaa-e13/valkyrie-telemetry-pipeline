@@ -48,7 +48,7 @@ def draw(answer: Answer) -> None:
     m = by_id[chosen]
     st.markdown(f"Match `{m['match_id']}`")
     for column, (name, value) in zip(st.columns(5), (
-            ("Winner", known(m["winning_team"])), ("Length", length(m["duration_s"])),
+            ("Winner", known(m["winning_team"])), ("Length (min:s)", length(m["duration_s"])),
             ("Events", known(m["n_events"])), ("Late events", known(m["n_late"])),
             ("Replayed events", known(m["n_replayed"]))), strict=True):
         column.metric(name, value)
@@ -60,7 +60,9 @@ def draw(answer: Answer) -> None:
         st.markdown(":material/check_circle: The checks found nothing wrong with this match.")
     rows = players(answer.rows_where("marts.fct_player_match", "match_id", m["match_id"]))
     st.subheader(f"{len(rows)} players")
-    st.dataframe(rows, width="stretch", hide_index=True)
+    right = st.column_config.TextColumn(alignment="right")        # text, because of "not known"
+    st.dataframe(rows, width="stretch", hide_index=True,
+                 column_config={c: right for c in ("Kills", "Deaths", "Items", "Gold")})
     nobody = [(m[f"{what}_without_player"], what) for what in ("kills", "deaths", "purchases")]
     if any(n for n, _ in nobody):
         st.caption("Of nobody we know: " + ", ".join(f"{n} {what}" for n, what in nobody if n)

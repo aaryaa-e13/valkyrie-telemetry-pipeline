@@ -15,4 +15,4 @@ from tests.dashboard.warehouses import simulated
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp, simulated(Path(tmp)) as db:
-        print(write(PostgresSource(db), FOLDER)["release"])
+        print(write(PostgresSource(db), FOLDER, example=True)["release"])

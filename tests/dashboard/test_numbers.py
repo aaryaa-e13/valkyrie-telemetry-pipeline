@@ -47,7 +47,7 @@ def test_no_games_give_no_interval() -> None:
 
 def test_a_missing_number_is_not_known_and_never_zero() -> None:
     assert [known(x) for x in (None, 0, 12345, "blue")] == ["not known", "0", "12,345", "blue"]
-    assert (length(None), length(0), length(2307)) == ("not known", "0 min 00 s", "38 min 27 s")
+    assert (length(None), length(0), length(2307)) == ("not known", "0:00", "38:27")
     assert moment(None) == "not known"
     assert moment(datetime(2026, 12, 26, 9, 5, tzinfo=UTC)) == "2026-12-26 09:05 UTC"
 
@@ -86,8 +86,8 @@ def test_the_histogram_counts_everybody_once() -> None:
 
 
 @pytest.mark.parametrize("minutes, said", [
-    (-3, "less than a minute"), (0.9, "less than a minute"), (1, "1 minute"), (59, "59 minutes"),
-    (60, "1 hour"), (150, "2 hours"), (1440, "1 day"), (4000, "2 days")])
+    (-3, "under 1 min"), (0.9, "under 1 min"), (1, "1 min"), (59, "59 min"), (60, "1 h"),
+    (150, "2 h"), (1440, "1 day"), (4000, "2 days")])
 def test_the_age(minutes: float, said: str) -> None:
     assert age(timedelta(minutes=minutes)) == said
 

@@ -19,7 +19,7 @@ from dashboard.snapshot import FOLDER, NotOurs, SnapshotSource, write
 from dashboard.source import PostgresSource, SourceError
 from dashboard.tables import TABLES, Answer, Release, as_table
 from simulator.catalog import CHAMPIONS
-from tests.dashboard.conftest import Args, Open
+from tests.dashboard.conftest import Args, Open, texts
 
 MATCH = "3f2b8c1e-5d47-4a90-8b1c-2e9f7a6d5c4b"
 AT = datetime(2026, 12, 1, tzinfo=UTC)
@@ -156,6 +156,7 @@ def one_byte(folder: Path) -> None:
     lambda f: rewrite(f, lambda m: m["tables"].pop("marts.dim_patch")),
     lambda f: rewrite(f, lambda m: m["tables"]["marts.fct_match"].update(rows=2)),
     lambda f: rewrite(f, lambda m: m.update(format=2)),
+    lambda f: rewrite(f, lambda m: m.pop("example")),
     lambda f: rewrite(f, lambda m: m.pop("release"))])
 def test_a_damaged_one_is_not_shown(damage: Callable[[Path], object], folder: Path) -> None:
     damage(folder)
@@ -192,3 +193,5 @@ def test_the_one_in_git_can_be_shown(page: str, show: Open, monkeypatch: pytest.
     at = show(page, snapshot=FOLDER)
     assert not at.error and at.dataframe
     assert "From a saved snapshot" in at.caption[0].value
+    if json.loads((FOLDER / "manifest.json").read_text())["example"]:
+        assert "Example data" in at.info[0].value and "equals Spark's gold" not in texts(at)

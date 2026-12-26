@@ -1,11 +1,12 @@
 {
  "format": 1,
- "written_at": "2026-12-26T09:54:24+00:00",
+ "example": true,
+ "written_at": "2026-12-26T10:07:53+00:00",
  "release": {
   "build_id": 2,
   "load_id": 2,
   "gold_run_id": 2,
-  "released_at": "2026-12-26T09:54:24.257196+00:00",
+  "released_at": "2026-12-26T10:07:52.740207+00:00",
   "equal": true
  },
  "flag_rule": {
@@ -41,7 +42,7 @@
   "ops.flag_changes": {
    "file": "flag_changes.parquet",
    "rows": 10,
-   "sha256": "7bf070f87a87f7fbaafd106b5532fdba5c0e8076d39eba2fc4a7e0774b5bcd3f"
+   "sha256": "e677ef3d4948419007813c33e1cabd73b33a6518198ea5cddd1785e7bb04c09a"
   }
  }
 }

@@ -74,7 +74,8 @@ def histogram(scores: Iterable[float], width: float = 0.5) -> list[Row]:
 
 
 def length(seconds: int | None) -> str:
-    return NOT_KNOWN if seconds is None else f"{seconds // 60} min {seconds % 60:02d} s"
+    """Minutes and seconds, as a clock shows them."""
+    return NOT_KNOWN if seconds is None else f"{seconds // 60}:{seconds % 60:02d}"
 
 
 def moment(at: datetime | None) -> str:
@@ -84,8 +85,8 @@ def moment(at: datetime | None) -> str:
 def age(span: timedelta) -> str:
     """How old something is, in one unit."""
     minutes = max(0, int(span.total_seconds() // 60))
-    for size, unit in ((1440, "day"), (60, "hour"), (1, "minute")):
+    for size, unit in ((1440, "days"), (60, "h"), (1, "min")):
         if minutes >= size:
             n = minutes // size
-            return f"{n} {unit}{'' if n == 1 else 's'}"
-    return "less than a minute"
+            return "1 day" if (n, unit) == (1, "days") else f"{n} {unit}"
+    return "under 1 min"

@@ -18,7 +18,7 @@ from tests.warehouse.conftest import scratch_database
 from tests.warehouse.pipelines import pipeline
 from warehouse.config import WarehouseConfig
 
-APP = Path(__file__).resolve().parents[2] / "dashboard" / "app.py"
+APP = Path(__file__).resolve().parents[2] / "dashboard" / "start" / "app.py"
 Args = dict[str, Any]
 Open = Callable[..., AppTest]
 
@@ -61,7 +61,7 @@ def show(role: Args, monkeypatch: pytest.MonkeyPatch) -> Open:
             monkeypatch.setenv("DASHBOARD_SNAPSHOT", str(snapshot))
         at = AppTest.from_file(str(APP), default_timeout=60).run()
         if page != "champions":
-            at.switch_page(f"pages/{page}.py").run()
+            at.switch_page(f"../pages/{page}.py").run()
         assert not at.exception, at.exception
         return at
     return draw

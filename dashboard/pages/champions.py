@@ -15,8 +15,9 @@ def chart(rows: list[Row]) -> alt.LayerChart:
     """One line per champion: a dot for the win rate, a bar for its interval."""
     data = alt.Data(values=[{**r, "about": HOLDS if r["holds_half"] else MISSES} for r in rows])
     order = [r["champion"] for r in rows]
-    y = alt.Y("champion:N", sort=order, title=None)
-    percent = alt.Axis(format=".0%", title="Win rate, with its 95 % interval")
+    y = alt.Y("champion:N", sort=order, title=None, axis=alt.Axis(labelOverlap=False))
+    percent = alt.Axis(format=".0%", title="Win rate, with its 95 % interval",
+                       values=[i / 10 for i in range(11)])
     scale = alt.Scale(domain=[0, 1])
     colour = alt.Color("about:N", title="The interval", legend=alt.Legend(orient="top"),
                        scale=alt.Scale(domain=[HOLDS, MISSES], range=[BLUE, ORANGE]))
@@ -35,7 +36,7 @@ def chart(rows: list[Row]) -> alt.LayerChart:
         tooltip=tooltip)
     dots = base.mark_point(size=90, filled=True, opacity=1).encode(
         y=y, x=alt.X("win_rate:Q", scale=scale), color=colour, shape=shape, tooltip=tooltip)
-    return (half + bars + dots).properties(height=max(120, 24 * len(rows)))
+    return (half + bars + dots).properties(height=130 + 22 * len(rows))
 
 
 def draw(answer: Answer) -> None:

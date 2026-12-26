@@ -62,8 +62,9 @@ def only_the_simulators(tables: dict[str, pa.Table]) -> None:
         raise NotOurs("No snapshot: " + "; ".join(found) + ".")
 
 
-def write(source: Source, folder: Path = FOLDER) -> dict[str, Any]:
-    """The newest release, or nothing: never numbers that a running build has made old."""
+def write(source: Source, folder: Path = FOLDER, example: bool = False) -> dict[str, Any]:
+    """The newest release, or nothing: never numbers that a running build has made old.
+    `example`: generated matches that Spark has never seen; the pages then say so."""
     answer = source.read()
     if answer.note:
         raise SourceError(f"No snapshot: {answer.note}")
@@ -73,7 +74,8 @@ def write(source: Source, folder: Path = FOLDER) -> dict[str, Any]:
         raise SourceError("No snapshot: the newest comparison with Spark's gold found differences.")
     version, limit = flag_limit()
     manifest: dict[str, Any] = {
-        "format": FORMAT, "written_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "format": FORMAT, "example": example,
+        "written_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "release": {"build_id": r.build_id, "load_id": r.load_id, "gold_run_id": r.gold_run_id,
                     "released_at": r.released_at.isoformat(), "equal": r.equal},
         "flag_rule": {"version": version, "limit": limit}, "tables": {}}
@@ -108,6 +110,7 @@ class SnapshotSource:
         self.seen = b""
         self.answer: Answer | None = None
         self.limit: tuple[int, float] | None = None
+        self.example = False
 
     def read(self) -> Answer:
         try:
@@ -128,6 +131,7 @@ class SnapshotSource:
             release = Release(int(r["build_id"]), int(r["load_id"]), int(r["gold_run_id"]),
                               datetime.fromisoformat(r["released_at"]), r["equal"] is True)
             limit = int(m["flag_rule"]["version"]), float(m["flag_rule"]["limit"])
+            self.example = m["example"] is not False
             tables = {name: self.table(name, m["tables"][name]) for name in TABLES}
         except (KeyError, TypeError, ValueError, OSError, pa.ArrowException) as exc:
             raise SourceError(f"The snapshot is not whole ({type(exc).__name__}). {AGAIN}"
