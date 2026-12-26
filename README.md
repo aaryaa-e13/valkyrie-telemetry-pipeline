@@ -973,7 +973,7 @@ At `f42a811`, 24 December 2026 (`docs/evidence/phase8/gate/`):
 - **It never mixes two releases.** dbt replaces the tables while somebody reads. The dashboard asks which build is released, reads, and asks again. If the two answers differ, it shows the last good numbers and says why (D9.2).
 - **It cannot hold up a build:** a login of its own that may only read, short connections, and time limits (D9.1).
 - **A number that is not known is shown as "not known",** never as 0.
-- **A second source without Postgres:** one release as Parquet files in `dashboard/snapshot/`. It takes only the simulator's matches and refuses everything else (D9.4). The one in git is example data, and its pages say so.
+- **A second source without Postgres:** one release as Parquet files in `dashboard/snapshot/`. It takes only the simulator's matches and refuses everything else (D9.4). The one in git holds 3,667 simulated matches: 99,888 messages that went through the whole pipeline on 26 December 2026, with 152 cheaters among 3,667 players; the rule found 114 of them and flagged nobody else (pictures in `docs/evidence/phase10b`).
 
 ### How to run it
 
