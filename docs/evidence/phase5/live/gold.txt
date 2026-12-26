@@ -1,0 +1,12 @@
+mkdir -p data data/status data/lake/gold manifests
+.venv/bin/python -m e2e.gold_run
+GOLD {"busy": null, "exit_code": 0, "gold": {"component": "gold", "cut": {"dlq": 32, "late": 141, "resolutions": 23, "silver": 967}, "cut_source": "control 667ca428-1dfa-4d72-8d6e-211c69b2ec94/1006", "duration_ms": 27517, "jvm_heap_peak_bytes": 230163728, "level": "INFO", "logger": "streaming.gold", "msg": "gold up to date", "run_id": 33, "status": "up_to_date", "ts": "2026-12-25T22:00:46.610+00:00"}, "gold_exit": 0, "lease": "released", "refused": null, "status": "done", "stopped": null, "takeover": null, "token": "gold-20261225T220008Z-434023"}
+ Image valkyrie-spark:dev Building 
+ Image valkyrie-spark:dev Built 
+time="2026-12-25T22:00:08Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+WARNING: Using incubator modules: jdk.incubator.vector
+Using Spark's default log4j profile: org/apache/spark/log4j2-defaults.properties
+Setting default log level to "WARN".
+To adjust logging level use sc.setLogLevel(newLevel). For SparkR, use setLogLevel(newLevel).
+{"ts": "2026-12-25T22:00:44.045+00:00", "level": "INFO", "logger": "streaming.gold", "msg": "gold up to date", "component": "gold", "run_id": 33, "cut": {"silver": 967, "late": 141, "dlq": 32, "resolutions": 23}}
+{"ts": "2026-12-25T22:00:46.610+00:00", "level": "INFO", "logger": "streaming.gold", "msg": "gold up to date", "component": "gold", "status": "up_to_date", "run_id": 33, "cut": {"silver": 967, "late": 141, "dlq": 32, "resolutions": 23}, "cut_source": "control 667ca428-1dfa-4d72-8d6e-211c69b2ec94/1006", "duration_ms": 27517, "jvm_heap_peak_bytes": 230163728}

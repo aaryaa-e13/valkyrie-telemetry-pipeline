@@ -1,0 +1,44 @@
+mkdir -p data data/status data/lake/gold manifests
+docker compose up -d kafka
+time="2026-12-25T22:56:29Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+docker compose run --rm kafka-init
+time="2026-12-25T22:56:29Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+{"ts":"2026-12-25T22:56:31Z","level":"INFO","component":"kafka-init","msg":"creating topic game-events (partitions=6, rf=1, retention.ms=604800000)"}
+Topic: game-events	TopicId: F_rleh6QQ-G9C3_3-lxn9w	PartitionCount: 6	ReplicationFactor: 1	Configs: min.insync.replicas=1,retention.ms=604800000,message.timestamp.before.max.ms=315360000000
+	Topic: game-events	Partition: 0	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 1	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 2	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 3	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 4	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 5	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+{"ts":"2026-12-25T22:56:37Z","level":"INFO","component":"kafka-init","msg":"topic game-events ready with 6 partitions"}
+docker compose --profile registry up -d --no-deps --wait schema-registry
+time="2026-12-25T22:56:38Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+.venv/bin/python -m common.registry register --topic game-events
+game-events-value: number 1 = version 1, game_event_v1.avsc
+game-events-value: number 2 = version 2, game_event_v2.avsc
+game-events-value: 2 schemas, rule FULL_TRANSITIVE
+docker compose --profile sim --profile spark build --quiet simulator spark
+ Image valkyrie-spark:dev Building 
+ Image valkyrie-simulator:dev Building 
+ Image valkyrie-spark:dev Built 
+ Image valkyrie-simulator:dev Built 
+.venv/bin/python -m e2e.orchestrator --mode mixed 
+[1/7] seed 1798239401670 (epoch ms, generated in Python)
+[2/7] checking services and starting Spark
+      kafka: running, up 5959s; spark: running, up 914s
+[3/7] baseline status: batch 1247, query f0ffa9c0-09c2-4cf0-8205-7c60a0a12103
+[4/7] sending run with the simulator
+      14 events, offsets p4 3888..3905
+      + 4 copies: 18 messages
+[5/7] contiguity + freshness checks, then waiting for bronze (timeout 90s)
+      topic ID F_rleh6QQ-G9C3_3-lxn9w: the manifest's and the job's are equal
+      bronze caught up after 8.5s (batch 1248)
+[6/7] waiting for silver (timeout 60s)
+      silver caught up after 23.5s (silver batch 1010, past bronze version 1251)
+[7/7] verifying bronze + silver against the manifest (spark-tools, read-only data)
+      R12 state: last verified replay rp-p5-unknown-1 {'dlq': 32, 'late': 141, 'resolutions': 23, 'silver': 967} (data/status/r12_verified.json)
+PASS: bronze 14/14 ids, 4 duplicates; silver ∪ late 14/14 ids, 0 duplicates; 368.3s total
+      run: |S| 14, |L| 0, S ∩ L 0; tables: silver 24734 + late 1758 vs bronze distinct keyed ids 26832; keyless 307 (control excluded 307)
+      merge scan: read 675 files, 675 in window, 718 live
+SUMMARY {"mode":"mixed","seed":1798239401670,"baseline_batch_id":1247,"run_id":"20261225T225644Z_seed1798239401670","manifest":"manifests/run_20261225T225644Z_seed1798239401670.json","events":14,"messages":18,"copies":{"dup":4,"bad_copy":0},"shuffle":{"window_s":5.0,"moved":5,"max_shift_ms":4654},"partitions":{"4":[3888,3905]},"catch_up":{"wait_s":8.5,"batch_id":1248,"notes":[],"topic_id":{"check":"equal","manifest":"F_rleh6QQ-G9C3_3-lxn9w"}},"silver_catch_up":{"wait_s":23.5,"bronze_version":1251,"batch_id":1010,"notes":[]},"verify":{"result":"PASS","expected_unique_ids":14,"found_unique_ids":14,"missing_ids":0,"duplicate_rows":4,"run_rows":18,"messages_delivered":18,"expected_copy_rows":4,"silver":{"result":"PASS","found_unique_ids":14,"silver_found_ids":14,"late_found_ids":0,"in_both_ids":0,"duplicate_rows":0,"duplicate_event_ids":0,"late_duplicate_event_ids":0,"ids_in_both_tables":0,"total_rows":24734,"late_total_rows":1758,"oracle":{"verdicts":{"R4":"PASS","R5":"PASS","R6a":"PASS","R6b":"PASS","R6c":"PASS","R6d":"PASS"},"w_check":60,"labels":"(a)","labels_numbers":{"silver_batches":1,"own_margin_ms":22535,"max_keep_wait_ms":53147,"clock_problems":0},"isolation_margin_ms":446547,"isolation":"isolated"},"consistency":{"checkable":true,"silver_rows_upto_batch":24734,"late_rows_upto_batch":1758,"dlq_open_keyed_rows_upto_batch":340,"bronze_keyed_distinct_ids":26832,"control_excluded_total":307,"bronze_keyless_rows":307},"dlq":{"verdicts":{"R8":"PASS","R9":"PASS","R10a":"PASS","R10b":"PASS","R10c":"PASS","R10d":"PASS","R11":"not checkable: 4 ids have more than one bronze copy (copies may sit in different batches): ['64514c7f-3474-5459-adec-03ee4626f35b', '6d895553-e7ac-5804-bc50-b998a91ebc68', '7be9387a-dc46-5177-9b94-a9176b63fe42', '8e1cae5c-d0a2-58d1-b84d-8bb8be2e710a']","R14":"PASS","R12":"PASS","R15":"not checkable: the run has no bad copies (lake-wide: 86 valid_copy resolutions consistent)","R16":"PASS"},"dlq_rows_for_run":0,"dlq_total_rows":1244,"phase3_batches":846,"cut":{"silver":970,"late":141,"dlq":32,"resolutions":23},"r11":{"checkable":false,"reason":"4 ids have more than one bronze copy (copies may sit in different batches): ['64514c7f-3474-5459-adec-03ee4626f35b', '6d895553-e7ac-5804-bc50-b998a91ebc68', '7be9387a-dc46-5177-9b94-a9176b63fe42', '8e1cae5c-d0a2-58d1-b84d-8bb8be2e710a']","bronze_rows":null,"recomputed_rejections":null},"r14":{"checkable":true,"reason":null,"stranded_ids":0,"counter_dup_of_dlq":0},"r15":{"checkable":true,"reason":null,"bad_first":0,"valid_first":0,"resolved":{"silver":0,"late":0},"violations":0,"lake_valid_copy_resolutions":86},"r12":{"checkable":true,"replays":16,"scope":{"mode":"default","in_scope":[],"skipped":["rp-20261128T172537Z_seed1795886733352","rp-20261128T174134Z_seed1795887690866","rp-20261128T180038Z_seed1795888834172","rp-20261204T215921Z_seed1796421557726","rp-20261204T221435Z_seed1796422471837","rf-replay_after_start-1796979035932","rf-replay_after_data-1796981013692","rf-replay_after_resolutions-1796981849703","rp-20261216T081236Z_seed1797408753799","rp-20261221T131924Z_seed1797859161657","rp-20261223T062115Z_seed1798006873343","rp-20261223T172456Z_seed1798046693373","rp-20261224T163745Z_seed1798130261078","rf-replay_after_start-1798131345517","rp-alert-20261224T200411Z","rp-p5-unknown-1"],"note":"replays newer than rp-p5-unknown-1 (verified 2026-12-25T22:48:38Z)"},"heavy_checked":[],"seconds":{"total":19.8,"heavy_b_g_h":0.0}}}},"rules":{"result":"PASS","R0":"PASS","silver":"PASS","R4":"PASS","R5":"PASS","R6a":"PASS","R6b":"PASS","R6c":"PASS","R6d":"PASS","R8":"PASS","R9":"PASS","R10a":"PASS","R10b":"PASS","R10c":"PASS","R10d":"PASS","R11":"not checkable: 4 ids have more than one bronze copy (copies may sit in different batches): ['64514c7f-3474-5459-adec-03ee4626f35b', '6d895553-e7ac-5804-bc50-b998a91ebc68', '7be9387a-dc46-5177-9b94-a9176b63fe42', '8e1cae5c-d0a2-58d1-b84d-8bb8be2e710a']","R14":"PASS","R12":"PASS","R15":"not checkable: the run has no bad copies (lake-wide: 86 valid_copy resolutions consistent)","R16":"PASS","R12_parts":{"R12a":0,"R12b":0,"R12c":0,"R12d":0,"R12e":0,"R12f":0,"R12g":0,"R12h":0,"R12i":0},"R12_unreadable_cuts":[],"R13_parts":null}},"silver_evidence":{"merge_timing":{"batches":1,"batches_with_merge":1,"merge_ms":[{"batch_id":1010,"rows_in":18,"inserted":14,"merge_ms":4402}],"max_merge_ms":4402,"median_merge_ms":4402,"trigger_ms":10000,"over_trigger":0},"late":{"batches":1,"snapshot_batches":0,"batches_with_late_rows":0,"late_rows":0,"late_dup_of_silver":0,"late_inserted":0,"dup_of_late":0,"clamped_rows":0,"watermarks":["2026-12-25T22:48:40.755000+00:00"],"median_wm_read_ms":2766,"median_late_ms":null},"merge_scan":{"measured":true,"batch_id":1010,"window":["2026-12-18","2027-01-01"],"execution_id":133,"files_read":675,"partitions_read":6,"files_in_window":675,"live_files":718,"matches_log":true}},"total_s":368.3,"result":"PASS","exit_code":0}

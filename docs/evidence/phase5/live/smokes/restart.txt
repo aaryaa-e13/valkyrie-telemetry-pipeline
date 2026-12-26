@@ -1,0 +1,55 @@
+mkdir -p data data/status data/lake/gold manifests
+docker compose up -d kafka
+time="2026-12-25T23:03:00Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+docker compose run --rm kafka-init
+time="2026-12-25T23:03:00Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+{"ts":"2026-12-25T23:03:01Z","level":"INFO","component":"kafka-init","msg":"creating topic game-events (partitions=6, rf=1, retention.ms=604800000)"}
+Topic: game-events	TopicId: F_rleh6QQ-G9C3_3-lxn9w	PartitionCount: 6	ReplicationFactor: 1	Configs: min.insync.replicas=1,retention.ms=604800000,message.timestamp.before.max.ms=315360000000
+	Topic: game-events	Partition: 0	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 1	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 2	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 3	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 4	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 5	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+{"ts":"2026-12-25T23:03:07Z","level":"INFO","component":"kafka-init","msg":"topic game-events ready with 6 partitions"}
+docker compose --profile registry up -d --no-deps --wait schema-registry
+time="2026-12-25T23:03:08Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+.venv/bin/python -m common.registry register --topic game-events
+game-events-value: number 1 = version 1, game_event_v1.avsc
+game-events-value: number 2 = version 2, game_event_v2.avsc
+game-events-value: 2 schemas, rule FULL_TRANSITIVE
+docker compose --profile sim --profile spark build --quiet simulator spark
+ Image valkyrie-spark:dev Building 
+ Image valkyrie-simulator:dev Building 
+ Image valkyrie-spark:dev Built 
+ Image valkyrie-simulator:dev Built 
+.venv/bin/python -m e2e.smoke_restart 
+[1/8] preconditions
+[2/8] baseline: waiting until Spark has committed everything in the topic
+      kafka end offsets {0: 4263, 1: 4073, 2: 5126, 3: 5386, 4: 3906, 5: 4902}
+      silver past bronze version 1251
+[3/8] graceful stop (SIGTERM, 60 s grace)
+      exit code 0 after 2.9s; E0 {0: 4263, 1: 4073, 2: 5126, 3: 5386, 4: 3906, 5: 4902}; B0 1248; Delta version V0 1251
+[4/8] sending a new-seed run while Spark is down
+      14 events, offsets p2 5126..5133, p5 4902..4907
+[5/8] restarting Spark
+[6/8] waiting for catch-up (timeout 120s, includes JVM start-up)
+      topic ID F_rleh6QQ-G9C3_3-lxn9w: the manifest's and the job's are equal
+      caught up 50.8s after restart (batch 1249); Delta V1 1252, log +14 rows in 1 commits
+      txn appId ['f0ffa9c0-09c2-4cf0-8205-7c60a0a12103']; query id f0ffa9c0-09c2-4cf0-8205-7c60a0a12103; run ids ccc8420e-cee1-48c2-a3d2-fcba7afdc59e -> ['7f9503fc-0ae5-4c38-b13e-20133d197592']
+      silver caught up 29.1s later; silver v970..v971: +14 rows; late v141..v141: +0 rows
+[7/8] verify --fail-on-duplicates --versions V0,V1 (spark-tools, read-only data)
+      R12 state: last verified replay rp-p5-unknown-1 {'dlq': 32, 'late': 141, 'resolutions': 23, 'silver': 967} (data/status/r12_verified.json)
+[8/8] restart checks
+  PASS  graceful stop                   exit code 0
+  PASS  baseline complete               E0 >= Kafka end offsets in every partition
+  PASS  first batch after restart       batch 1249 run_id 7f9503fc-0ae5-4c38-b13e-20133d197592
+  PASS  no re-read (start == E0)        batch 1249 starts at E0 in all partitions
+  PASS  no skip (rows + offsets)        14 rows read after restart, offsets contiguous with E0
+  PASS  delta log rows == run           +14 rows in v1251..v1252
+  PASS  delta log == spark time travel  both +14
+  PASS  txn appId == query id           1 commits, appId f0ffa9c0-09c2-4cf0-8205-7c60a0a12103, versions == batch ids
+  PASS  silver resumes at S0 end        silver batch 1011 starts at bronze version 1252
+  PASS  silver + late rows == run ids   silver +14, late +0 rows
+  PASS  verify --fail-on-duplicates     14/14 ids, 0 duplicates
+SUMMARY {"scenario":"smoke-restart","seed":1798239792222,"checks":{"graceful stop":true,"baseline complete":true,"first batch after restart":true,"no re-read (start == E0)":true,"no skip (rows + offsets)":true,"delta log rows == run":true,"delta log == spark time travel":true,"txn appId == query id":true,"silver resumes at S0 end":true,"silver + late rows == run ids":true,"verify --fail-on-duplicates":true},"spark_left_running":true,"evidence":"data/e2e/smoke_restart_20261225T230320Z_seed1798239792222.json","run_id":"20261225T230320Z_seed1798239792222","result":"PASS","exit_code":0,"total_s":426.3}

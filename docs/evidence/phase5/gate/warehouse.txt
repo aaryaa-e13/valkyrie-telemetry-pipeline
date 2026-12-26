@@ -1,0 +1,35 @@
+docker compose --profile warehouse up -d --wait postgres
+time="2026-12-25T18:01:58Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+Postgres accepts the password from .env
+......                                                                     [100%]
+4 passed in 18.17s
+....                                                                   [100%]
+6 passed in 26.55s
+................................                                                    [100%]
+21 passed in 31.64s
+.                                                                        [100%]
+1 passed in 66.61s (0:01:06)
+..                                                            [100%]
+13 passed in 73.73s (0:01:13)
+..                                                                       [100%]
+2 passed in 2.59s
+.............                                                                        [100%]
+1 passed in 10.59s
+.....                                                         [100%]
+16 passed in 63.87s (0:01:03)
+.............                                                            [100%]
+13 passed in 8.98s
+........................................                                  [100%]
+39 passed in 22.96s
+............                                                                [100%]                                                                     [100%]
+9 passed in 26.92s
+
+4 passed in 118.07s (0:01:58)
+..................                                                                    [100%]
+5 passed in 151.75s (0:02:31)
+.....                                                                    [100%]
+5 passed in 92.60s (0:01:32)
+.....                                                                     [100%]
+4 passed in 41.20s
+.........                                                 [100%]
+24 passed in 158.57s (0:02:38)

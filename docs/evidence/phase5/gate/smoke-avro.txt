@@ -1,0 +1,36 @@
+mkdir -p data data/status data/lake/gold manifests
+docker compose up -d kafka
+time="2026-12-25T20:26:06Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+docker compose run --rm kafka-init
+time="2026-12-25T20:26:07Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+{"ts":"2026-12-25T20:26:08Z","level":"INFO","component":"kafka-init","msg":"creating topic game-events (partitions=6, rf=1, retention.ms=604800000)"}
+Topic: game-events	TopicId: F_rleh6QQ-G9C3_3-lxn9w	PartitionCount: 6	ReplicationFactor: 1	Configs: min.insync.replicas=1,retention.ms=604800000,message.timestamp.before.max.ms=315360000000
+	Topic: game-events	Partition: 0	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 1	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 2	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 3	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 4	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 5	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+{"ts":"2026-12-25T20:26:14Z","level":"INFO","component":"kafka-init","msg":"topic game-events ready with 6 partitions"}
+ Image valkyrie-spark:dev Building 
+ Image valkyrie-spark:dev Built 
+.venv/bin/python -m e2e.smoke_avro 
+[1/7] topic game-events-p5-avro-20261225t202617z; a registry that knows version 1; the job starts
+[2/7] JSON with bad data beside Avro
+[3/7] an Avro run; the registry is killed, then Kafka is away for a while
+      {'read_on_after_s': 2.2, 'kafka_away_s': 32.8, 'job_survived_kafka': True}
+[4/7] version 2 is registered, version 3 is refused
+[5/7] version 2 is sent before the job knows it, beside version 1; the job is killed
+      dead letters: {'json': {'bad_event_time': 2, 'bad_patch_format': 2, 'event_time_implausible': 2, 'missing_event_id': 2, 'missing_required_field': 8, 'not_json': 2, 'out_of_range': 2, 'unknown_event_type': 1, 'unsupported_schema_version': 1}, 'avro': {}, 'faults': {}, 'old': {'unknown_schema_id': 4}, 'new': {'unknown_schema_id': 9}, 'after': {'bad_avro': 19, 'unknown_schema_id': 12}}
+[6/7] the replay heals; every run is judged
+      {'after:silver_rows': 867, 'after:late_rows': 0, 'after:d_open': 25, 'after:d_open:missing_required_field': 5, 'after:d_open:event_time_implausible': 2, 'after:d_open:bad_patch_format': 2, 'after:d_open:unsupported_schema_version': 1, 'after:d_open:unknown_schema_id': 12, 'after:d_open:out_of_range': 2, 'after:d_open:unknown_event_type': 1, 'selected': 21, 'passed': 9, 'to_silver': 9, 'to_late': 0, 'healed': 9, 'duplicates': 0, 'damaged_copies_resolved': 0, 'still_rejected': 12, 'not_replayable_keyless': 0, 'silver_inserted': 9, 'late_inserted': 0, 'already_present': 0, 'resolutions_inserted': 9, 'resolutions_already_present': 0}
+      json: verify PASS, R16 PASS
+      avro: verify PASS, R16 PASS
+      faults: verify PASS, R16 PASS
+      old: verify PASS, R16 PASS
+      new: verify PASS, R16 PASS
+      after: verify PASS, R16 PASS
+[7/7] the registry has forgotten everything and gives the numbers the other way round
+      refused, nothing written. The old registry again:
+      started; the live topic is unchanged; game-events-p5-avro-20261225t202617z and data/scratch/p5-avro/20261225T202617Z are kept
+SUMMARY {"scenario":"smoke-avro","result":"PASS","exit_code":0,"error":null,"faults":{"read_on_after_s":2.2,"kafka_away_s":32.8,"job_survived_kafka":true},"numbers":{"1":1,"2":2},"v3":"refused (409)","dead_letters":{"json":{"bad_event_time":2,"bad_patch_format":2,"event_time_implausible":2,"missing_event_id":2,"missing_required_field":8,"not_json":2,"out_of_range":2,"unknown_event_type":1,"unsupported_schema_version":1},"avro":{},"faults":{},"old":{"unknown_schema_id":4},"new":{"unknown_schema_id":9},"after":{"bad_avro":19,"unknown_schema_id":12}},"evidence":"data/e2e/smoke_avro_20261225T202617Z.json","total_s":1218.1}

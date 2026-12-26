@@ -4714,4 +4714,6 @@ The mentor sent 59,000 odd messages through the code. Three older faults stopped
 - **From here on the pair is: rules version 3 and event version 2.** Both stand in `.env.example`, so `make up` in a new clone sets them. Without a `.env` the old pair stays the default: a person who updates decides alone. Four smoke tests need the old pair and set it in the
   Makefile. The alternative was new test data for them; that would change tests that Phases 3 and 4 were accepted with.
 - **There is no way back to the code before Phase 5.** It makes a dead letter of every Avro message (the mentor tried it). `~/valkyrie` stays on this branch.
+- **Final gate:** the whole Spark suite once (29 files, 326 tests), 167 warehouse tests, the registry, alert and DAG tests at `cb3c207`; `make smoke-avro` at `29f8166`; lint and 1,979 unit tests in two time zones at `f610116`. Outputs: `docs/evidence/phase5/`.
+- **Open: in a fresh clone one of the 1,979 unit tests is red.** The new `.env` says event version 2, the Makefile hands that to the tests, and one example file is then built differently. Nothing that the pipeline runs is touched. The repair is one line, tested in the clone.
 - **Not shown:** Avro over days; a registry with more than one copy; a sender that is not ours.

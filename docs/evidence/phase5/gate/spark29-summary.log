@@ -1,0 +1,29 @@
+test_late_routing exit 0 1864s 27 passed in 1857.72s (0:30:57)
+test_dlq_oracle exit 0 2600s 31 passed in 2593.78s (0:43:13)
+test_avro exit 0 990s 25 passed in 984.30s (0:16:24)
+test_dlq_recovery exit 0 938s 8 passed in 932.68s (0:15:32)
+test_verify_oracle exit 0 942s 25 passed in 937.06s (0:15:37)
+test_maintenance exit 0 800s 9 passed in 794.44s (0:13:14)
+test_slice6_pins exit 0 820s 7 passed in 814.86s (0:13:34)
+test_valid_copy exit 0 785s 11 passed in 780.61s (0:13:00)
+test_replay exit 0 744s 16 passed in 739.78s (0:12:19)
+test_verify_labels exit 0 731s 14 passed in 726.49s (0:12:06)
+test_dlq_verify exit 0 674s 4 passed in 669.89s (0:11:09)
+test_gold exit 0 495s 16 passed in 490.30s (0:08:10)
+test_silver exit 0 414s 12 passed in 409.39s (0:06:49)
+test_recorded_cut_reads exit 0 410s 3 passed in 406.92s (0:06:46)
+test_phase4_log_pins exit 0 365s 10 passed in 360.89s (0:06:00)
+test_dlq exit 0 305s 10 passed in 301.82s (0:05:01)
+test_gold_oracle exit 0 336s 8 passed in 332.44s (0:05:32)
+test_odd_messages exit 0 232s 3 passed in 229.04s (0:03:49)
+test_log_protect_op exit 0 38s 1 passed in 34.42s
+test_silver_stream exit 0 368s 7 passed in 364.17s (0:06:04)
+test_verify_manifest exit 0 129s 21 passed in 125.10s (0:02:05)
+test_bronze_table exit 0 182s 20 passed in 178.12s (0:02:58)
+test_phase3_pins exit 0 90s 14 passed in 86.59s (0:01:26)
+test_topic_guard exit 0 62s 6 passed in 58.12s
+test_slice4_pins exit 0 50s 3 passed in 46.55s
+test_slice3_pins exit 0 63s 4 passed in 59.47s
+test_raw_parse exit 0 33s 8 passed in 29.81s
+test_jars_lock_image exit 0 4s 2 passed in 0.82s
+test_delta_compat exit 0 40s 1 passed in 36.48s

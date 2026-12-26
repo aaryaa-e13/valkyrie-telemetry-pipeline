@@ -1,0 +1,10 @@
+make --no-print-directory registry-up TOPIC=registry-test
+docker compose --profile registry up -d --no-deps --wait schema-registry
+time="2026-12-25T18:01:58Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+.venv/bin/python -m common.registry register --topic registry-test
+registry-test-value: number 1 = version 1, game_event_v1.avsc
+registry-test-value: number 2 = version 2, game_event_v2.avsc
+registry-test-value: 2 schemas, rule FULL_TRANSITIVE
+.venv/bin/python -m pytest -q tests/registry
+.......                                                                  [100%]
+7 passed in 64.51s (0:01:04)

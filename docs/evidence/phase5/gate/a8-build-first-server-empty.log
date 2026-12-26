@@ -1,0 +1,112 @@
+#1 [internal] load build definition from Dockerfile
+#1 DONE 0.1s
+#2 [internal] load metadata for docker.io/library/python:3.11.18-slim-bookworm
+#2 DONE 0.1s
+#3 [internal] load .dockerignore
+#3 DONE 0.1s
+#4 [internal] load build context
+#4 DONE 0.0s
+#5 [ 1/20] FROM docker.io/library/python:3.11.18-slim-bookworm@sha256:a83ba18aef0f865b1a4a611c2cf460fe446f2795673bbb9fe43be570439e3b39
+#5 DONE 0.1s
+#4 [internal] load build context
+#4 DONE 0.1s
+#6 [ 5/20] COPY docker/spark/pip_gate.py /tmp/pip_gate.py
+#6 CACHED
+#7 [ 2/20] RUN apt-get update     && apt-get install -y --no-install-recommends openjdk-17-jre-headless procps     && rm -rf /var/lib/apt/lists/*     && ln -s "$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")" /opt/java
+#7 CACHED
+#8 [ 3/20] WORKDIR /app
+#8 CACHED
+#9 [ 4/20] COPY requirements/spark.txt requirements/spark.txt
+#9 CACHED
+#10 [ 6/20] RUN pip install -r requirements/spark.txt     && python /tmp/pip_gate.py requirements/spark.txt --expect pyspark==4.1.4     && mkdir -p /opt/valkyrie && pip freeze > /opt/valkyrie/pip-freeze.txt     && rm /tmp/pip_gate.py
+#10 CACHED
+#11 [ 7/20] COPY docker/spark/fetch_jars.sh /tmp/fetch_jars.sh
+#11 DONE 0.2s
+#12 [ 8/20] RUN bash /tmp/fetch_jars.sh "org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.4" kafka
+#12 2.194 resolving org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.4 from https://repo1.maven.org/maven2/nothing-here/ into /tmp/tmp.rQTv3YqVsu (excluded: none)
+#12 7.026 WARNING: org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.4 did not resolve from https://repo1.maven.org/maven2/nothing-here/
+#12 7.033 resolving org.apache.spark:spark-sql-kafka-0-10_2.13:4.1.4 from https://repo.maven.apache.org/maven2/ into /tmp/tmp.GjbdsEx0BC (excluded: none)
+#12 15.38 	[SUCCESSFUL ] org.apache.spark#spark-sql-kafka-0-10_2.13;4.1.4!spark-sql-kafka-0-10_2.13.jar (355ms)
+#12 15.52 	[SUCCESSFUL ] org.apache.spark#spark-token-provider-kafka-0-10_2.13;4.1.4!spark-token-provider-kafka-0-10_2.13.jar (132ms)
+#12 15.68 	[SUCCESSFUL ] org.scala-lang.modules#scala-parallel-collections_2.13;1.2.0!scala-parallel-collections_2.13.jar (161ms)
+#12 16.45 	[SUCCESSFUL ] org.apache.kafka#kafka-clients;3.9.1!kafka-clients.jar (766ms)
+#12 16.50 	[SUCCESSFUL ] com.google.code.findbugs#jsr305;3.0.0!jsr305.jar (47ms)
+#12 16.55 	[SUCCESSFUL ] org.apache.commons#commons-pool2;2.12.1!commons-pool2.jar (55ms)
+#12 19.09 	[SUCCESSFUL ] org.apache.hadoop#hadoop-client-runtime;3.4.2!hadoop-client-runtime.jar (2532ms)
+#12 19.19 	[SUCCESSFUL ] org.lz4#lz4-java;1.8.0!lz4-java.jar (98ms)
+#12 19.45 	[SUCCESSFUL ] org.xerial.snappy#snappy-java;1.1.10.8!snappy-java.jar(bundle) (258ms)
+#12 19.50 	[SUCCESSFUL ] org.slf4j#slf4j-api;2.0.17!slf4j-api.jar (56ms)
+#12 21.04 	[SUCCESSFUL ] org.apache.hadoop#hadoop-client-api;3.4.2!hadoop-client-api.jar (1536ms)
+#12 DONE 23.0s
+#13 [ 9/20] RUN bash /tmp/fetch_jars.sh "io.delta:delta-spark_4.1_2.13:4.4.1" delta "commons-logging:commons-logging,org.roaringbitmap:shims,com.fasterxml.jackson.datatype:jackson-datatype-jdk8"
+#13 1.150 resolving io.delta:delta-spark_4.1_2.13:4.4.1 from https://repo1.maven.org/maven2/nothing-here/ into /tmp/tmp.YUBadbvsXy (excluded: commons-logging:commons-logging,org.roaringbitmap:shims,com.fasterxml.jackson.datatype:jackson-datatype-jdk8)
+#13 4.550 WARNING: io.delta:delta-spark_4.1_2.13:4.4.1 did not resolve from https://repo1.maven.org/maven2/nothing-here/
+#13 4.555 resolving io.delta:delta-spark_4.1_2.13:4.4.1 from https://repo.maven.apache.org/maven2/ into /tmp/tmp.dLlGFQly6Z (excluded: commons-logging:commons-logging,org.roaringbitmap:shims,com.fasterxml.jackson.datatype:jackson-datatype-jdk8)
+#13 18.47 	[SUCCESSFUL ] io.delta#delta-spark_4.1_2.13;4.4.1!delta-spark_4.1_2.13.jar (1366ms)
+#13 18.52 	[SUCCESSFUL ] io.delta#delta-storage;4.4.1!delta-storage.jar (52ms)
+#13 18.79 	[SUCCESSFUL ] io.delta#delta-kernel-api;4.4.1!delta-kernel-api.jar (268ms)
+#13 18.86 	[SUCCESSFUL ] io.delta#delta-kernel-defaults;4.4.1!delta-kernel-defaults.jar (64ms)
+#13 18.95 	[SUCCESSFUL ] io.delta#delta-kernel-unitycatalog;4.4.1!delta-kernel-unitycatalog.jar (97ms)
+#13 19.04 	[SUCCESSFUL ] io.unitycatalog#unitycatalog-client;0.6.0!unitycatalog-client.jar (88ms)
+#13 19.09 	[SUCCESSFUL ] io.unitycatalog#unitycatalog-hadoop;0.6.0!unitycatalog-hadoop.jar (47ms)
+#13 19.14 	[SUCCESSFUL ] org.slf4j#slf4j-api;2.0.13!slf4j-api.jar (48ms)
+#13 19.19 	[SUCCESSFUL ] org.apache.logging.log4j#log4j-slf4j2-impl;2.25.3!log4j-slf4j2-impl.jar (45ms)
+#13 19.26 	[SUCCESSFUL ] org.apache.logging.log4j#log4j-api;2.25.3!log4j-api.jar (72ms)
+#13 19.31 	[SUCCESSFUL ] com.google.code.findbugs#jsr305;3.0.2!jsr305.jar (47ms)
+#13 19.51 	[SUCCESSFUL ] org.apache.logging.log4j#log4j-core;2.25.3!log4j-core.jar (200ms)
+#13 19.59 	[SUCCESSFUL ] org.roaringbitmap#RoaringBitmap;0.9.25!RoaringBitmap.jar (78ms)
+#13 19.75 	[SUCCESSFUL ] com.fasterxml.jackson.core#jackson-databind;2.13.5!jackson-databind.jar(bundle) (164ms)
+#13 19.82 	[SUCCESSFUL ] com.fasterxml.jackson.core#jackson-core;2.13.5!jackson-core.jar(bundle) (69ms)
+#13 19.88 	[SUCCESSFUL ] com.fasterxml.jackson.core#jackson-annotations;2.13.5!jackson-annotations.jar(bundle) (51ms)
+#13 22.21 	[SUCCESSFUL ] org.apache.hadoop#hadoop-client-runtime;3.4.2!hadoop-client-runtime.jar (2334ms)
+#13 22.38 	[SUCCESSFUL ] org.apache.parquet#parquet-hadoop;1.16.0!parquet-hadoop.jar (171ms)
+#13 22.69 	[SUCCESSFUL ] org.apache.parquet#parquet-column;1.16.0!parquet-column.jar (300ms)
+#13 22.81 	[SUCCESSFUL ] org.apache.parquet#parquet-format-structures;1.16.0!parquet-format-structures.jar (118ms)
+#13 22.86 	[SUCCESSFUL ] org.apache.parquet#parquet-common;1.16.0!parquet-common.jar (55ms)
+#13 23.09 	[SUCCESSFUL ] org.xerial.snappy#snappy-java;1.1.10.7!snappy-java.jar(bundle) (226ms)
+#13 23.15 	[SUCCESSFUL ] io.airlift#aircompressor;2.0.2!aircompressor.jar (61ms)
+#13 23.23 	[SUCCESSFUL ] commons-pool#commons-pool;1.6!commons-pool.jar (73ms)
+#13 23.84 	[SUCCESSFUL ] com.github.luben#zstd-jni;1.5.7-3!zstd-jni.jar (617ms)
+#13 23.97 	[SUCCESSFUL ] org.apache.parquet#parquet-encoding;1.16.0!parquet-encoding.jar (120ms)
+#13 24.10 	[SUCCESSFUL ] org.locationtech.jts#jts-core;1.20.0!jts-core.jar(bundle) (138ms)
+#13 24.15 	[SUCCESSFUL ] javax.annotation#javax.annotation-api;1.3.2!javax.annotation-api.jar (48ms)
+#13 25.79 	[SUCCESSFUL ] org.apache.hadoop#hadoop-client-api;3.4.2!hadoop-client-api.jar (1636ms)
+#13 26.03 	[SUCCESSFUL ] org.apache.parquet#parquet-jackson;1.16.0!parquet-jackson.jar (242ms)
+#13 DONE 28.4s
+#14 [10/20] RUN bash /tmp/fetch_jars.sh "com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.21.2" jackson && rm /tmp/fetch_jars.sh
+#14 1.168 resolving com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.21.2 from https://repo1.maven.org/maven2/nothing-here/ into /tmp/tmp.KWcHyx4uyp (excluded: none)
+#14 4.604 WARNING: com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.21.2 did not resolve from https://repo1.maven.org/maven2/nothing-here/
+#14 4.609 resolving com.fasterxml.jackson.datatype:jackson-datatype-jdk8:2.21.2 from https://repo.maven.apache.org/maven2/ into /tmp/tmp.gfTrAzJd9n (excluded: none)
+#14 9.757 	[SUCCESSFUL ] com.fasterxml.jackson.datatype#jackson-datatype-jdk8;2.21.2!jackson-datatype-jdk8.jar(bundle) (75ms)
+#14 9.863 	[SUCCESSFUL ] com.fasterxml.jackson.core#jackson-core;2.21.2!jackson-core.jar (103ms)
+#14 10.04 	[SUCCESSFUL ] com.fasterxml.jackson.core#jackson-databind;2.21.2!jackson-databind.jar (178ms)
+#14 10.11 	[SUCCESSFUL ] com.fasterxml.jackson.core#jackson-annotations;2.21!jackson-annotations.jar (67ms)
+#14 DONE 11.1s
+#15 [11/20] COPY docker/spark/fetch_jars.sh /tmp/fetch_jars.sh
+#15 DONE 0.2s
+#16 [12/20] RUN bash /tmp/fetch_jars.sh "org.apache.spark:spark-avro_2.13:4.1.4" avro && rm /tmp/fetch_jars.sh
+#16 1.134 resolving org.apache.spark:spark-avro_2.13:4.1.4 from https://repo1.maven.org/maven2/nothing-here/ into /tmp/tmp.QV2yK4afDD (excluded: none)
+#16 4.280 WARNING: org.apache.spark:spark-avro_2.13:4.1.4 did not resolve from https://repo1.maven.org/maven2/nothing-here/
+#16 4.285 resolving org.apache.spark:spark-avro_2.13:4.1.4 from https://repo.maven.apache.org/maven2/ into /tmp/tmp.6AvqRAzkxB (excluded: none)
+#16 8.353 	[SUCCESSFUL ] org.apache.spark#spark-avro_2.13;4.1.4!spark-avro_2.13.jar (97ms)
+#16 8.507 	[SUCCESSFUL ] org.scala-lang.modules#scala-parallel-collections_2.13;1.2.0!scala-parallel-collections_2.13.jar (150ms)
+#16 8.573 	[SUCCESSFUL ] org.tukaani#xz;1.10!xz.jar (62ms)
+#16 DONE 9.6s
+#17 [13/20] COPY requirements/spark-verify.txt requirements/spark-verify.txt
+#17 DONE 0.2s
+#18 [14/20] COPY docker/spark/pip_gate.py /tmp/pip_gate.py
+#18 DONE 0.2s
+#19 [15/20] RUN pip install -r requirements/spark-verify.txt     && cat requirements/spark.txt requirements/spark-verify.txt > /tmp/all.txt     && python /tmp/pip_gate.py /tmp/all.txt --expect pyspark==4.1.4     && pip freeze > /opt/valkyrie/pip-freeze.txt     && rm /tmp/pip_gate.py /tmp/all.txt
+#19 DONE 9.5s
+#20 [16/20] COPY docker/spark/jars_lock.py docker/spark/jars.sha256 /opt/valkyrie/
+#20 DONE 0.2s
+#21 [17/20] RUN if [ "1" = "1" ]; then         python /opt/valkyrie/jars_lock.py verify --lock /opt/valkyrie/jars.sha256             --jars-dir "$(python -c 'import os, pyspark; print(os.path.dirname(pyspark.__file__))')/jars"             --marker /opt/valkyrie/lock-verified.txt /opt/valkyrie/jars-*.txt;     else         echo "WARNING: jar lock verification SKIPPED (JARS_LOCK_VERIFY=1)";     fi
+#21 1.700 jar lock OK: 14 added jars match jars.sha256 (sha256)
+#21 DONE 1.8s
+#22 [18/20] COPY common/ common/
+#22 DONE 0.2s
+#23 [19/20] COPY streaming/ streaming/
+#23 DONE 0.2s
+#24 [20/20] RUN useradd --uid 1000 --create-home appuser
+#24 DONE 0.8s
+#25 DONE 5.5s

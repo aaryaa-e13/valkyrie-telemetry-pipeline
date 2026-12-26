@@ -1,0 +1,40 @@
+mkdir -p data data/status data/lake/gold manifests
+docker compose up -d kafka
+time="2026-12-25T23:45:44Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+docker compose run --rm kafka-init
+time="2026-12-25T23:45:44Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+{"ts":"2026-12-25T23:45:45Z","level":"INFO","component":"kafka-init","msg":"creating topic game-events (partitions=6, rf=1, retention.ms=604800000)"}
+Topic: game-events	TopicId: F_rleh6QQ-G9C3_3-lxn9w	PartitionCount: 6	ReplicationFactor: 1	Configs: min.insync.replicas=1,retention.ms=604800000,message.timestamp.before.max.ms=315360000000
+	Topic: game-events	Partition: 0	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 1	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 2	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 3	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 4	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+	Topic: game-events	Partition: 5	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr: 
+{"ts":"2026-12-25T23:45:51Z","level":"INFO","component":"kafka-init","msg":"topic game-events ready with 6 partitions"}
+docker compose --profile registry up -d --no-deps --wait schema-registry
+time="2026-12-25T23:45:52Z" level=warning msg="Found orphan containers (valkyrie-registry-readonly-old, valkyrie-avro-20261225t105009z-1, valkyrie-avro-20261225t104750z-1) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+.venv/bin/python -m common.registry register --topic game-events
+game-events-value: number 1 = version 1, game_event_v1.avsc
+game-events-value: number 2 = version 2, game_event_v2.avsc
+game-events-value: 2 schemas, rule FULL_TRANSITIVE
+docker compose --profile sim --profile spark build --quiet simulator spark
+ Image valkyrie-spark:dev Building 
+ Image valkyrie-simulator:dev Building 
+ Image valkyrie-simulator:dev Built 
+ Image valkyrie-spark:dev Built 
+.venv/bin/python -m e2e.smoke_stop 
+[1/3] preconditions (live lake, idle)
+      live silver P/C/T 1032/1032/1032; bronze v1286, silver v988
+[2/3] 8 starts, each stopped gracefully
+      stop 1/8 at 2s: sent +2.0s, seen +2.47s during 'JVM start'; exit 0, stop took 8.92s; steps: lease check 0.0s, JVM start 9.522s
+      stop 2/8 at 5s: sent +5.0s, seen +5.39s during 'JVM start'; exit 0, stop took 6.42s; steps: lease check 0.0s, JVM start 9.987s
+      stop 3/8 at 10s: sent +10.0s, seen +10.35s during 'bronze prepare'; exit 0, stop took 17.64s; steps: lease check 0.0s, JVM start 9.183s, bronze prepare 17.162s
+      stop 4/8 at 15s: sent +15.0s, seen +15.35s during 'bronze prepare'; exit 0, stop took 13.07s; steps: lease check 0.0s, JVM start 9.299s, bronze prepare 16.925s
+      stop 5/8 at 20s: sent +20.0s, seen +20.45s during 'bronze prepare'; exit 0, stop took 8.75s; steps: lease check 0.0s, JVM start 9.343s, bronze prepare 17.103s
+      stop 6/8 at 30s: sent +30.0s, seen +30.83s during 'silver prepare'; exit 0, stop took 15.97s; steps: lease check 0.0s, JVM start 9.103s, bronze prepare 16.964s, silver prepare 18.749s
+      stop 7/8 at 40s: sent +40.0s, seen +40.38s during 'silver prepare'; exit 0, stop took 4.06s; steps: lease check 0.0s, JVM start 8.886s, bronze prepare 17.377s, silver prepare 16.552s
+      stop 8/8 at 50s: sent +50.0s, seen +50.3s during 'running'; exit 0, stop took 2.75s; steps: lease check 0.0s, JVM start 9.356s, bronze prepare 17.19s, silver prepare 17.004s, bronze query start 1.403s, silver query start 0.364s
+[3/3] end state
+      live lake unchanged; job stopped
+SUMMARY {"scenario":"smoke-stop","fresh":false,"result":"PASS","exit_code":0,"evidence":"data/e2e/smoke_stop_20261225T234556Z.json","stops":[{"at":2.0,"exit":0,"landed":"JVM start","seen_s":2.47,"stop_s":8.92},{"at":5.0,"exit":0,"landed":"JVM start","seen_s":5.39,"stop_s":6.42},{"at":10.0,"exit":0,"landed":"bronze prepare","seen_s":10.35,"stop_s":17.64},{"at":15.0,"exit":0,"landed":"bronze prepare","seen_s":15.35,"stop_s":13.07},{"at":20.0,"exit":0,"landed":"bronze prepare","seen_s":20.45,"stop_s":8.75},{"at":30.0,"exit":0,"landed":"silver prepare","seen_s":30.83,"stop_s":15.97},{"at":40.0,"exit":0,"landed":"silver prepare","seen_s":40.38,"stop_s":4.06},{"at":50.0,"exit":0,"landed":"running","seen_s":50.3,"stop_s":2.75}],"total_s":261.6}
