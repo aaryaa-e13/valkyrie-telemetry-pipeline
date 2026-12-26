@@ -138,6 +138,7 @@ services:
       TOPIC_NAME: ${TOPIC_NAME:-game-events}
       SCHEMA_REGISTRY_URL: http://schema-registry:8081
       SIM_MESSAGE_FORMAT: ${SIM_MESSAGE_FORMAT:-}           # avro or json; empty = the simulator's default
+      SIM_EVENT_SCHEMA: ${SIM_EVENT_SCHEMA:-}               # 1 or 2; empty = the simulator's default (1)
       LOG_LEVEL: ${SIM_LOG_LEVEL:-INFO}
     volumes:
       # Long syntax with create_host_path: false -> fail loudly if the folder is

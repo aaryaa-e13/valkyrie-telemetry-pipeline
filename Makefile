@@ -31,6 +31,17 @@ ifeq ($(NMT),1)
 export SPARK_NMT := summary
 endif
 
+# The event version that the simulator sends: SIM_EVENT_SCHEMA in .env, or in front of `make`.
+# Compose reads .env by itself; the senders that run without a container get it from here.
+ifndef SIM_EVENT_SCHEMA
+SIM_EVENT_SCHEMA := $(shell sed -n 's/^SIM_EVENT_SCHEMA=//p' .env 2>/dev/null)
+endif
+export SIM_EVENT_SCHEMA
+# These plant a match from a region that only rules version 1 refuses, and version 1 knows event
+# version 1 only (D5.8). The other two choose the version of each run themselves.
+smoke-bad smoke-replay smoke-gold smoke-faults: export QUALITY_RULES_VERSION := 1
+smoke-bad smoke-replay smoke-gold smoke-faults smoke-avro chaos: export SIM_EVENT_SCHEMA := 1
+
 # What a sender needs first: the registry with our schemas. Not for JSON (SIM_MESSAGE_FORMAT=json).
 SCHEMAS := $(if $(filter json,$(SIM_MESSAGE_FORMAT)),,registry-up)
 
