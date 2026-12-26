@@ -1385,3 +1385,9 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Why:** `.env` of a new clone says `SIM_EVENT_SCHEMA=2`. The Makefile hands this to everything it starts, so to the tests too, and the example file `bad_run.json` was built with it. The other folder had an older `.env` without that line.
 - **Fix:** the example is built from its settings file alone, never from the environment.
 - **Lesson:** a change of `.env.example` is only tested in a folder that has the new `.env`.
+
+### Tests with a tight clock were red on a busy laptop (found in the mentor's review, M10)
+- **What happened:** the tests of a command's time limit allowed 3 to 6 s. Under load one of nine runs was red, with nothing wrong in the code.
+- **Why so tight:** the child that nobody may wait for slept only 12 s, so the limit had to be far below that.
+- **Fix:** the child sleeps 60 s, and the tests allow 20 s. With the old code they are still red: it takes 60 s.
+- **Lesson:** a test on time needs a wide gap between "right" and "wrong". Make the wrong way slower, not the right way stricter.
