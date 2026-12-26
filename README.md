@@ -997,6 +997,17 @@ For a public page a hosting service would run `streamlit run dashboard/public/ap
 - **The public page** is started in a bare copy of the repo with Streamlit's own command, and opened over Streamlit's own connection.
 - **17 faults planted in the dashboard's code:** 17 caught.
 
+### The final gate (Phase 9)
+
+At `17ad1c0`, on 26 December 2026. The outputs are in `docs/evidence/phase9/`.
+
+| Check | Result |
+|---|---|
+| `make lint`, `make test-unit` in UTC and in Kolkata time | all pass, 2,004 unit tests each time |
+| `make test-dashboard` | 143 passed, on Postgres containers of its own |
+| `make test-warehouse` | 167 passed |
+| A fresh clone, only commands that this README names | all pass; the three pages opened over Streamlit's own connection |
+
 ### Known limits (Phase 9)
 
 - **A release's tables are read whole and kept in memory.** One million events take 2.4 s once, then 0.02 s per click, and 315 MB. About 5 million should be the end, because a statement may take 10 s (not measured).
