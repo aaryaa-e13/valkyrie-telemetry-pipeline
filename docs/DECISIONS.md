@@ -1491,6 +1491,16 @@ said "heap peak <= 0.66 GiB", but after_silver's heap peak was 0.781 GiB.)
 - *Tradeoff:* the columns `gold_spent` and `gold_without_player` of `fct_match` may be NULL now. A database that was built before keeps the old NOT NULL, so it needs one full build before its job goes to version 4. The real matches get a database of their own.
 - The simulator plants its faults for versions 1 to 3: a purchase that lost its price is a dead letter there. So the smoke tests with bad data do not run with version 4.
 
+### DR.4 The sender, no flags, and a check that nothing real gets through (slice R.2, 2026-12-26)
+- **Everything is apart:** the topic `real-matches`, a lake folder and a database of their own. The sender has the topic's name in its code; the pipeline's own topic cannot be named. No call to the matches' API.
+- **All events of the chosen matches are sorted by time,** so nothing should be late. The first five oldest matches go first, then the others (`--skip 5`). *Tradeoff:* what the others did before the newest event of the first five can count as late. It is not lost: it is in the late table, and gold reads it.
+- **Each message is sent once.** Sending all 50 a second time adds no row either, but verify cannot judge such a run: a dead letter keeps the place of its first copy, and the second run's manifest names the second one. That test is R.3, with a count.
+- **The manifest is the simulator's own,** so verify needs no change. What the rules will refuse or flag is written there before anything is sent.
+- **No player of a real match gets a score or a flag.** The rule looks at the data: a match whose code begins with `rm_` does not count. *Rejected: a switch.* Somebody would forget it, and a flag is a hint about a real person.
+- **The privacy check reads every file that the pipeline wrote,** old Parquet files too, the logs, and a dump of the database. It looks for every real match id, player id and name. Then it plants one of each kind and must find it.
+- **Six players are called like a number,** for example "777", and our counts hold every short number. So such a name is searched for only where text can stand: text columns and strings in JSON. In a plain line of a log nobody can tell the two apart; the check says how many lines and names that concerns.
+- **The secret for the match codes** is a file in `realdata/`, which git ignores. Without it nobody can turn a code back into an id. It is made once; the sender refuses to make a second one.
+
 ## Phase 3: quality gates, dead-letter queue, replay, gold
 
 ### D3.1 A valid copy after a bad copy: detected in Phase 3, fixed in Phase 4 (planned)

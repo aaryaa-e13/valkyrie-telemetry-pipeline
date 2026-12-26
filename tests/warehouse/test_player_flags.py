@@ -91,6 +91,23 @@ def test_the_hand_written_scores(tmp_path: Path) -> None:
     assert versions == [(1,)]
 
 
+def test_no_player_of_a_real_match_gets_a_score(tmp_path: Path) -> None:
+    """The code of a real match begins with rm_. The same rows under another name are flagged."""
+    kills = {"a1": 8, "a2": 2}
+    with scratch_database() as db, psycopg.connect(**db, autocommit=True) as conn:
+        prepare_database(conn)
+        load_rows(conn, 1, [r for i in (1, 2, 3) for r in match(f"rm_{i}", A, B, kills)])
+        assert build(db, tmp_path / "real") == {}
+        assert flags(db) == {}
+        complete = conn.execute("select count(*) from marts.fct_match where complete")
+        assert complete.fetchone() == (3,)
+        # Real matches do not move the score of a player who is in both kinds either.
+        few = {"a1": 2, "a2": 3}
+        load_rows(conn, 2, [r for i in (1, 2, 3) for r in match(f"m{i}", A, B, few)])
+        assert build(db, tmp_path / "both") == {}
+        assert flags(db)["a1"][:2] == (3, 6)
+
+
 # --- a flag that comes, goes and comes back ----------------------------------------------------
 def three_loads() -> dict[int, list[Row]]:
     """Load 1: three matches that count, a1 has 10 of 15 kills, and a fourth one without its end.

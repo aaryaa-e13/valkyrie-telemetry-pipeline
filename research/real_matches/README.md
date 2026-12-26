@@ -15,6 +15,15 @@ into our five events. It uses no network and no Kafka, writes no file and prints
 .venv/bin/python -m research.real_matches.translate --raw realdata/raw
 ```
 
+**Slice R.2, sending them: ready and tested with invented matches, not run yet** (DR.4).
+
+| Program | What it does |
+|---|---|
+| `python -m research.real_matches.send` | sends whole matches to the topic `real-matches`, sorted by time, and writes a manifest for verify. No call to the matches' API |
+| `python -m research.real_matches.check_private` | searches every file, log and table that the pipeline wrote for real ids and names, and tests itself with planted ones |
+
+No player of a real match gets a score or a flag: the warehouse leaves out every match whose code begins with `rm_`.
+
 ## What it does
 
 | Real data | Our event |
