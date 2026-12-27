@@ -4818,6 +4818,7 @@ The mentor sent 59,000 odd messages through the code. Three older faults stopped
 - **A visitor saw five technical numbers first:** released, age, build, load, gold run. They help whoever runs the warehouse. For a saved snapshot they say nothing, and the age grows to weeks.
 - **So a saved snapshot begins with one sentence:** how many simulated matches these are, counted in the table, what they went through, and that the same pipeline was killed on purpose in other runs. Then the line about Spark's gold, then the snapshot's date in small letters.
 - **The live warehouse keeps its five numbers.** Example data for the tests keeps them too: Spark never saw it, so the sentence would be wrong there.
+- **The page Matches says why a match has a finding:** the simulator damaged 490 of the 98,956 events on purpose, they lie in 469 of the 3,667 matches, and these are exactly the 469 with a finding. A test makes the run again from its seed and compares every match, so a new snapshot for which this is not true fails it.
 
 ## Phase 10b: how fast is it, and what limits it?
 
