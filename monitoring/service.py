@@ -43,7 +43,10 @@ def state() -> Path:
 
 
 def compose(*args: str) -> None:
-    subprocess.run(["docker", "compose", "--profile", "monitoring", *args], cwd=REPO, check=True)
+    """`up` builds the exporter's image, with our id: it reads a password that only we may read, and
+    its other half writes into our folder. make has set APP_UID; without make this does (D10.10)."""
+    subprocess.run(["docker", "compose", "--profile", "monitoring", *args], cwd=REPO, check=True,
+                   env={"APP_UID": str(os.getuid()), **os.environ})
 
 
 def systemctl(*args: str) -> str:

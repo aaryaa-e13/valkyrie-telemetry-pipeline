@@ -17,11 +17,12 @@ RUN pip install -r requirements/simulator.txt
 COPY common/ common/
 COPY simulator/ simulator/
 
-# Run as an unprivileged user (uid 1000 matches the usual WSL user, so files
-# written to the mounted manifests/ directory are owned by you, not root).
-RUN useradd --uid 1000 --create-home appuser && mkdir -p /app/manifests \
-    && chown appuser /app/manifests
-USER appuser
+# The id of whoever runs make, because the container writes into their folders (D10.10). 0 is root,
+# who is here already. Without --no-log-init a very large id makes a huge file in the image.
+ARG APP_UID=1000
+RUN [ "$APP_UID" = 0 ] || useradd --no-log-init --uid "$APP_UID" --create-home appuser
+RUN mkdir -p /app/manifests && chown "$APP_UID" /app/manifests
+USER ${APP_UID}
 
 ENTRYPOINT ["python", "-m", "simulator.main"]
 CMD ["--config", "simulator/config.yaml"]

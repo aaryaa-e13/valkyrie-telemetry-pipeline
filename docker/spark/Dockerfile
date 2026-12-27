@@ -82,9 +82,11 @@ RUN if [ "$JARS_LOCK_VERIFY" = "1" ]; then \
 COPY common/ common/
 COPY streaming/ streaming/
 
-# Unprivileged user with uid 1000 so files in the mounted ./data are owned by you.
-RUN useradd --uid 1000 --create-home appuser
-USER appuser
+# The id of whoever runs make, because the container writes into their folders (D10.10). 0 is root,
+# who is here already. Without --no-log-init a very large id makes a huge file in the image.
+ARG APP_UID=1000
+RUN [ "$APP_UID" = 0 ] || useradd --no-log-init --uid "$APP_UID" --create-home appuser
+USER ${APP_UID}
 ENV PYTHONPATH=/app
 
 # Bronze + silver in one process (slice 3, DECISIONS D2.3). `python -m streaming.bronze`

@@ -128,6 +128,8 @@ services:
     build:
       context: .
       dockerfile: docker/simulator/Dockerfile
+      # make sets it to your id. Without make: 1000, which fits only somebody with that id (D10.10).
+      args: {APP_UID: "${APP_UID:-1000}"}
     image: valkyrie-simulator:dev
     depends_on:
       kafka:
@@ -164,6 +166,7 @@ services:
     build:
       context: .
       dockerfile: docker/spark/Dockerfile
+      args: {APP_UID: "${APP_UID:-1000}"}
     image: valkyrie-spark:dev
     container_name: valkyrie-spark
     depends_on:
@@ -413,6 +416,7 @@ services:
     build:
       context: .
       dockerfile: docker/exporter/Dockerfile
+      args: {APP_UID: "${APP_UID:-1000}"}
     image: valkyrie-exporter:dev
     container_name: valkyrie-exporter
     environment:
