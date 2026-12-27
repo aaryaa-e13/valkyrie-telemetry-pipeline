@@ -19,8 +19,8 @@ The game and its champions are fictional (no real studio IP).
 ## Tech stack
 Python 3.11, Kafka (KRaft, single broker), PySpark Structured Streaming,
 Delta Lake, Parquet, PostgreSQL, dbt-postgres, Airflow, Prometheus + Grafana,
-Docker Compose with profiles, pytest, GitHub Actions, Makefile.
-JSON events in phases 1-4, Avro + Schema Registry in phase 5.
+Streamlit, Docker Compose with profiles, pytest, GitHub Actions, Makefile.
+Events are Avro with a schema registry (JSON until phase 5; both are read).
 Pin all dependency versions. If unsure of a version or API, say so.
 
 ## Hard constraints
@@ -31,8 +31,11 @@ Pin all dependency versions. If unsure of a version or API, say so.
 - Everything reproducible via `make up`, `make demo`, `make test`.
 
 ## Repo layout
-simulator/ streaming/ lakehouse/ warehouse/ airflow/ monitoring/
-dashboard/ tests/chaos/ docs/ docker/ Makefile README.md
+simulator/ common/ streaming/ (all Spark jobs) warehouse/ (loader, dbt)
+airflow/ monitoring/ dashboard/ e2e/ (demo, smokes, chaos) bench/ research/
+tests/ docs/ docker/ requirements/ Makefile README.md
+What each folder holds: docs/phases/README.md. The lake itself is in data/
+(never in git).
 
 ## Engineering standards
 - Build in phases. Each phase starts with a short plan, file list and design
@@ -72,14 +75,15 @@ dashboard/ tests/chaos/ docs/ docker/ Makefile README.md
   Windows logs folder needs the owner's OK first.
 
 ## Phases
-1 Simulator + Kafka + Spark job writing Parquet
+All built; their pages are in docs/phases/. Phase 5 was built after phase 8.
+1 Simulator + Kafka + Spark job that keeps every message
 2 Delta, dedupe, watermarks, idempotent MERGE
-3 Medallion layers + quality gates + dead-letter queue and replay
-4 Chaos/correctness harness (kill Spark, restart Kafka, 5% duplicates,
-  shuffled order, late events; assert unique in == rows out)
-5 Avro + Schema Registry + schema evolution demo
+3 Medallion layers, quality gates, dead-letter queue, replay, gold
+4 Chaos/correctness harness: kills and restarts, then judges that count
+5 Avro + schema registry + a schema that changes
 6 PostgreSQL star schema + dbt (incremental, tests, docs, SCD2)
-7 Airflow DAGs
-8 Prometheus/Grafana, SLOs, alert demo
-9 Dashboard
-10 Benchmarks, README, diagrams, CI
+6b Anti-cheat flags
+7 Airflow DAG
+8 Prometheus/Grafana, SLOs, alerts
+9 Dashboard, also as a public page from a saved snapshot
+10 CI (a), benchmarks (b), README and publishing (c)
