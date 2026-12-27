@@ -15,6 +15,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from common import delta_log
 from e2e import faults_check as fc
 from e2e import maintenance_run as mr
 from e2e.replay_run import State
@@ -108,7 +109,8 @@ def test_log_readers(tmp_path: Path) -> None:
     assert fc.missing_referenced(t) == []
     (t / "part-00000.parquet").unlink()            # listed by version 0: must be reported
     assert fc.missing_referenced(t) == ["part-00000.parquet"]
-    assert m.log_counts_by_version(str(t)) == [1, 1, 2, 2]
+    counts = [sum(live.values()) for _, live in delta_log.states(delta_log.read_commits(t))]
+    assert counts == [1, 1, 2, 2]
 
 
 def test_incomplete_and_newest_completed_cut() -> None:
@@ -788,3 +790,60 @@ def test_the_job_refuses_a_dry_run_file_outside_its_checked_list(
         m.dry_run_before_vacuum(None, ["control", "late"], "/lake", 168, ok, NOW,
                                 clock=lambda: NOW + 1)
     assert m.not_allowed(lists, short) == ["control: b.parquet"]
+
+
+# --- the time limit (10b.0, D10.5) -----------------------------------------------------------
+
+@pytest.mark.parametrize(("op", "ends_at"), [("optimize", "check-versions"),
+                                             ("vacuum-dry", "vacuum-dry")])
+def test_a_check_that_only_reads_is_ended_and_gives_the_leases_back(
+        tmp_path: Path, op: str, ends_at: str) -> None:
+    paths, w = lake(tmp_path), World()
+    ops = w.ops()
+    done = ops.run_job
+
+    def job(name: str, *args: Any, **kw: Any) -> tuple[int, str]:
+        return (mr.TIMED_OUT, "") if name == ends_at else done(name, *args, **kw)
+
+    ops.run_job = job
+    rep = mr.run(op, ["silver"], ops, paths, token="mt-t")
+    assert rep.exit_code == mr.EXIT_FAILED and "not done in time" in rep.problems[0]
+    assert rep.leases == "released"
+    assert lease.read(paths.writer_lease) is None and lease.read(paths.gold_lease) is None
+
+
+@pytest.mark.parametrize("op", ["optimize", "vacuum", "log-protect", "vacuum-dry",
+                                "check-versions"])
+def test_only_a_job_that_writes_nothing_is_stopped_after_its_time(
+        monkeypatch: pytest.MonkeyPatch, op: str) -> None:
+    from e2e import docker_ops as d
+
+    stopped: list[str] = []
+
+    def too_slow(*_args: Any, **_kw: Any) -> d.Result:
+        raise d.TimedOut("timed out after 3600s")
+
+    monkeypatch.setattr(d, "run_maintenance_job", too_slow)
+    monkeypatch.setattr(d, "stop_maintenance_job", lambda token: stopped.append(token) or True)
+    job = mr.docker_ops(mr.Paths()).run_job
+    if op in ("vacuum-dry", "check-versions"):
+        assert job(op, ["silver"], "/data/lake", "mt-t") == (mr.TIMED_OUT, "")
+        assert stopped == ["mt-t"]
+    else:
+        with pytest.raises(d.CommandError):
+            job(op, ["silver"], "/data/lake", "mt-t")
+        assert stopped == []
+
+
+def test_the_leases_stay_if_the_container_does_not_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+    from e2e import docker_ops as d
+
+    def raises(exc: Exception) -> Any:
+        def f(*_args: Any, **_kw: Any) -> Any:
+            raise exc
+        return f
+
+    monkeypatch.setattr(d, "run_maintenance_job", raises(d.TimedOut("timed out")))
+    monkeypatch.setattr(d, "stop_maintenance_job", raises(d.CommandError("does not stop")))
+    with pytest.raises(d.CommandError, match="does not stop"):
+        mr.docker_ops(mr.Paths()).run_job("check-versions", ["silver"], "/data/lake", "mt-t")

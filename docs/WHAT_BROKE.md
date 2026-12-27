@@ -1436,3 +1436,29 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Why:** when Streamlit listens on every network, it asks a service on the internet for that address, to print a link. The setting against usage statistics does not cover this.
 - **Fix:** `serverAddress` in the public page's settings: then it asks nobody. A test looks for it, and with a planted fault it is red.
 - **Lesson:** read what a program prints at its first start. It shows what the program did.
+
+## Phase 10b: how fast is it?
+
+### The new check of old versions missed a damage that heals
+- **What happened:** the first new check was right for six of seven damaged copies. In the seventh, checkpoint 4 had lost a file. The old check found versions 4 and 5 wrong, the new one found nothing.
+- **Why:** Delta looked only at the last version before the next checkpoint. Version 6 had replaced that file, so from there on all was right again.
+- **Fix:** Spark now also reads the checkpoints themselves, all in one job, and compares them with the log.
+- **Lesson:** a faster check must be tried against the slow one on the same broken data. By thinking alone, nobody had seen it.
+
+### The job stopped by itself while it caught up on 5 million messages, and could not come back
+- **What happened:** after 11 minutes silver's seventh batch failed: "Not enough memory to build and broadcast the table". The job ended with exit code 1, as it should (D2.3). 1.68 million messages were in bronze and 1.20 million of them through silver.
+- **A new start does not help.** The batch is already planned in the checkpoint, so the job takes exactly the same rows again and fails again. It is a poison batch, not only a slow one. The mentor rebuilt it with 3 million messages: silver's batches grew to 380,000 messages, and the job ended twice at the same one.
+- **Why:** silver took everything that waited, up to 1,000 files at once. Bronze reads faster than silver writes, so silver's batches grew from 40,000 to 280,000 rows. The MERGE wanted to hold the new rows in memory as a join table. Spark decides that by the size of the compressed rows, but the table in memory is many times larger, and the job's heap has 1,280 MB.
+- **Not the system's memory killer:** the container used 2.35 of its 3 GiB.
+- **Not seen before,** because no test had more than 1,250 messages waiting. The runs over 1 million passed by luck: the batches grew there, too.
+- **Fix (D10.8):** a silver batch has a limit in bytes, and Spark builds join tables in memory only for small sides.
+- **Lesson:** a limit in files is no limit when the files grow. And a job that reads its plan from a checkpoint needs a test for "fails, starts again".
+
+### Our own health check stopped Postgres while 5 million events were built
+- **What happened:** the load of 4,930,654 events went well. 73 seconds into dbt's build, while `fct_match` was made, Postgres ended every session and restarted itself inside its container. dbt failed, so nothing was compared and nothing released. After 18 seconds Postgres was back, and every other database in it was complete, also the live warehouse.
+- **Not the system's memory killer:** its counter is 0. But the container was full to its limit of 512 MB, so everything in it was slow.
+- **Why:** every 2 seconds Docker asks `pg_isready` whether Postgres answers. This time the answer took longer than 5 seconds. Docker then kills the shell that it had started, not the `pg_isready` inside it. A process that lost its parent goes to process number 1 of the container, and that is Postgres. `pg_isready` ended with code 2, "no answer". Postgres takes an unknown child that ends with 2 for a crashed part of itself, and ends all sessions to be safe. Its log says "untracked child process exited with exit code 2".
+- **Checked on two throwaway containers:** a lost child that ends with 2 restarts Postgres. With a small init process as number 1, nothing happens.
+- **Fix:** `init: true` for the Postgres service, as our Spark containers have it. It holds from the next time that the container is made. With that and 1 GB of memory the same build went through the next day, and its tables were equal to gold's (D10.6).
+- **Not seen before,** because at 1 million events every health check got its answer in time.
+- **Lesson:** a check that looks at a program must not be able to hurt it. And a check is most likely to fail when the program is busy, so that is when it has to be harmless.

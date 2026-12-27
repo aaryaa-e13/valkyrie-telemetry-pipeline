@@ -106,6 +106,11 @@ class SilverJobConfig:
     # limit is set; it is written down here so the cap is explicit (slice 4, C3)
     # and tests can use a small one. It also caps the initial snapshot.
     max_files_per_trigger: int = 1000
+    # Bytes of bronze files per silver micro-batch, 32 MiB (D10.8). 1000 files are no limit
+    # while bronze catches up: its files are large then, and a batch grew until a join no
+    # longer fitted into memory. Delta stops at the first file that reaches the limit, so a
+    # batch can be larger by one file. It caps the initial snapshot too.
+    max_bytes_per_trigger: int = 32 * 1024 * 1024
     # Phase 3 (D3.x). Empty = a sibling folder of the late / control table, so a config
     # that only sets the Phase 2 paths (tests, tools) can never touch the live lake:
     #   dead letter  <parent of late_path>/dead_letter
@@ -131,6 +136,8 @@ class SilverJobConfig:
             raise ValueError("watermark_delay_s must be an integer >= 1")
         if self.max_files_per_trigger < 1:
             raise ValueError("max_files_per_trigger must be >= 1")
+        if self.max_bytes_per_trigger < 1:
+            raise ValueError("max_bytes_per_trigger must be >= 1")
         from streaming.gates import RULES_VERSIONS
 
         if not self.dlq_path:
@@ -178,6 +185,8 @@ class SilverJobConfig:
             watermark_delay_s=int(get("WATERMARK_DELAY_S", str(d.watermark_delay_s))),
             max_files_per_trigger=int(get("SILVER_MAX_FILES_PER_TRIGGER",
                                           str(d.max_files_per_trigger))),
+            max_bytes_per_trigger=int(get("SILVER_MAX_BYTES_PER_TRIGGER",
+                                          str(d.max_bytes_per_trigger))),
             allow_rebuild=get("SILVER_ALLOW_REBUILD", "0").lower() in _TRUE,
             dlq_path=get("SILVER_DLQ_PATH", ""),
             resolutions_path=get("DLQ_RESOLUTIONS_PATH", ""),

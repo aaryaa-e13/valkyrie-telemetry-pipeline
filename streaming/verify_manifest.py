@@ -1813,7 +1813,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     from streaming.spark_session import build_spark
 
-    spark = build_spark("verify_manifest", "local[2]", "1g", shuffle_partitions=4,
+    heap = os.environ.get("SPARK_DRIVER_MEMORY") or "1g"
+    spark = build_spark("verify_manifest", "local[2]", heap, shuffle_partitions=4,
                         extra={"spark.ui.enabled": "false"})
     spark.sparkContext.setLogLevel("ERROR")
     report: dict[str, Any] = {}
