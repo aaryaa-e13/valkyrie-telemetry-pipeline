@@ -72,6 +72,7 @@ Only looking? `make venv-dashboard && make dashboard DASHBOARD_SOURCE=snapshot` 
 | Each phase in detail, with its commands, tests and limits | [docs/phases/](docs/phases/README.md) |
 | The outputs behind the numbers | [docs/evidence/](docs/evidence/) |
 | Which folder holds what | [the layout](docs/phases/README.md#repository-layout) |
+| The warehouse's models, columns, tests and lineage | [dbt's page](https://aaryaa-e13.github.io/valkyrie-telemetry-pipeline/) |
 | Every command | `make help` |
 
 ## Real-data check (research, not part of the pipeline)

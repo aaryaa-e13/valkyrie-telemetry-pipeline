@@ -30,6 +30,9 @@ in UTC and once in Asia/Kolkata time (D10.1). A third job starts Postgres and ru
 its code, its tests or its image change (D10.2). Runs against a live Kafka and Spark job (the smokes and
 the chaos rounds) stay on the laptop.
 
+On every push to main a second workflow builds dbt's page about the warehouse from the test lake and
+puts it on GitHub Pages (D10.9).
+
 ## Repository layout
 
 | Path | Contents |
