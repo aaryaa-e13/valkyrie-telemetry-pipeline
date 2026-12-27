@@ -1061,6 +1061,11 @@ The game, champions and simulator of VALKYRIE stay fictional. Code, method and t
 [FINDINGS.md](research/real_match_data/FINDINGS.md). Raw data is never committed. The sample
 is small and not representative: recent games of top-ladder players on one server.
 
+Later 60 real matches went through the whole pipeline as a backfill, on a topic, a lake and a database of
+their own: 50 with a SIGKILL in the middle, the same 50 again, and 10 older ones that came too late. Every
+count was as expected, nothing was lost or counted twice, no player got a flag, and no real id
+or name was found in anything that the pipeline wrote ([how and what](research/real_matches/README.md)).
+
 VALKYRIE isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
 
 ## How this was built
@@ -1097,7 +1102,7 @@ in docs/DECISIONS.md and docs/WHAT_BROKE.md.
 | `e2e/` | Orchestrators for `demo`, `smoke`, `smoke-dupes`, `smoke-restart`, `smoke-late`, `smoke-faults`, `smoke-bad`, `smoke-replay`, `smoke-gold`, `smoke-mixed`, `smoke-validcopy`, `smoke-stop`, `smoke-recreate`, `smoke-alerts`, `smoke-avro`, `soak` and the chaos rounds; the replay, gold and maintenance wrappers; the timing check |
 | `bench/` | Timing probes used for D2.4; the memory and batch-time measurer for the smoke runs (Phase 3; with `NMT=1` also the JVM's native memory, `e2e/nmt.py`, D4.6) |
 | `tests/` | Unit tests, the chaos harness's own tests (`tests/chaos/`), Spark tests, warehouse tests, manifest fixtures |
-| `research/` | Outside the pipeline: real match data vs the simulator (counts only), and a translator from real matches to our events (`real_matches/`, first slice) |
+| `research/` | Outside the pipeline: real match data vs the simulator (counts only), and real matches through the pipeline as a backfill (`real_matches/`) |
 | `docker/`, `docker-compose.yml` | Images and services (Compose profiles keep memory use low) |
 | `docker-compose.faults.yml` | Test only: turns the fault hooks on; used only by `make smoke-faults` |
 | `requirements/` | Pinned Python dependencies: laptop (`dev.txt`), simulator image, Spark image, dbt's own environment (`dbt.txt`), Airflow's (`airflow.txt`), the dashboard's (`dashboard.txt`) |
