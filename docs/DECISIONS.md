@@ -4823,9 +4823,11 @@ On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker 
 |---|---|---|---|---|
 | 99,888 | 58 s | 3.7 s | 15 s | 0 differences |
 | 1,001,323 | 89 s | 39 s | 85 s | 0 differences |
-| 5,005,261 | 221 s | 454 s | stopped after 73 s: our own health check restarted Postgres (WHAT_BROKE) | not done |
+| 5,005,261 | 221 s | 454 s | 406 s (Postgres with 1 GB) | 0 differences over 183,550 matches |
 
 - **Verify needs more than its 1 GB heap for 1 million messages.** It loads every raw message of a run at once and gave up after 8 minutes. With 2.5 GB, set from outside, it says PASS after 16 minutes. For larger runs only the count is left.
+- **At 5 million Postgres got 1 GB instead of 512 MB** (`WAREHOUSE_MEM_LIMIT=1g`). The first build, with 512 MB, ended after 73 s, because our own health check restarted Postgres (WHAT_BROKE). With an init process and 1 GB it went through: no kill, no restart, and all of the 1 GB in use, the cache for files included. The init process with 512 MB was not tried. 512 MB stay the default: they were enough for 1 million.
+- **The build at 5 million writes 2.3 GB of temporary files,** and Docker's disk file on Windows does not shrink afterwards.
 - Each number is one run, except where three stand. Nothing else computed beside them.
 
 ### D10.7 Silver remembers its last batch (2026-12-26)

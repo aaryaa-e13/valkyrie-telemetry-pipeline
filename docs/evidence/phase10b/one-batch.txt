@@ -1,4 +1,4 @@
-Labels: old = before Phase 5 (64708c2), before = with Phase 5 (a7f86ae), c7 = D10.7's two changes (378a60f), new = D10.8 too (a679117). Seconds, middle over the batches.
+Labels: old = before Phase 5 (64708c2), before = with Phase 5 (a7f86ae), main = 6c2108c (its silver is the same as in before), new = with D10.7 and D10.8 (7df273f). Seconds, middle over the batches.
 
 c6-1, batches without bad rows
                                                    old    before

@@ -59,3 +59,10 @@
 19:22:37 before c6-3: power Online, C: 14.3 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
 19:37:23 c6-3: 750 files, old first: exits {'old': 0, 'before': 0}, 779 s, machine 77.0 %
 19:37:28 before c6-4: power Online, C: 13.7 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+06:20:59 before dbt at 5 million: power Online, C: 13.1 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+06:27:46 5m-final build: exit 0, 406.5 s, Postgres memory at most None MB, kill counter and peak ['oom_kill', '0', '1073745920'], machine 18.2 %, C: 10.7 GiB
+06:27:53 5m-final compare: exit 0, 6.9 s, Postgres memory at most None MB, kill counter and peak ['oom_kill', '0', '1073745920'], machine 22.9 %, C: 10.7 GiB
+06:27:55 5m-final release: exit 0, 1.7 s, Postgres memory at most None MB, kill counter and peak ['oom_kill', '0', '1073745920'], machine 19.6 %, C: 10.7 GiB
+06:28:00 before c7-1: power Online, C: 10.7 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+06:28:05 before c7-2: power Online, C: 10.6 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+06:28:09 before c7-3: power Online, C: 10.6 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
