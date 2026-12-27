@@ -1473,5 +1473,5 @@ Kafka sends its clients to "localhost", and the test's client kept trying the IP
 - **Nothing was lost:** bronze keeps the bytes, and a replay heals them once the job knows the schemas. But the run was useless until then, and the only sign was one line in the log.
 - **Why:** "no answer from the registry" was made for a job that had worked before. It has the schemas of its last start in a file, so going on is right. At the first start there is no such file, and the same rule meant: go on and understand nothing.
 - **Fix (D5.4):** if the file holds no schema, the job asks for 30 seconds and then refuses: exit 2, nothing written, and the message says which command to run. With a schema in the file nothing changed. For topics with JSON only, `SIM_MESSAGE_FORMAT=json` starts the job without a registry's address.
-- **Not seen before,** because every one of our commands starts the registry first. The end-to-end test `make smoke-avro` now begins with this start.
+- **Not seen before,** because every one of our commands starts the registry first. The end-to-end test `make smoke-avro` now begins with this start, and it passed with the real job.
 - **Lesson:** a rule for "the helper is away" needs two answers: one for a program that has a memory, and one for a program that has none yet.

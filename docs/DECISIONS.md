@@ -4692,7 +4692,8 @@ its own evidence, it fired within its waiting time plus 60 s, it cleared after t
   the file.
 - **A job that knows no schema at all does not start without the registry** (2026-12-27, found by the mentor). There is an address, the file holds no schema, and nobody answers: the job asks again for 30 s, then it refuses (exit 2) and says what to do. It asks before it
   writes anything, even before it stores the topic's ID. Going on would make a dead letter of every Avro message: a replay heals them, but a first start should not need one. With one known schema in the file nothing changed: a registry that is off must not stop a job that worked
-  yesterday.
+  yesterday. **Tried with the real job** the same day: without the registry it ended with exit 2 after 45 s and 7 tries, and no file was written; with it `make smoke-avro` went through ([output](evidence/phase10c/smoke-avro.txt)).
+  On the mentor's machine a registry that came up while the job was asking was found, and a stop while it was asking ended with exit 0.
 - **A topic with JSON only needs no registry.** `SIM_MESSAGE_FORMAT=json` in front of `make` gives the job no address, and then it asks nobody. A registry that answers "I know no schema for this topic" does not stop the job either: our simulator refuses to send Avro in that
   case, so only JSON can come.
 - **A number whose schema is another one now is refused** (exit 2, nothing written). That happens when a registry loses its memory and gives the numbers anew. Reading on would give wrong values without any error.

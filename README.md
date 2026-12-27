@@ -43,10 +43,15 @@ Needed: Linux or WSL2, Docker with about 10 GB of memory, GNU make and [uv](http
 ```bash
 make venv venv-dbt venv-dashboard   # once: the Python environments
 make up registry-up                 # Kafka, the topic, the schema registry
-make demo                           # 1,250 events through Kafka and Spark, checked against what was sent
+make demo                           # about 1,250 events through Kafka and Spark, checked against what was sent
 make gold warehouse                 # the tables for the analysis, compared with Spark's own numbers
 make dashboard                      # http://127.0.0.1:8501
 ```
+
+In a fresh clone the five took 7 minutes ([the clock](docs/evidence/phase10c/fresh-clone.txt)), 5 of them `make demo`, whose last step
+is silent for more than 3 minutes. The images and packages were there already. The first time their download comes on top, and
+they need about 7 GB of disk.
+`make down` stops everything and keeps the data.
 
 Only looking? `make venv-dashboard && make dashboard DASHBOARD_SOURCE=snapshot` shows 3,667 simulated matches without Docker.
 
