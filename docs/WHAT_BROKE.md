@@ -1475,3 +1475,9 @@ Kafka sends its clients to "localhost", and the test's client kept trying the IP
 - **Fix (D5.4):** if the file holds no schema, the job asks for 30 seconds and then refuses: exit 2, nothing written, and the message says which command to run. With a schema in the file nothing changed. For topics with JSON only, `SIM_MESSAGE_FORMAT=json` starts the job without a registry's address.
 - **Not seen before,** because every one of our commands starts the registry first. The end-to-end test `make smoke-avro` now begins with this start, and it passed with the real job.
 - **Lesson:** a rule for "the helper is away" needs two answers: one for a program that has a memory, and one for a program that has none yet.
+
+### After that repair a test of silver's refusals was red, and only GitHub saw it
+- **What happened:** one Spark test starts the real job four times on a damaged silver checkpoint and expects silver's own refusal each time. On GitHub no registry runs beside the tests, so the job now refused earlier, for the new reason. Exit 2 both times, but another message.
+- **Why nobody saw it before:** after the repair only the Spark tests that it touched ran on the laptop, and this one was not among them. The whole suite runs on GitHub before a merge, and there it stopped the merge.
+- **Fix:** the test gives its job no registry's address. What it expects is unchanged.
+- **Lesson:** a new refusal at the start can hide every refusal behind it. So after such a change every test that starts the real job has to run, not only the ones that the change touched.

@@ -593,6 +593,7 @@ def _pipeline_exit(cfg: SilverJobConfig, tmp_path: Path, **env: str) -> tuple[in
             "BRONZE_CHECKPOINT_PATH": str(tmp_path / "cp_bronze"), "STATUS_PATH": "",
             "BRONZE_ALLOW_REBUILD": "1",   # the test bronze has no bronze checkpoint
             "KAFKA_BOOTSTRAP_SERVERS": "localhost:1", "SPARK_MASTER": "local[1]",
+            "SCHEMA_REGISTRY_URL": "",     # nobody to ask: a missing registry would refuse first
             "SPARK_DRIVER_MEMORY": "512m", "DELTA_SNAPSHOT_PARTITIONS": "2", **env}
     res = subprocess.run([sys.executable, "-m", "streaming.pipeline"], env=full,
                          capture_output=True, text=True, timeout=240)
