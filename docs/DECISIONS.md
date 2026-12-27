@@ -4818,6 +4818,7 @@ The mentor sent 59,000 odd messages through the code. Three older faults stopped
 - **A visitor saw five technical numbers first:** released, age, build, load, gold run. They help whoever runs the warehouse. For a saved snapshot they say nothing, and the age grows to weeks.
 - **So a saved snapshot begins with one sentence:** how many simulated matches these are, counted in the table, what they went through, and that the same pipeline was killed on purpose in other runs. Then the line about Spark's gold, then the snapshot's date in small letters.
 - **The live warehouse keeps its five numbers.** Example data for the tests keeps them too: Spark never saw it, so the sentence would be wrong there.
+- **The page Matches says why a match has a finding:** the simulator damaged 490 of the 98,956 events on purpose, they lie in 469 of the 3,667 matches, and these are exactly the 469 with a finding. A test makes the run again from its seed and compares every match, so a new snapshot for which this is not true fails it.
 
 ## Phase 10b: how fast is it, and what limits it?
 
@@ -4938,3 +4939,20 @@ On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker 
 - **35 SIGKILLs, not 30.** Counted again from the evidence: rounds 1, 2 and 7 with ten each and round 6 with five, all passed. Round 3 also had kills, but it failed (WHAT_BROKE), so it does not count. Kafka was stopped eight times, in rounds 5 and 6.
 - **dbt's own page about the warehouse goes on GitHub Pages** on every push to main (`.github/workflows/pages.yml`). It is built from the test lake with invented data. The job that builds it can only read. The job that puts it there has two rights, `pages: write` and `id-token: write`, and runs no code of this repo. No secret is used. *Rejected: committing the page.* It would show an old state as soon as a model changes (D6.3).
 - **License: MIT.**
+
+### D10.10 It runs for every user, and on a machine that has never seen it (2026-12-27)
+**Any user id**
+- **Our three images run with the id of whoever runs `make`.** The containers write into that person's `./data`, `./manifests` and alert folder. Until now the id 1000 was built in, so for everybody else the job ended at its first write (WHAT_BROKE).
+- `make` passes its own id to the build (`APP_UID`), the image makes a user with it. 0 is root, who is there already. The mentor tried it with 1000, 1001, 0 and 1250001234.
+- **`--no-log-init`,** because `useradd` otherwise writes a login record at the place "id times record size", and a very large id blows up the image.
+- *Rejected: `user:` in docker-compose.yml, without a new build.* Tried: the id then has no home folder in the image, and Spark does not start ("basedir must be absolute: ?/.ivy2.5.2/local").
+- *Tradeoff:* the image belongs to one user, the last one who ran `make`. Two people with different ids on one machine cannot use it at the same time.
+- **Without `make`:** Airflow, the smokes and the chaos rounds start containers themselves, but they take the images that `make` has built, so the id is right. Only if an image is missing would Compose build it, with 1000. `spark-gold`, which Airflow uses, has no build at all. Only the monitoring's start (`monitoring/service.py`) builds, and it now sets the id itself. A `docker compose ... --build` typed by hand gets 1000. A changed id alone makes no container new: Compose does not count build settings.
+
+**A first start on a clean machine**
+- **The workflow `first-start` runs the README's five commands on a GitHub machine,** at every push to main and to `v*`, and by hand. No cache: images, packages and Python itself are downloaded.
+- **`.github/first_start.py` takes the commands out of the README,** so the text and the test cannot drift apart. It stops at the first command that fails. `make dashboard` never ends by itself, so it has to answer within two minutes and then gets a Ctrl+C.
+- Each run's summary has the time and exit code of every command, the disk used and the user id. That id is not 1000 there, so the first half of this decision is tested too. After a failure the containers' state and their last 80 log lines are printed.
+- **It is a watchman, not a gate.** It downloads several GB from other people's servers, and a slow one must not stop a merge. So it is never a required check, and nothing in it is tried twice.
+- The script gives up after 40 minutes, GitHub after 45. Otherwise a command that hangs would leave no summary and no logs.
+- *Rejected: the same on the laptop, in a fresh clone.* Phase 10c did that, and it was green while the fault above was there (WHAT_BROKE).

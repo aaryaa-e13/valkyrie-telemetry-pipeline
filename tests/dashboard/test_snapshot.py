@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,6 +22,9 @@ from dashboard.snapshot import FOLDER, NotOurs, SnapshotSource, write
 from dashboard.source import SourceError
 from dashboard.tables import TABLES, Answer, Release, as_table
 from simulator.catalog import CHAMPIONS
+from simulator.config import SimulatorConfig
+from simulator.corrupt import choose_avro
+from simulator.generator import generate_matches
 from tests.dashboard.conftest import Args, Open, texts
 
 MATCH = "3f2b8c1e-5d47-4a90-8b1c-2e9f7a6d5c4b"
@@ -222,3 +226,30 @@ def test_example_data_keeps_its_top(tmp_path: Path, show: Open) -> None:
     assert [m.label for m in at.metric] == ["Released (UTC)", "Age", "Build", "Load", "Gold run"]
     assert "Example data" in at.info[0].value and "From a saved snapshot" in at.caption[0].value
     assert "went through Kafka" not in texts(at) and "equals Spark's gold" not in texts(at)
+    at = show("matches", snapshot=tmp_path / "s")
+    assert at.warning and "damaged" not in texts(at)              # nobody damaged their events
+
+
+def test_every_finding_in_git_comes_from_a_damaged_event() -> None:
+    """The page says so (D9.7). The run is made again from its seed, without the events that the
+    simulator damaged: what is left must have exactly the findings of the saved table. If a new
+    snapshot fails here, its sentence on the page is not true either."""
+    if json.loads((FOLDER / "manifest.json").read_text())["example"]:
+        pytest.skip("example data: the page does not say it")
+    # What decides the ids and the order of the events; its times and cheaters do not.
+    cfg = SimulatorConfig(seed=10001, num_matches=3667, player_pool_size=3667,
+                          items_per_player_min=0, items_per_player_max=1)
+    damaged, want = 0, {}
+    for match in generate_matches(cfg, AT):
+        bad = choose_avro(match, cfg.seed, 0.005)
+        damaged += len(bad)
+        left = [e for e in match if e.event_id not in bad]
+        types, team = Counter(e.event_type for e in left), Counter(e.team for e in left)
+        want[match[0].match_id] = [name for name, wrong in (
+            ("X1", not types["match_start"] or not types["match_end"]),
+            ("X2", [e.match_seq for e in left] != list(range(1, len(left) + 1))),
+            ("X3", team["blue"] != team["red"])) if wrong]
+    table = pq.read_table(FOLDER / "fct_match.parquet")
+    assert dict(zip(*(table.column(c).to_pylist() for c in ("match_id", "x_checks")), strict=True)
+                ) == want
+    assert (damaged, sum(map(bool, want.values()))) == (490, 469)

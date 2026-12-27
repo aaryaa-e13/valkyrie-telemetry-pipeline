@@ -5,7 +5,7 @@ from typing import Any
 import streamlit as st
 
 from dashboard.numbers import NOT_KNOWN, checks_in_words, known, length, moment
-from dashboard.show import page
+from dashboard.show import page, saved_run
 from dashboard.tables import Answer
 
 NEWEST = 500                                   # so many matches in the list; the search finds all
@@ -56,6 +56,11 @@ def draw(answer: Answer) -> None:
         counted = "It counts for the win rates all the same." if m["complete"] else \
             "It does not count for the win rates."
         st.warning(" ".join([*checks_in_words(m["x_checks"]), counted]), icon=":material/rule:")
+        if saved_run():                                           # true of that run only (D9.7)
+            hurt = sum(bool(x["x_checks"]) for x in matches)
+            st.markdown("No event was lost: the simulator damaged 0.5 % of them on purpose, the "
+                        "pipeline refused these and kept them as dead letters, and so their "
+                        f"numbers are missing in {hurt:,} of these {len(matches):,} matches.")
     else:
         st.markdown(":material/check_circle: The checks found nothing wrong with this match.")
     rows = players(answer.rows_where("marts.fct_player_match", "match_id", m["match_id"]))

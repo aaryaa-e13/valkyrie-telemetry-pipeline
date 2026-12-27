@@ -1487,3 +1487,13 @@ Kafka sends its clients to "localhost", and the test's client kept trying the IP
 - **Measured there, with the JVM's own log of its memory:** in the last third of the file up to 2,028 of 2,048 MB were in use. Once the JVM stopped everything to clean up, and 1,654 MB stayed. Every test copies a whole lake and checks it, and a test JVM keeps about 5 MB for each table that it ever opened (the known limit of Phase 3).
 - **Fix:** the twelve tests with a replay moved into a file of their own, `test_dlq_oracle_replay.py`. Each file gets a JVM of its own, so both halves start with an empty one. No test changed.
 - **Lesson:** a test file grows slowly, until one more test or another machine is too much. Then it fails somewhere, in a test that has nothing wrong. So look at the memory before you look at the test.
+
+## v1.0
+
+### The README's commands worked only for people with the user id 1000 (found by the mentor)
+- **What happened:** for a user with the id 1001 the job ended at its first write: "Permission denied: '/data/checkpoints'".
+- **Why:** our three images had a user with the id 1000 built in. The first user of a Linux machine usually has it, on WSL too. A second user, a user of a company's network and GitHub's own machines have another one. `./data` belongs to whoever runs `make`, and the container was somebody else.
+- **Why nobody saw it:** this laptop's id is 1000. GitHub's is not, but the tests that run there write only into the container's own `/tmp`. And the five commands had been tried in a fresh clone on this same laptop: the same id, the same images, the same packages.
+- **Fix (D10.10):** `make` gives its own id to the build of the three images. And a workflow now runs the README's commands on a GitHub machine that has never seen the project.
+- **Seen before, and only half understood:** in Phase 1 `./data` belonged to root, with the same message. The repair then was to make the folder as "your user". Nobody asked what happens when "your user" is not 1000.
+- **Lesson:** a fresh clone on your own machine is not a fresh machine.

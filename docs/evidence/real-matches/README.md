@@ -8,4 +8,4 @@
 One run on 27 December 2026 with 60 real matches, on a topic, a lake and a database of their own
 ([what was done](../../../research/real_matches/README.md)). `results.txt` holds **counts and PASS or FAIL
 only**, taken out of the outputs by a program: no match, no player, no name, no code, no event. The program
-writes nothing if one thing in it looks like an id. The outputs themselves, the lake and the raw files stay on the laptop.
+writes nothing if one thing in it looks like an id. The outputs themselves, the lake and the raw files never left the laptop.

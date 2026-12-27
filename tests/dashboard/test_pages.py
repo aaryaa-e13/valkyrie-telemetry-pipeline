@@ -190,9 +190,16 @@ def test_the_list_of_matches(case: tuple[Args, Draw]) -> None:
         assert f"of {len(want):,})" in at.selectbox(key="match").label
 
 
-def test_matches(case: tuple[Args, Draw]) -> None:
-    """The first and the last match, and every one that has something odd about it."""
+def test_matches(case: tuple[Args, Draw], request: pytest.FixtureRequest) -> None:
+    """The first and the last match, and every one that has something odd about it. A saved run also
+    says why there are findings, with both numbers counted (D9.7)."""
     db, draw = case
+    [n] = query(db, "select count(*)::int as every, (count(*) filter (where "
+                    "cardinality(x_checks) > 0))::int as odd from marts.fct_match")
+    why = ("No event was lost: the simulator damaged 0.5 % of them on purpose, the pipeline "
+           "refused these and kept them as dead letters, and so their numbers are missing in "
+           f"{n['odd']:,} of these {n['every']:,} matches.")
+    saved = request.node.callspec.params["case"] == "snapshot"
     every = query(db, "select * from marts.fct_match order by start_time")
     odd = [m for m in every if m["x_checks"] or m["n_replayed"] or m["kills_without_player"]
            or m["winning_team"] is None]
@@ -220,8 +227,10 @@ def test_matches(case: tuple[Args, Draw]) -> None:
             assert warning.value == " ".join([
                 *(X_CHECKS[x] for x in m["x_checks"]), "It counts for the win rates all the same."
                 if m["complete"] else "It does not count for the win rates."])
+            assert [x.value for x in at.main.markdown if "damaged" in x.value] == [why] * saved
         else:
             assert not at.warning and "found nothing wrong" in texts(at)
+            assert "damaged" not in texts(at)
         for what in ("kills", "deaths", "purchases"):
             n = m[f"{what}_without_player"]
             assert (f"{n} {what}" in texts(at)) == (n > 0)

@@ -15,6 +15,8 @@ VENV := .venv
 PY := $(VENV)/bin/python
 # uv is found on PATH. Override with `make venv UV=/path/to/uv` if needed.
 UV ?= $(shell command -v uv 2>/dev/null)
+# Our images run with your id, because their containers write into your ./data (D10.10).
+export APP_UID := $(shell id -u)
 SEED ?= 42
 # For targets that must not reuse a seed (sim-realtime, sim-late): use SEED if you
 # passed one (make sim-late SEED=7), otherwise a fresh one (epoch milliseconds,

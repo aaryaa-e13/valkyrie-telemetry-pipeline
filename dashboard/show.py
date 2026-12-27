@@ -45,6 +45,12 @@ def limit_of(version: int) -> float | None:
     return limit if of == version else None
 
 
+def saved_run() -> bool:
+    """A saved snapshot of matches that went through the whole pipeline, and not example data."""
+    s = source()
+    return isinstance(s, SnapshotSource) and not s.example
+
+
 def strip(answer: Answer) -> None:
     """What these numbers are, and whether to trust them. Who runs the warehouse sees which release
     it is; a visitor of the saved snapshot sees what the project is (D9.7)."""
@@ -54,7 +60,7 @@ def strip(answer: Answer) -> None:
     if answer.note:
         st.warning(f"{answer.note} Below are the last good numbers, released "
                    f"{moment(r.released_at)}.", icon=":material/history:")
-    if saved and not example:
+    if saved_run():
         matches = answer.tables["marts.fct_match"].num_rows
         st.markdown(f"These **{matches:,} simulated matches** went through Kafka, Spark, Delta "
                     "Lake, dbt and PostgreSQL, and in other runs the same pipeline was killed on "

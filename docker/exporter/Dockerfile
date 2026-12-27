@@ -17,8 +17,10 @@ RUN pip install -r requirements/exporter.txt
 COPY common/ common/
 COPY monitoring/ monitoring/
 
-# uid 1000 = the usual WSL user, who owns ./data and the alert log's folder.
-RUN useradd --uid 1000 --create-home appuser
-USER appuser
+# The id of whoever runs make, because the container writes into their folders (D10.10). 0 is root,
+# who is here already. Without --no-log-init a very large id makes a huge file in the image.
+ARG APP_UID=1000
+RUN [ "$APP_UID" = 0 ] || useradd --no-log-init --uid "$APP_UID" --create-home appuser
+USER ${APP_UID}
 
 ENTRYPOINT ["python", "-m", "monitoring.exporter.main"]
