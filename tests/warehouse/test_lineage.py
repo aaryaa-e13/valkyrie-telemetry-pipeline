@@ -1,4 +1,4 @@
-"""The lineage graph in the README is the real one (Phase 6, D6.7).
+"""The lineage graph on the page of Phase 6 is the real one (D6.7).
 
 It is drawn by hand, as a Mermaid graph, so that GitHub shows it without a file to open. dbt's own
 manifest.json says which model reads which. No database is needed: `dbt parse` only reads files."""
@@ -26,7 +26,7 @@ def edges_of_dbt(output: Path) -> Edges:
             for parent in n["depends_on"]["nodes"]}
 
 
-def edges_of_the_readme(text: str) -> Edges:
+def edges_of_the_page(text: str) -> Edges:
     """Lines like `a[...] --> b` in the graph with the heading "Lineage". A label may stand behind
     a name once; `raw_events["raw.events"]` gives a name that Mermaid itself cannot write."""
     graph = text.split("### Lineage", 1)[1].split("```mermaid", 1)[1].split("```", 1)[0]
@@ -38,8 +38,8 @@ def edges_of_the_readme(text: str) -> Edges:
             for a in left.split(" & ") for b in right.split(" & ")}
 
 
-def test_the_readmes_lineage_graph_is_dbts(tmp_path: Path) -> None:
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
-    drawn, real = edges_of_the_readme(text), edges_of_dbt(tmp_path)
+def test_the_drawn_lineage_graph_is_dbts(tmp_path: Path) -> None:
+    text = (ROOT / "docs/phases/phase-6.md").read_text(encoding="utf-8")
+    drawn, real = edges_of_the_page(text), edges_of_dbt(tmp_path)
     assert len(real) > 10
     assert (sorted(real - drawn), sorted(drawn - real)) == ([], []), "(missing, too many)"

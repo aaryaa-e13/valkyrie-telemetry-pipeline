@@ -241,7 +241,7 @@ def test_the_job_passes_the_check_to_bronze(monkeypatch: pytest.MonkeyPatch) -> 
     steps._spark, steps._listener = "spark", "listener"                     # type: ignore
     steps.should_stop = stop = lambda: True
     assert steps.prepare_bronze() == "resume"
-    assert got["prepare"] == ("spark", bcfg, "df", "the check")
+    assert got["prepare"] == ("spark", bcfg, "df", "the check", stop)
     assert got["check"] == ("spark", bcfg, "listener", stop)
 
 
@@ -288,7 +288,7 @@ def test_a_refusal_of_silver_is_not_hidden_by_a_silent_kafka(
     steps = Steps(BronzeJobConfig.from_env({}), scfg, "local[1]", "1g")
     assert start_and_supervise(steps, poll_s=0) == code
     assert calls == [(steps._spark, scfg), "JVM stopped"]
-    msg, field = {0: ("the wait for Kafka was cut short", "why"),
+    msg, field = {0: ("the wait was cut short", "why"),
                   1: ("failed to start", "error"), 2: ("start-up refused", "error")}[code]
     assert [r[field] for r in _records(caplog, msg)] == [text]
 
@@ -297,7 +297,7 @@ def test_no_code_of_the_job_prepares_bronze_without_the_check() -> None:
     calls = [(f.name, len(n.args)) for f in sorted((ROOT / "streaming").glob("*.py"))
              for n in ast.walk(ast.parse(f.read_text(encoding="utf-8")))
              if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "prepare_bronze"]
-    assert calls == [("bronze.py", 4), ("pipeline.py", 4)]
+    assert calls == [("bronze.py", 4), ("pipeline.py", 5)]
 
 
 # --- the status file and the catch-up guard ---------------------------------------------------

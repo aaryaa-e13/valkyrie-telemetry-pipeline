@@ -101,8 +101,9 @@ def test_a_visitor_sees_the_page(server: Server, page: str, title: str, word: st
     said = visit(server.port, page)
     assert f'body: "{title}"' in said and word in said, server.log.read_text()
     for sentence in ("All matches here are simulated.", "https://github.com/",
-                     "From a saved snapshot"):
+                     "simulated matches** went through Kafka", "A saved snapshot of"):
         assert sentence in said, sentence
+    assert "Gold run" not in said                    # the numbers for whoever runs the warehouse
     assert "exception {" not in said and "Postgres" not in said
     assert "Traceback" not in server.log.read_text()
 

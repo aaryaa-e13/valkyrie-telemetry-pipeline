@@ -1453,7 +1453,53 @@ said "heap peak <= 0.66 GiB", but after_silver's heap peak was 0.781 GiB.)
   at 2.59-2.67 GiB of its 3 GiB limit on runs of about 250 events (D2.5). How memory scales
   with events per batch is UNVERIFIED.
 
+### DR.2 The translator: real matches as our five events (slice R.1, 2026-12-26)
+- **Where it lives:** `research/real_matches/`, next to DR.1's folder and under its rule: no studio
+  name outside `research/`, except the one line in the README. It imports from the pipeline, and
+  nothing in the pipeline imports it.
+- **Players are seats 1 to 10, and a match has a code** (HMAC with a secret). A plain hash of a
+  match id could be undone by trying all numbers. *Tradeoff:* the same person in two matches cannot
+  be seen as one, and that is intended.
+- **DR.1's open question, the event id: a fingerprint of the content plus "copy 1, 2, 3".** It does
+  not need a stable order, only the same events and the same number of equal ones. The code of the
+  match is a part of it. `match_seq` follows time and content, for the same reason. *Rejected:* the
+  position in the file. **Settled by slice R.0** (the mentor, 2026-12-26): 5 of 5 matches fetched
+  again with another key had the same events, order and copies (14 to 92 each). Only the players' ids
+  differ per key, and they are in no event and in no fingerprint.
+- **Seat 0 stays "no player".** The rules refuse such events: 107 in 50 matches, 7 kills and 100
+  purchases, as the plan said. The translator repairs nothing.
+- **Found: a real purchase has no price.** The plan had missed it. Our rules require `gold`, so today
+  all 11,599 purchases of the sample would be dead letters. The translator leaves `gold` empty. A
+  price list would be a guess: an upgrade costs less than its list price, and some items are free.
+  **Settled: DR.3.**
+- **The secret for the codes** will lie in a file in `realdata/`, which git ignores (the owner's
+  choice, for slice R.2). Today each run takes a new one, because it only counts.
+- **A match that is not whole is refused as a whole:** two files that do not belong together, not
+  ten players, other seats, no end, another winner. Half a match would give wrong win rates.
+- **Checked:** 35 unit tests with invented matches; seven planted faults, each red. One run over the
+  50 local files, counts only: 58,540 timeline events, 15,028 messages, nothing unaccounted for.
+  Before it prints, the command looks for all real ids and names in its own output.
+
 ---
+
+### DR.3 Rules version 4: a purchase without a price is kept (2026-12-26)
+- **The owner's choice C:** such a purchase passes with the soft flag S5 `price_unknown`. Before, all 11,599 purchases of the sample would have been dead letters.
+- **Missing is not wrong.** A price of 0 or less stays a hard refusal (H10). A price that is no whole number in JSON counts as missing, as in every other field; Avro has none of these.
+- **A sum with a missing price in it is NULL,** not the sum of the others: SUM leaves a NULL out, and a part would look like the whole. That holds for a player, for a match and for the gold that no player row can hold. The dashboard shows "not known". A dbt test checks both ways: a match's gold is NULL exactly if a part of it is.
+- **Versions 1 to 3 judge as before,** and the live job stays on 3. Verify's own rules know version 4 too.
+- *Rejected: a price list.* It would be a guess (DR.2). *Rejected: 0 for a missing price.* Then "spent nothing" and "nobody knows" look the same.
+- *Tradeoff:* the columns `gold_spent` and `gold_without_player` of `fct_match` may be NULL now. A database that was built before keeps the old NOT NULL, so it needs one full build before its job goes to version 4. The real matches get a database of their own.
+- The simulator plants its faults for versions 1 to 3: a purchase that lost its price is a dead letter there. So the smoke tests with bad data do not run with version 4.
+
+### DR.4 The sender, no flags, and a check that nothing real gets through (slice R.2, 2026-12-26)
+- **Everything is apart:** the topic `real-matches`, a lake folder and a database of their own. The sender has the topic's name in its code; the pipeline's own topic cannot be named. No call to the matches' API.
+- **All events of the chosen matches are sorted by time,** so nothing should be late. The first five oldest matches go first, then the others (`--skip 5`). *Tradeoff:* what the others did before the newest event of the first five can count as late. It is not lost: it is in the late table, and gold reads it.
+- **Each message is sent once.** Sending all 50 a second time adds no row either, but verify cannot judge such a run: a dead letter keeps the place of its first copy, and the second run's manifest names the second one. That test is R.3, with a count. **It ran on 27 December 2026:** bronze grew by 15,028 rows, silver, late and the dead letters by none, and verify still said PASS for both first runs.
+- **The manifest is the simulator's own,** so verify needs no change. What the rules will refuse or flag is written there before anything is sent.
+- **No player of a real match gets a score or a flag.** The rule looks at the data: a match whose code begins with `rm_` does not count. *Rejected: a switch.* Somebody would forget it, and a flag is a hint about a real person.
+- **The privacy check reads every file that the pipeline wrote,** old Parquet files too, the logs, and a dump of the database. It looks for every real match id, player id and name. Then it plants one of each kind and must find it.
+- **Six players are called like a number,** for example "777", and our counts hold every short number. So such a name is searched for only where text can stand: text columns and strings in JSON. In a plain line of a log nobody can tell the two apart; the check says how many lines and names that concerns.
+- **The secret for the match codes** is a file in `realdata/`, which git ignores. Without it nobody can turn a code back into an id. It is made once; the sender refuses to make a second one.
 
 ## Phase 3: quality gates, dead-letter queue, replay, gold
 
@@ -4644,6 +4690,12 @@ its own evidence, it fired within its waiting time plus 60 s, it cleared after t
 ### D5.4 Slice 5.2: the job reads both, and a number it does not know can be healed (2026-12-25)
 - **The job asks the registry once, when it starts,** and keeps number, schema and fingerprint in a file beside its checkpoint. While it runs it needs no registry, and a dead one never stops it. Without an answer at its start it goes on with
   the file.
+- **A job that knows no schema at all does not start without the registry** (2026-12-27, found by the mentor). There is an address, the file holds no schema, and nobody answers: the job asks again for 30 s, then it refuses (exit 2) and says what to do. It asks before it
+  writes anything, even before it stores the topic's ID. Going on would make a dead letter of every Avro message: a replay heals them, but a first start should not need one. With one known schema in the file nothing changed: a registry that is off must not stop a job that worked
+  yesterday. **Tried with the real job** the same day: without the registry it ended with exit 2 after 45 s and 7 tries, and no file was written; with it `make smoke-avro` went through ([output](evidence/phase10c/smoke-avro.txt)).
+  On the mentor's machine a registry that came up while the job was asking was found, and a stop while it was asking ended with exit 0.
+- **A topic with JSON only needs no registry.** `SIM_MESSAGE_FORMAT=json` in front of `make` gives the job no address, and then it asks nobody. A registry that answers "I know no schema for this topic" does not stop the job either: our simulator refuses to send Avro in that
+  case, so only JSON can come.
 - **A number whose schema is another one now is refused** (exit 2, nothing written). That happens when a registry loses its memory and gives the numbers anew. Reading on would give wrong values without any error.
 - **An unknown number is a dead letter, `unknown_schema_id`,** with its bytes. After a restart that knows the number, `make replay` reads it again and puts the event where its watermark says. So the right order is: register, restart the job, then
   send. The wrong order costs a replay and loses nothing.
@@ -4759,7 +4811,13 @@ The mentor sent 59,000 odd messages through the code. Three older faults stopped
 - **It has a `requirements.txt` of its own, 34 packages without a database driver.** So it could not reach Postgres even if it wanted to. For that, `psycopg` is imported in two modules only, `postgres.py` and `login.py`. A test compares the versions with `requirements/dashboard.txt`.
 - **Its settings lie beside it** and win over the project's: address 0.0.0.0, which a hosting service needs, and no question to the internet for our own address.
 - **The test starts it like a hosting service** (a bare copy of the repo, `streamlit run`, no driver, an environment that names Postgres) and visits it over Streamlit's own connection. Streamlit's test tool cannot show this fault: it puts the project's folder on the path by itself.
-- Not shown: a real hosting service. Nothing is online.
+- Not shown: a real hosting service. Nothing is online. (Since 27 December 2026 it is, see D9.7.)
+
+### D9.7 The public page says what it is, not which release it is (2026-12-27)
+- **The page is online:** https://valkyrie.streamlit.app, on Streamlit's free host, from the branch main. It is the start file of D9.6, so it shows the saved snapshot and can reach no database.
+- **A visitor saw five technical numbers first:** released, age, build, load, gold run. They help whoever runs the warehouse. For a saved snapshot they say nothing, and the age grows to weeks.
+- **So a saved snapshot begins with one sentence:** how many simulated matches these are, counted in the table, what they went through, and that the same pipeline was killed on purpose in other runs. Then the line about Spark's gold, then the snapshot's date in small letters.
+- **The live warehouse keeps its five numbers.** Example data for the tests keeps them too: Spark never saw it, so the sentence would be wrong there.
 
 ## Phase 10b: how fast is it, and what limits it?
 
@@ -4799,9 +4857,11 @@ On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker 
 | Events a second | Middle | 95 % | Worst | One silver batch | Keeps up |
 |---|---|---|---|---|---|
 | 100 | 32.8 s | 43.7 s | 51.3 s | 18.3 s, 2,000 rows | yes |
+| 100, final code | 32.9 s | 43.3 s | 49.6 s | 19.2 s, 2,000 rows | yes |
 | 500 | 54.1 s | 76.6 s | 87.4 s | 31.7 s, 15,000 rows | yes |
 | 1,000 | 64.6 s | 93.1 s | 104.6 s | 37.9 s, 40,000 rows | yes |
 
+- The final code has D10.7 and D10.8; the other three rows are from before them. At 100 a second the two make no difference that can be seen (D10.7).
 - An event waits for bronze's next batch, then for the silver batch before its own, then for its own. So the length of a silver batch counts about one and a half times.
 
 **Where a silver batch's time goes** (about 40 rows a batch, two versions of the job always side by side on two copies of the same lake, middle of about 15 batches each):
@@ -4837,7 +4897,18 @@ On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker 
 - *Rejected: trust the lease alone.* Only one job writes while it holds the lease, but a table can also be changed by hand, and looking at the newest version costs one look into a folder.
 - *Tradeoff:* the ids of the open dead letters stay in Spark's memory between batches.
 - **The second change: the dead letters' step asks Spark once for all its counts,** not three times (by reason, already accepted, already there). Then the MERGE takes its rows from the same memory. The rows and the order of the writes are unchanged; the tests with crashes after each step say so.
-- **How many seconds the two changes save is not measured yet.** The test counts reads: over nine batches the watermark is read once instead of eight times, the open dead letters four times instead of eight. The side-by-side runs did not start, because the laptop's disk had less than the 14 GB that a run needs here.
+- The test counts reads: over nine batches the watermark is read once instead of eight times, the open dead letters four times instead of eight.
+- **What the two changes save (2026-12-27):** the job before them and after them side by side, on two copies of the same lake with 22 files, about 40 to 80 rows a batch, 28 to 32 batches each; then the new one alone. The middle of the batches:
+
+| Run | Without bad rows: before / after | With bad rows: before / after |
+|---|---|---|
+| side by side, old code first | 21.2 s / 19.1 s | 35.5 s / 32.7 s |
+| side by side, new code first | 20.0 s / 16.2 s | 36.1 s / 31.4 s |
+| new code alone | 15.8 s | 23.0 s |
+
+- **So 10 and 19 % without bad rows, 8 and 13 % with them.** On the mentor's machine it was 10 % (12.4 s to 11.1 s, alone). The goal, a small batch under 10 s, is missed.
+- **A part of the gain is lost again.** Without bad rows, both runs together: planning 7.5 s to 5.8 s, because the watermark is not read any more, and the resolutions 2.3 s to 0.8 s. But writing the control row went from 2.2 s to 3.6 s, most likely because the watermark's read had warmed up the same table, and now the write is the first to open it.
+- **At a steady 100 events a second nothing is gained:** a batch took 18.3 s before and 19.2 s after, an event 32.8 s and 32.9 s. The watermark's read (1.0 s) is gone there too, but the batches differ by more than that: in the first run they took 17.1 s in the first half and 21.3 s in the second. Every batch there has damaged events, so the open dead letters are read again each time, 0.8 s as before.
 
 ### D10.8 A silver batch has a limit in bytes (2026-12-26)
 - **Why:** while the job catches up, silver's batches grew to 280,000 messages, and a join no longer fitted into memory. The job ended, and every new start failed at the same batch, because it was already planned in the checkpoint (WHAT_BROKE).
@@ -4849,6 +4920,7 @@ On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker 
   - *A kill:* the checkpoint holds the place inside the version, so the batch runs again with the same rows and the same split (tested).
   - *Replay:* it takes each dead letter's own watermark, never a bronze version.
   - *verify, `make optimize` and the catch-up check* do not take a version as read until its last file is read. When the job has caught up, that is always so.
+- **Small batches are not slower with it.** The new code of D10.7's side-by-side runs has this limit too, and it was the faster one in both orders.
 - **The way out for a job with such a batch in its checkpoint:** start it once with this fix, or once with a larger heap. Both were done with the lake that crashed:
 
 | Start | Result |
@@ -4858,3 +4930,11 @@ On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker 
 | Old code, heap 2,560 MB in a container of 5 GB | goes through in 90 s, and a batch of 559,955 after it in 143 s |
 
 - The command for the larger heap: `make spark-up SPARK_DRIVER_MEMORY=2560m SPARK_MEM_LIMIT=5g`, and without the two settings the next time.
+
+### D10.9 One README for one minute, and a page for each phase (2026-12-27)
+- **The README has one screen for somebody who has one minute:** a sentence, a small diagram, a picture, five numbers with their evidence, five commands, what was proven under failure and what is not proven.
+- **The long texts of the phases moved to `docs/phases/`, one file each.** Unchanged except for links: a script moved them, put them together again and compared. The table of the folders and the paragraph about the checks on GitHub stand in the index there.
+- **A test follows every link and every path** in the README and in `docs/phases/` (`tests/unit/test_readme_links.py`). It needs no network, so a link to another site is only looked at for its form.
+- **35 SIGKILLs, not 30.** Counted again from the evidence: rounds 1, 2 and 7 with ten each and round 6 with five, all passed. Round 3 also had kills, but it failed (WHAT_BROKE), so it does not count. Kafka was stopped eight times, in rounds 5 and 6.
+- **dbt's own page about the warehouse goes on GitHub Pages** on every push to main (`.github/workflows/pages.yml`). It is built from the test lake with invented data. The job that builds it can only read. The job that puts it there has two rights, `pages: write` and `id-token: write`, and runs no code of this repo. No secret is used. *Rejected: committing the page.* It would show an old state as soon as a model changes (D6.3).
+- **License: MIT.**

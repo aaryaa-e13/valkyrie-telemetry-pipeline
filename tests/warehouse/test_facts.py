@@ -107,6 +107,8 @@ FAULTS = {
         "delete from marts.fct_player_match where pick_event_id = 'm01-2'"),
     "player_sums_equal_match": sql(
         "update marts.fct_player_match set kills = kills + 1 where pick_event_id = 'm17-2'"),
+    "a match's gold, though every price is there": sql(
+        "update marts.fct_match set gold_spent = null where match_id = 'm17'"),
     "nothing in dbt, only E4": sql(
         "update marts.fct_match set duration_s = 1 where match_id = 'm01'")}
 
@@ -131,6 +133,11 @@ def test_exactly_the_named_check_finds_the_planted_fault(planted: dict[str, Any]
                                                          ) -> None:
     failed = {k: v for k, v in planted[check][0].items() if v != "skipped"}
     assert failed == {check: "fail"}
+
+
+def test_gold_that_is_not_known_without_a_reason_is_found(planted: dict[str, Any]) -> None:
+    [found] = [f for name, (f, _) in planted.items() if name.startswith("a match's gold")]
+    assert {k: v for k, v in found.items() if v != "skipped"} == {"player_sums_equal_match": "fail"}
 
 
 def test_e4_finds_a_changed_number_in_a_match_that_no_load_touches(

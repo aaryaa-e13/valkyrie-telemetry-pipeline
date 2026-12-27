@@ -152,6 +152,13 @@ CASES: dict[str, Callable[[list[Row], Counter[str]], bool]] = {
         played[p["player_id"]] == 1 for p in of("champion_pick", m)),
     "a player with several matches": lambda m, played: any(
         played[p["player_id"]] > 1 for p in of("champion_pick", m)),
+    "a known player's purchase without a price": lambda m, _: any(
+        b["gold"] is None and [p["player_id"] for p in of("champion_pick", m) if SENTINEL not in (
+            p["quality_flags"] or [])].count(b["player_id"]) == 1
+        for b in of("item_purchase", m)),
+    "a purchase without a price that no player row holds": lambda m, _: any(
+        b["gold"] is None and b["player_id"] not in [p["player_id"] for p in of(
+            "champion_pick", m)] for b in of("item_purchase", m)),
     "events in two loads": lambda m, _: len({r["load_id"] for r in m}) > 1}
 
 

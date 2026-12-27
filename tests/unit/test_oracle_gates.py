@@ -19,6 +19,7 @@ from streaming import oracle_gates as og
 from tests.gates_corpus import (
     CORPUS,
     CORPUS_V3,
+    CORPUS_V4,
     ODD_JSON,
     corrupt_cases,
     corrupt_events,
@@ -37,11 +38,13 @@ def _verdict(message: object, offset: int = 1, version: int = 1,
                        rules_version=version)
 
 
-@pytest.mark.parametrize("version", [1, 2, 3])
+@pytest.mark.parametrize("version", og.RULES_VERSIONS)
 def test_the_corpus(version: int) -> None:
     for off, msg, keyed, reason, reasons, flags in CORPUS:
         if version >= 2 and off == 26:            # v2 accepts region SEA (replay demo)
             reason, reasons = None, []
+        if version >= 4 and off == 45:            # v4 takes a purchase without a price (DR.3)
+            reason, reasons, flags = None, [], ["price_unknown"]
         v = _verdict(msg, off, version)
         assert (v.keyed, v.reason_code, list(v.reasons), list(v.flags)) == (
             keyed, reason, reasons, flags), (off, v)
@@ -53,21 +56,30 @@ def test_the_corpus(version: int) -> None:
             assert v.dlq_key == f"off:{TOPIC}/0/{off}" and v.key_kind == "offset"
 
 
-@pytest.mark.parametrize("version", [1, 2, 3])
+@pytest.mark.parametrize("version", og.RULES_VERSIONS)
 def test_the_corpus_of_rules_version_3(version: int) -> None:
     for off, msg, before, after in CORPUS_V3:
         v = _verdict(msg, off, version)
-        assert (v.reason_code, list(v.flags)) == (after if version == 3 else before), (off, v)
+        assert (v.reason_code, list(v.flags)) == (after if version >= 3 else before), (off, v)
         assert v.keyed, off
 
 
-@pytest.mark.parametrize("version", [1, 2, 3])
+@pytest.mark.parametrize("version", og.RULES_VERSIONS)
+def test_a_purchase_without_a_price(version: int) -> None:
+    """Spark must give the same: tests/spark/test_avro.py."""
+    for off, msg, before, after in CORPUS_V4:
+        v = _verdict(msg, off, version)
+        assert (v.reason_code, list(v.flags)) == (after if version >= 4 else before), (off, v)
+        assert v.keyed, off
+
+
+@pytest.mark.parametrize("version", og.RULES_VERSIONS)
 def test_what_is_one_event(version: int) -> None:
     """Spark must give the same: tests/spark/test_avro.py. None of them may end verify."""
     for off, msg, before, after in ODD_JSON:
         v = _verdict(msg, off, version)
-        assert (v.keyed, v.reason_code) == (after if version == 3 else before), off
-        if v.reason_code == "not_json" and version == 3:
+        assert (v.keyed, v.reason_code) == (after if version >= 3 else before), off
+        if v.reason_code == "not_json" and version >= 3:
             assert v.dlq_key == f"off:{TOPIC}/0/{off}" and v.event_id is None
 
 
@@ -100,8 +112,10 @@ def test_the_rule_data_matches_the_job_and_the_simulator() -> None:
     assert gates.KEY_FIELDS == og.KEYS
     assert timedelta(seconds=gates.FUTURE_TOLERANCE_S) == og.FUTURE_TOLERANCE
     assert (f"^{og.PATCH}", f"^{og.PLAYER}") == (gates.PATCH_PATTERN, gates.PLAYER_PATTERN)
-    for name in ("ENVELOPE", "REQUIRED_BY_TYPE", "TYPE_FIELDS", "SOFT_CODES"):
+    for name in ("ENVELOPE", "REQUIRED_BY_TYPE", "TYPE_FIELDS"):
         assert getattr(corrupt, name) == getattr(og, name), name
+    # The simulator plants its faults for versions 1 to 3, which refuse a missing price (DR.3).
+    assert (*corrupt.SOFT_CODES, "price_unknown") == og.SOFT_CODES
     # Its damaged JSON cannot give the others.
     others = {*corrupt.AVRO_RESULT.values(), "not_storable"}
     assert tuple(c for c in og.HARD_CODES if c not in others) == corrupt.HARD_CODES
@@ -238,4 +252,4 @@ def test_blank_means_spaces_only_as_spark_trim() -> None:
 
 def test_unknown_rules_version_is_refused() -> None:
     with pytest.raises(ValueError, match="unknown rules version"):
-        og.hard_reasons(og.parse("{}"), 4)
+        og.hard_reasons(og.parse("{}"), 5)

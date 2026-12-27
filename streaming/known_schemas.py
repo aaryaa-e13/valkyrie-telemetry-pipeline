@@ -10,8 +10,14 @@ it once, at every start, and keeps the answer beside bronze's checkpoint in `_sc
     a known number, ANOTHER schema   refuse (BronzeStartupError, exit 2). The registry lost its
                                      memory and counts again: messages would be decoded wrongly
     a schema that makes no event     left out (ERROR): its messages become dead letters
-    no answer                        go on with the file (WARNING): the registry may be off
+    no answer, schemas in the file   go on with the file (WARNING): the registry may be off
+    no answer, none in the file      ask again for REGISTRY_LIMIT_S, then refuse: a job that knows
+                                     no schema makes a dead letter of every Avro message
+    no address (SCHEMA_REGISTRY_URL)  nobody to ask: a topic with JSON only
     the file does not read           refuse; the file is never overwritten
+
+`ask` writes nothing, `learn` keeps the answer. Between the two the job compares the topic's ID
+(streaming/bronze.py), so a start that `ask` refuses has written nothing at all.
 
 A number that is not in the file makes its messages dead letters, `unknown_schema_id`. Bronze keeps
 their bytes, so once the job has started again and knows the number, a replay heals them
@@ -24,7 +30,8 @@ import json
 import logging
 import os
 import tempfile
-from collections.abc import Iterable
+import time
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,10 +40,16 @@ from typing import Any
 from common import avro_wire
 from common.registry import Registered, Registry, RegistryRefused, RegistryUnavailable
 from streaming.start_guard import BronzeStartupError
+from streaming.topic_guard import StopDuringWait
 
 log = logging.getLogger("streaming.known_schemas")
 
 FILE_NAME = "_schemas.json"
+# As long as the wait for Kafka (topic_guard.KAFKA_LIMIT_S), and like there a stop request is seen
+# between two tries.
+REGISTRY_LIMIT_S = 30.0
+PAUSE_S = 1.0
+NO_ANSWER = (RegistryUnavailable, RegistryRefused, ValueError, KeyError, TypeError)
 PRIMITIVES = frozenset({"null", "boolean", "int", "long", "float", "double", "string"})
 
 
@@ -166,26 +179,81 @@ def store(path: Path, subject: str, known: dict[int, Known]) -> None:
         raise
 
 
-def at_start(checkpoint_path: str | Path, topic: str, registry: Registry | None,
-             now: datetime | None = None) -> dict[int, Known]:
-    """Ask the registry, compare, keep (module docstring). `registry` None: nobody to ask."""
+def _knows_nothing(path: Path, url: str, topic: str, limit_s: float, tries: int,
+                   why: str) -> str:
+    other = "" if topic == "game-events" else f" TOPIC={topic}"
+    return (f"the schema registry at {url} gave no answer within {limit_s:.0f} s ({tries} tries), "
+            f"and {path} holds no schema yet. Without one this job would make a dead letter of "
+            "every Avro message (unknown_schema_id). Nothing was written. WHAT TO DO NEXT: (1) "
+            f"start the registry with our schemas: make registry-up{other}; (2) start the job "
+            "again. If the topic holds JSON only, the job needs no registry: start it with "
+            "SIM_MESSAGE_FORMAT=json in front of make (an empty SCHEMA_REGISTRY_URL for the job). "
+            f"Last error: {why[:300]}. docs/DECISIONS.md D5.4.")
+
+
+def ask(checkpoint_path: str | Path, topic: str, registry: Registry | None,
+        should_stop: Callable[[], bool] = lambda: False, *, limit_s: float = REGISTRY_LIMIT_S,
+        pause_s: float = PAUSE_S, clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep) -> list[Registered] | None:
+    """The registry's schemas; None: nobody to ask, or no answer while the file has some.
+
+    Writes nothing. No try starts after `limit_s`.
+
+    Raises:
+        BronzeStartupError: no answer in time and no schema in the file, or the file does not read.
+        StopDuringWait: a stop was requested while the registry gave no answer.
+    """
     path, subject = Path(checkpoint_path) / FILE_NAME, avro_wire.subject(topic)
     known = load(checkpoint_path)
     fields: dict[str, Any] = {"subject": subject, "file": str(path), "known": sorted(known)}
     if registry is None:
         log.info("no schema registry is configured", extra={"fields": fields})
+        return None
+    start, tries = clock(), 0
+    while True:
+        tries += 1
+        try:
+            answer = registry.all(subject)
+        except NO_ANSWER as exc:
+            fields |= {"url": registry.url, "error": str(exc)[:300]}
+            if known:
+                log.warning("the schema registry gave no answer: going on with the schemas of the "
+                            "last start. A number that is new since then becomes a dead letter",
+                            extra={"fields": fields})
+                return None
+            waited = clock() - start
+            if should_stop():
+                raise StopDuringWait(f"after {waited:.1f} s and {tries} tries of the schema "
+                                     "registry") from exc
+            if waited + pause_s >= limit_s:
+                raise BronzeStartupError(_knows_nothing(
+                    path, registry.url, topic, limit_s, tries, str(exc))) from exc
+            if tries == 1:
+                log.warning("the schema registry gave no answer, and this job knows no schema yet: "
+                            "asking again", extra={"fields": {**fields, "limit_s": limit_s}})
+        else:
+            if tries > 1:
+                log.info("the schema registry answers", extra={"fields": {
+                    "tries": tries, "waited_s": round(clock() - start, 1)}})
+            return answer
+        sleep(pause_s)
+        if should_stop():
+            raise StopDuringWait(f"after {clock() - start:.1f} s and {tries} tries of the schema "
+                                 "registry")
+
+
+def learn(checkpoint_path: str | Path, topic: str, answer: list[Registered] | None,
+          now: datetime | None = None) -> dict[int, Known]:
+    """Compare the answer of `ask` with the file, keep what is new. Returns what the job knows."""
+    path, subject = Path(checkpoint_path) / FILE_NAME, avro_wire.subject(topic)
+    known = load(checkpoint_path)
+    if answer is None:
         return known
-    try:
-        answer = registry.all(subject)
-    except (RegistryUnavailable, RegistryRefused, ValueError, KeyError, TypeError) as exc:
-        log.warning("the schema registry gave no answer: going on with the schemas of the last "
-                    "start. A number that is new since then becomes a dead letter", extra={
-                        "fields": {**fields, "url": registry.url, "error": str(exc)[:300]}})
-        return known
+    fields: dict[str, Any] = {"subject": subject, "file": str(path)}
     out, left_out = merge(known, answer, path, subject, now or datetime.now(UTC))
     if left_out:
         log.error("schemas left out: this job cannot read them, their messages become dead letters",
-                  extra={"fields": {**fields, "left_out": left_out}})
+                  extra={"fields": {**fields, "known": sorted(known), "left_out": left_out}})
     if out != known:
         store(path, subject, out)
     log.info("schemas checked", extra={"fields": {

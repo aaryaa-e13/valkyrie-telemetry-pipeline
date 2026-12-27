@@ -34,8 +34,9 @@ tests/gates_corpus.py, which both this module's unit test and the job's Spark te
 * the key check (job's key_ok, C3): parse_ok (the six parse fields non-NULL) and a
   non-blank event_id and a non-NULL event_time. "Blank" means empty after removing
   SPACES only: Spark's `trim` strips ' ' (U+0020), not tabs or newlines.
-* rules A1, A2, H1-H11 / S1-S4 of rules versions 1 to 3, reason_code = the first failing hard
-  rule in the fixed order, `reasons` = every failing hard rule, `flags` = every soft rule.
+* rules A1, A2, H1-H11 / S1-S5 of rules versions 1 to 4, reason_code = the first failing hard
+  rule in the fixed order, `reasons` = every failing hard rule, `flags` = every soft rule. Version 4
+  takes a purchase without a price and flags it (S5).
 
 Known differences: under rules versions 1 and 2, broken JSON inside the value of one of our text
 fields (Spark drops this value and keeps other fields; here every field is NULL); in every version,
@@ -54,7 +55,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-RULES_VERSIONS = (1, 2, 3)
+RULES_VERSIONS = (1, 2, 3, 4)
 # (name, type) in the job's bronze schema order. "int" = int32, "long" = int64.
 FIELDS: tuple[tuple[str, str], ...] = (
     ("event_id", "string"), ("event_type", "string"), ("schema_version", "int"),
@@ -79,7 +80,7 @@ REQUIRED_BY_TYPE: dict[str, tuple[str, ...]] = {
 }
 TYPE_FIELDS = ("player_id", "champion_id", "team", "victim_id", "item_id", "gold",
                "winning_team", "duration_s")
-SCHEMA_VERSIONS = {1: (1,), 2: (1,), 3: (1, 2)}
+SCHEMA_VERSIONS = {1: (1,), 2: (1,), 3: (1, 2), 4: (1, 2)}
 KEYS = ("event_id", "match_id", "player_id", "champion_id", "patch_version")
 MAX_KEY, MAX_GOLD = 200, 1_000_000_000_000
 TEAMS = ("blue", "red")
@@ -87,6 +88,7 @@ REGIONS: dict[int, tuple[str, ...]] = {
     1: ("EUW", "NA", "KR", "BR"),
     2: ("EUW", "NA", "KR", "BR", "SEA"),
     3: ("EUW", "NA", "KR", "BR", "SEA"),
+    4: ("EUW", "NA", "KR", "BR", "SEA"),
 }
 EVENT_TIME_FLOOR = datetime(2020, 1, 1, tzinfo=UTC)
 FUTURE_TOLERANCE = timedelta(seconds=300)
@@ -103,7 +105,8 @@ HARD_CODES = ("unknown_schema_id", "bad_avro", "not_json", "missing_event_id",
               "bad_event_time", "event_time_implausible",
               "unknown_event_type", "unsupported_schema_version", "missing_required_field",
               "bad_patch_format", "bad_enum", "out_of_range", "not_storable")
-SOFT_CODES = ("future_event_time", "self_kill", "player_id_sentinel", "unexpected_field")
+SOFT_CODES = ("future_event_time", "self_kill", "player_id_sentinel", "unexpected_field",
+              "price_unknown")
 _INT_RANGE = {"int": (-(2 ** 31), 2 ** 31 - 1), "long": (-(2 ** 63), 2 ** 63 - 1)}
 # yyyy-MM-dd'T'HH:mm:ss.SSSX: a year of 4 digits, or more with a sign; 1 to 3 fraction digits;
 # then Z, +HH or +HHmm. Compared with Spark in tests/spark/test_avro.py.
@@ -387,6 +390,9 @@ def hard_reasons(p: Parsed, rules_version: int) -> tuple[str, ...]:
     def lt(name: str, bound: int) -> bool:
         return f[name] is not None and f[name] <= bound
 
+    def missing(event_type: str, name: str) -> bool:
+        return typ == event_type and _blank(f[name]) and not (v >= 4 and name == "gold")
+
     def unstorable() -> bool:
         return ((f["gold"] is not None and f["gold"] > MAX_GOLD)
                 or any(isinstance(x, str) and "\0" in x for n, x in f.items()
@@ -405,7 +411,7 @@ def hard_reasons(p: Parsed, rules_version: int) -> tuple[str, ...]:
          f["schema_version"] is not None and f["schema_version"] not in SCHEMA_VERSIONS[v]),
         ("missing_required_field",
          any(_blank(f[n]) for n in ENVELOPE)
-         or any(typ == t and _blank(f[n]) for t, ns in REQUIRED_BY_TYPE.items() for n in ns)),
+         or any(missing(t, n) for t, ns in REQUIRED_BY_TYPE.items() for n in ns)),
         ("bad_patch_format",
          not _blank(f["patch_version"]) and _whole(PATCH, v).fullmatch(f["patch_version"]) is None),
         ("bad_enum", bad_enum("team", TEAMS) or bad_enum("winning_team", TEAMS)
@@ -418,7 +424,8 @@ def hard_reasons(p: Parsed, rules_version: int) -> tuple[str, ...]:
 
 def soft_flags(p: Parsed, ingest_time: datetime | None, rules_version: int
                ) -> tuple[str, ...]:
-    """Every soft rule that fires, in order. Version 3 also knows `assists` (kills only)."""
+    """Every soft rule that fires, in order. Version 3 also knows `assists` (kills only), version 4
+    a purchase without a price."""
     v = check_version(rules_version)
     f, et, typ = p.fields, p.event_time, p.fields["event_type"]
     conditions = (
@@ -432,6 +439,7 @@ def soft_flags(p: Parsed, ingest_time: datetime | None, rules_version: int
                                  for t, ns in REQUIRED_BY_TYPE.items()
                                  for n in TYPE_FIELDS if n not in ns)
          or (v >= 3 and typ in EVENT_TYPES and typ != "kill" and f["assists"] is not None)),
+        ("price_unknown", v >= 4 and typ == "item_purchase" and f["gold"] is None),
     )
     return tuple(code for code, fired in conditions if fired)
 

@@ -174,6 +174,12 @@ def load_rows(conn: psycopg.Connection[Any], load_id: int, rows: Sequence[Row]) 
         note_load(conn, load_id, len(rows))
 
 
+def total(buys: Iterable[Mapping[str, Any]]) -> int | None:
+    """A sum with a missing price in it is not known (DR.3)."""
+    prices = [b["gold"] for b in buys]
+    return None if None in prices else sum(prices)
+
+
 # --- the players, from D6.2's text ------------------------------------------------------------
 def players(rows: Iterable[Mapping[str, Any]], matches: Sequence[Mapping[str, Any]]
             ) -> tuple[list[Row], list[Row], dict[str, Row]]:
@@ -184,6 +190,7 @@ def players(rows: Iterable[Mapping[str, Any]], matches: Sequence[Mapping[str, An
     - "A player is known if the id is no placeholder and no other pick of the match has it. For
       the others the counts are NULL, not guessed."
     - "What no player row can hold is counted per match."
+    - "A sum of gold with a missing price in it is NULL." (DR.3)
     """
     winners = {m["match_id"]: m["winning_team"] for m in matches}
     by_match: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
@@ -216,16 +223,16 @@ def players(rows: Iterable[Mapping[str, Any]], matches: Sequence[Mapping[str, An
                 row.update(player_known=True,
                            kills=sum(k["player_id"] == name for k in kills),
                            deaths=sum(k["victim_id"] == name for k in kills),
-                           items=len(mine), gold_spent=sum(b["gold"] or 0 for b in mine))
+                           items=len(mine), gold_spent=total(mine))
             out.append(row)
         others = [b for b in buys if b["player_id"] not in known]
         rest[match] = {
             "n_kills": len(kills), "n_purchases": len(buys),
-            "gold_spent": sum(b["gold"] or 0 for b in buys),
+            "gold_spent": total(buys),
             "kills_without_player": sum(k["player_id"] not in known for k in kills),
             "deaths_without_player": sum(k["victim_id"] not in known for k in kills),
             "purchases_without_player": len(others),
-            "gold_without_player": sum(b["gold"] or 0 for b in others)}
+            "gold_without_player": total(others)}
     people = [{"player_id": name, "is_placeholder": any(flag for _, flag in found),
                "first_pick_at": min(p["event_time"] for p, _ in found),
                "last_pick_at": max(p["event_time"] for p, _ in found),

@@ -21,6 +21,7 @@ pytest.importorskip("pyspark")
 from pyspark.sql import SparkSession  # noqa: E402
 
 from common.delta_log import current_version  # noqa: E402
+from streaming import known_schemas  # noqa: E402
 from streaming import topic_guard as tg  # noqa: E402
 from streaming.bronze import prepare_bronze, topic_check  # noqa: E402
 from streaming.config import BronzeJobConfig  # noqa: E402
@@ -54,6 +55,19 @@ def test_a_refused_topic_leaves_no_table_behind(spark: SparkSession, tmp_path: P
     assert current_version(cfg.table_path) is None
     assert prepare_bronze(spark, cfg, empty, _check(cfg, ID)) == "fresh"
     assert current_version(cfg.table_path) == 0
+
+
+def test_a_first_start_without_the_registry_writes_nothing_at_all(
+        spark: SparkSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The registry is asked before the topic's ID is stored (D5.4). Port 9: nobody answers."""
+    cfg = _cfg(tmp_path, registry_url="http://127.0.0.1:9")
+    monkeypatch.setattr(known_schemas, "ask", partial(known_schemas.ask, limit_s=0.0))
+    empty = spark.createDataFrame([], KAFKA_SCHEMA)
+    with pytest.raises(BronzeStartupError, match="holds no schema yet"):
+        prepare_bronze(spark, cfg, empty, _check(cfg, ID))
+    assert [p for p in tmp_path.rglob("*")] == []
+    # Without an address nobody is asked: a topic with JSON only.
+    assert prepare_bronze(spark, _cfg(tmp_path), empty, _check(cfg, ID)) == "fresh"
 
 
 def test_a_stream_starts_and_resumes_beside_the_file(spark: SparkSession, tmp_path: Path) -> None:

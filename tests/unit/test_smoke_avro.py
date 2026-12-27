@@ -175,6 +175,7 @@ class FakeOps:
         self.did.append("registry killed")
 
     def registry_stop(self) -> None:
+        self.registry_on = "registry_stays" in self.plant
         self.did.append("registry stopped")
 
     def registry_answers(self) -> bool:
@@ -221,13 +222,17 @@ class FakeOps:
 
     def start(self) -> str:
         swapped = bool(self.knows) and self.numbers[:len(self.knows)] != self.knows
-        refuses = swapped and "never_refuses" not in self.plant
+        nothing = not self.knows and not self.registry_on
+        refuses = (swapped and "never_refuses" not in self.plant) or (
+            nothing and "knows_nothing_and_goes_on" not in self.plant)
         if not refuses:
             self.knows = list(self.numbers)
-        elif "writes_on_refusal" in self.plant:
+        elif ("writes_on_refusal" if swapped else "writes_without_registry") in self.plant:
             self.touched += 1
         self.jobs.append({"Running": not refuses, "ExitCode": 2 if refuses else 0,
-                          "OOMKilled": False, "refused": refuses})
+                          "OOMKilled": False, "refused": refuses, "says": (
+                              "holds no schema yet" if nothing else
+                              "number 1 means another schema now")})
         return str(len(self.jobs) - 1)
 
     def state(self, name: str) -> dict[str, Any]:
@@ -236,7 +241,7 @@ class FakeOps:
     def logs(self, name: str) -> list[str]:
         if self.jobs[int(name)]["refused"]:
             return [json.dumps({"msg": "start-up refused", "error": (
-                "number 1 means another schema now" + (
+                self.jobs[int(name)]["says"] + (
                     "" if "silent_message" in self.plant else ". WHAT TO DO NEXT"))})]
         return [json.dumps({"msg": "query started", "name": q}) for q in ("bronze", "silver")]
 
@@ -301,9 +306,11 @@ class FakeOps:
 def test_a_good_run_passes_and_does_the_faults_in_order() -> None:
     ops, ev = FakeOps(), {}
     sa.play(ops, ev)
-    assert ops.did == ["preflight", "topic", "registry killed", "kafka stopped", "job killed"]
+    assert ops.did == ["preflight", "topic", "registry stopped", "registry killed",
+                       "kafka stopped", "job killed"]
     assert ev["dead_letters"] == {**dict.fromkeys(sa.RUNS, {}), "new": {sa.UNKNOWN: 1},
                                   "after": {sa.BAD: 2, sa.UNKNOWN: 2}}
+    assert ev["no_registry"]["exit_code"] == 2 and ev["no_registry"]["files_changed"] == []
     assert ev["swap"]["exit_code"] == 2 and [r["how"] for r in ev["job_ends"]] == [
         "kill", "stop", "stop"]
     assert not any(j["Running"] for j in ops.jobs)
@@ -312,7 +319,7 @@ def test_a_good_run_passes_and_does_the_faults_in_order() -> None:
 def test_a_job_that_ends_with_kafka_is_started_again() -> None:
     ops, ev = FakeOps("job_ends_with_kafka"), {}
     sa.play(ops, ev)
-    assert ev["faults"]["job_survived_kafka"] is False and len(ops.jobs) == 5
+    assert ev["faults"]["job_survived_kafka"] is False and len(ops.jobs) == 6
 
 
 @pytest.mark.parametrize("plant,says", [
@@ -325,6 +332,8 @@ def test_a_job_that_ends_with_kafka_is_started_again() -> None:
     ("wrong_reading", "new: R16 'FAIL'"), ("never_refuses", "NOT REFUSED"),
     ("writes_on_refusal", "the refused start wrote"), ("silent_message", "WHAT TO DO NEXT"),
     ("live_changes", "the live topic or lake changed"),
+    ("registry_stays", "still answers"), ("knows_nothing_and_goes_on", "NOT REFUSED"),
+    ("writes_without_registry", "the refused start wrote"),
 ])
 def test_each_planted_fault_is_a_stop(plant: str, says: str) -> None:
     with pytest.raises(Abort) as e:

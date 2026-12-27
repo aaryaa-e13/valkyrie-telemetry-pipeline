@@ -6,7 +6,9 @@ Everything happens on a topic of its own (game-events-p5-avro-<time>), a lake of
 live topic and lake are not touched, but Kafka itself is stopped once for 15 s, so the live job must
 be stopped.
 
-    1. the registry knows version 1 only; the job starts under rules version 3
+    1. FAULT, the wrong order on purpose: the very first start, and the registry is off. The job
+       knows no schema, so it must refuse (exit 2) and write nothing. Then the registry comes, it
+       knows version 1 only, and the job starts under rules version 3
     2. a JSON run with bad data beside an Avro run
     3. FAULTS during an Avro run: the registry is killed, then Kafka is stopped. The job reads on
     4. version 2 is registered, version 3 (gold as a text) is refused and leaves nothing behind
@@ -441,12 +443,12 @@ def verify_problems(name: str, code: int, report: Mapping[str, Any]) -> list[str
     return judge.rule_problems(name, code, rule_verdicts(dict(report)), must_also=("R16",))
 
 
-def swap_problems(rec: Mapping[str, Any]) -> list[str]:
+def refusal_problems(rec: Mapping[str, Any], says: str) -> list[str]:
     p = []
     if rec["exit_code"] != 2 or rec["oom_killed"]:
         p.append(f"NOT REFUSED: exit {rec['exit_code']}, expected 2")
     text = rec["refused"] or ""
-    p += [f"the refusal does not say {x!r}" for x in ("means another schema now", "WHAT TO DO NEXT")
+    p += [f"the refusal does not say {x!r}" for x in (says, "WHAT TO DO NEXT")
           if x not in text]
     if rec["queries_started"]:
         p.append(f"queries started before the refusal: {rec['queries_started']}")
@@ -456,6 +458,22 @@ def swap_problems(rec: Mapping[str, Any]) -> list[str]:
 
 
 # --- the run --------------------------------------------------------------------------------------
+
+def refused_start(ops: Any) -> dict[str, Any]:
+    """Start the job and wait until it has ended or runs; what it said and which files it wrote."""
+    files, t0 = ops.files(), ops.now()
+    name = ops.start()
+    wait(ops, lambda: not ops.state(name).get("Running") or sr.both_started(ops.logs(name)),
+         sr.START_TIMEOUT_S, "the start is refused")
+    waited, st = round(ops.now() - t0, 1), ops.state(name)
+    if st.get("Running"):
+        ops.stop(name)
+    rec = {"exit_code": st.get("ExitCode") if not st.get("Running") else None, "after_s": waited,
+           "oom_killed": bool(st.get("OOMKilled")), **sr.log_facts(ops.logs(name)),
+           "files_changed": sr.changed_files(files, ops.files())}
+    ops.remove(name)
+    return rec
+
 
 def the_faults(ops: Any, name: str, ev: dict[str, Any]) -> Manifest:
     """Step 3: the registry dies, then Kafka is away, both while a run is being sent."""
@@ -482,10 +500,15 @@ def the_faults(ops: Any, name: str, ev: dict[str, Any]) -> Manifest:
 
 def play(ops: Any, ev: dict[str, Any]) -> None:
     """The whole test; fills `ev`. Raises Abort at the first problem."""
-    say(f"[1/7] topic {ops.topic}; a registry that knows version 1; the job starts")
+    say(f"[1/7] topic {ops.topic}; the first start without a registry must be refused")
     ops.preflight()
     live = ev["live_before"] = ops.live_state()
     ops.create_topic()
+    ops.registry_stop()
+    must(["the registry still answers"] if ops.registry_answers() else [])
+    ev["no_registry"] = refused_start(ops)
+    must(refusal_problems(ev["no_registry"], "holds no schema yet"))
+    say("      refused, nothing written. Now a registry that knows version 1; the job starts")
     ops.registry_up("a")
     must(number_problems(ops.register([1]), [1]))
     name = begin(ops)
@@ -569,18 +592,8 @@ def play(ops: Any, ev: dict[str, Any]) -> None:
     say("[7/7] the registry has forgotten everything and gives the numbers the other way round")
     ops.registry_up("b")
     must(number_problems(ops.register([2, 1]), [2, 1]))
-    files = ops.files()
-    name = ops.start()
-    wait(ops, lambda: not ops.state(name).get("Running") or sr.both_started(ops.logs(name)),
-         sr.START_TIMEOUT_S, "the start is refused")
-    st = ops.state(name)
-    if st.get("Running"):
-        ops.stop(name)
-    rec = ev["swap"] = {"exit_code": st.get("ExitCode") if not st.get("Running") else None,
-                        "oom_killed": bool(st.get("OOMKilled")), **sr.log_facts(ops.logs(name)),
-                        "files_changed": sr.changed_files(files, ops.files())}
-    ops.remove(name)
-    must(swap_problems(rec))
+    ev["swap"] = refused_start(ops)
+    must(refusal_problems(ev["swap"], "means another schema now"))
     say("      refused, nothing written. The old registry again:")
     ops.registry_up("a")
     end(ops, begin(ops), ev)

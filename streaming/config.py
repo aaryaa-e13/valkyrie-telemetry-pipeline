@@ -23,7 +23,7 @@ class BronzeJobConfig:
     bootstrap_servers: str = "kafka:29092"
     topic: str = "game-events"
     # Asked once per start for the numbers in Avro messages (streaming/known_schemas.py); "" = no
-    # registry. The job goes on without an answer.
+    # registry. Without an answer it goes on with the schemas it knows; it refuses if it knows none.
     registry_url: str = ""
     starting_offsets: str = "earliest"     # only used when no checkpoint exists
     max_offsets_per_trigger: int = 50_000  # upper bound on rows per micro-batch

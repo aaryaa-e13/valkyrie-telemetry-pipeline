@@ -67,7 +67,7 @@ counted as (
         max(e.match_seq) as seq_max,
         count(*) filter (where e.event_type = 'kill') as n_kills,
         count(*) filter (where e.event_type = 'item_purchase') as n_purchases,
-        coalesce(sum(e.gold) filter (where e.event_type = 'item_purchase'), 0) as gold_spent,
+        {{ gold_spent("e.event_type = 'item_purchase'", 'e.gold') }} as gold_spent,
         -- what no player row can hold, so that players + these = the match's totals
         count(*) filter (where e.event_type = 'kill' and actor.player_id is null)
             as kills_without_player,
@@ -75,8 +75,7 @@ counted as (
             as deaths_without_player,
         count(*) filter (where e.event_type = 'item_purchase' and actor.player_id is null)
             as purchases_without_player,
-        coalesce(sum(e.gold) filter (
-            where e.event_type = 'item_purchase' and actor.player_id is null), 0)
+        {{ gold_spent("e.event_type = 'item_purchase' and actor.player_id is null", 'e.gold') }}
             as gold_without_player,
         max(e.load_id) as built_load_id
     from events as e

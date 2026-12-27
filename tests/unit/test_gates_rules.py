@@ -27,21 +27,31 @@ def test_rule_order_is_fixed() -> None:
         "unknown_event_type", "unsupported_schema_version", "missing_required_field",
         "bad_patch_format", "bad_enum", "out_of_range", "not_storable")
     assert gates.SOFT_CODES == (
-        "future_event_time", "self_kill", "player_id_sentinel", "unexpected_field")
+        "future_event_time", "self_kill", "player_id_sentinel", "unexpected_field",
+        "price_unknown")
 
 
 def test_rules_versions() -> None:
-    assert gates.RULES_VERSIONS == (1, 2, 3)
+    assert gates.RULES_VERSIONS == (1, 2, 3, 4)
     assert set(gates.REGIONS) == set(gates.SCHEMA_VERSIONS) == set(gates.RULES_VERSIONS)
-    assert gates.REGIONS[3] == gates.REGIONS[2]
-    assert gates.SCHEMA_VERSIONS == {1: (1,), 2: (1,), 3: (1, 2)}
+    assert gates.REGIONS[4] == gates.REGIONS[3] == gates.REGIONS[2]
+    assert gates.SCHEMA_VERSIONS == {1: (1,), 2: (1,), 3: (1, 2), 4: (1, 2)}
     assert set(gates.REGIONS[2]) - set(gates.REGIONS[1]) == {"SEA"}
     assert set(gates.REGIONS[1]) <= set(gates.REGIONS[2])
     for v in gates.RULES_VERSIONS:
         assert gates.check_version(v) == v
-    for bad in (0, 4, True, "1"):
+    for bad in (0, 5, True, "1"):
         with pytest.raises(ValueError, match="unknown rules version"):
             gates.check_version(bad)  # type: ignore[arg-type]
+
+
+def test_only_version_4_takes_a_purchase_without_a_price() -> None:
+    for v in (1, 2, 3):
+        assert gates.required_fields(v) == gates.REQUIRED_BY_TYPE
+    changed = {t: (old, gates.required_fields(4)[t]) for t, old in gates.REQUIRED_BY_TYPE.items()
+               if gates.required_fields(4)[t] != old}
+    assert changed == {"item_purchase": (("player_id", "champion_id", "item_id", "gold"),
+                                         ("player_id", "champion_id", "item_id"))}
 
 
 def test_not_storable_is_what_the_warehouse_cannot_hold() -> None:

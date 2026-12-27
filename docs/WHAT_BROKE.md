@@ -1462,3 +1462,28 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Fix:** `init: true` for the Postgres service, as our Spark containers have it. It holds from the next time that the container is made. With that and 1 GB of memory the same build went through the next day, and its tables were equal to gold's (D10.6).
 - **Not seen before,** because at 1 million events every health check got its answer in time.
 - **Lesson:** a check that looks at a program must not be able to hurt it. And a check is most likely to fail when the program is busy, so that is when it has to be harmless.
+
+### A registry test was red once on GitHub, because a message went to an address where nobody listens (found by the mentor)
+Kafka sends its clients to "localhost", and the test's client kept trying the IPv6 address of that name, so one of five messages had no answer after 10 seconds (`_MSG_TIMED_OUT`). The test now uses IPv4 only and waits 30 seconds; what it expects is unchanged.
+
+## Phase 10c: before it is shown
+
+### The registry was off at the very first start, and every message became a dead letter (found by the mentor)
+- **What happened:** on another machine the schema registry was not running when the job started for the first time. The job wrote one warning and went on. All 739,860 Avro messages became dead letters, `unknown_schema_id`.
+- **Nothing was lost:** bronze keeps the bytes, and a replay heals them once the job knows the schemas. But the run was useless until then, and the only sign was one line in the log.
+- **Why:** "no answer from the registry" was made for a job that had worked before. It has the schemas of its last start in a file, so going on is right. At the first start there is no such file, and the same rule meant: go on and understand nothing.
+- **Fix (D5.4):** if the file holds no schema, the job asks for 30 seconds and then refuses: exit 2, nothing written, and the message says which command to run. With a schema in the file nothing changed. For topics with JSON only, `SIM_MESSAGE_FORMAT=json` starts the job without a registry's address.
+- **Not seen before,** because every one of our commands starts the registry first. The end-to-end test `make smoke-avro` now begins with this start, and it passed with the real job.
+- **Lesson:** a rule for "the helper is away" needs two answers: one for a program that has a memory, and one for a program that has none yet.
+
+### After that repair a test of silver's refusals was red, and only GitHub saw it
+- **What happened:** one Spark test starts the real job four times on a damaged silver checkpoint and expects silver's own refusal each time. On GitHub no registry runs beside the tests, so the job now refused earlier, for the new reason. Exit 2 both times, but another message.
+- **Why nobody saw it before:** after the repair only the Spark tests that it touched ran on the laptop, and this one was not among them. The whole suite runs on GitHub before a merge, and there it stopped the merge.
+- **Fix:** the test gives its job no registry's address. What it expects is unchanged.
+- **Lesson:** a new refusal at the start can hide every refusal behind it. So after such a change every test that starts the real job has to run, not only the ones that the change touched.
+
+### One test file had filled its JVM's memory, and one run on GitHub was red
+- **What happened:** the 30th of the 31 tests in `test_dlq_oracle.py` failed on GitHub with an error inside a Spark task. On the mentor's machine all 31 passed, twice.
+- **Measured there, with the JVM's own log of its memory:** in the last third of the file up to 2,028 of 2,048 MB were in use. Once the JVM stopped everything to clean up, and 1,654 MB stayed. Every test copies a whole lake and checks it, and a test JVM keeps about 5 MB for each table that it ever opened (the known limit of Phase 3).
+- **Fix:** the twelve tests with a replay moved into a file of their own, `test_dlq_oracle_replay.py`. Each file gets a JVM of its own, so both halves start with an empty one. No test changed.
+- **Lesson:** a test file grows slowly, until one more test or another machine is too much. Then it fails somewhere, in a test that has nothing wrong. So look at the memory before you look at the test.

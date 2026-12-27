@@ -6,12 +6,14 @@ Every bronze row that silver reads is checked against the rules of one rules ver
   `reason_code` is the FIRST failing rule in the fixed order below; `reasons` lists
   every failing rule. Each rule fires only on its own condition (e.g. H5 on a non-null
   unknown type; a NULL type is H7), so one fault gives exactly one expected reason.
-* soft rules S1-S4 -> the row is kept and gets a flag in `quality_flags`.
+* soft rules S1-S5 -> the row is kept and gets a flag in `quality_flags`.
 
 Phase 5. A1 and A2 say that an Avro message could not be decoded (bronze's `decode_error`); they
 hold in every rules version, because JSON never has one. Rules version 3 = version 2 plus
 `not_storable` (what Postgres cannot hold, warehouse/loader/load.py) and event schema 2, and (D5.7)
 a message must be exactly ONE JSON object, and no line ending may stand behind a patch or player id.
+Rules version 4 (DR.3) = version 3, but a purchase whose price is not known is kept, with the flag
+S5. A price of 0 or less stays H10: a wrong number is not a missing one.
 
 Which rows are KEYED does not depend on the rule: `key_ok` (streaming/silver.py,
 amended by C3) decides it. A row with an absent or wrong-typed envelope field has
@@ -32,7 +34,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from pyspark.sql import Column, DataFrame
 
-RULES_VERSIONS: tuple[int, ...] = (1, 2, 3)
+RULES_VERSIONS: tuple[int, ...] = (1, 2, 3, 4)
 
 EVENT_TYPES: tuple[str, ...] = ("match_start", "champion_pick", "kill", "item_purchase",
                                 "match_end")
@@ -54,12 +56,14 @@ NUMERIC_FIELDS: frozenset[str] = frozenset({"schema_version", "match_seq", "gold
 TEXT_FIELDS: tuple[str, ...] = tuple(dict.fromkeys(
     f for f in ("event_id", *ENVELOPE, *TYPE_FIELDS) if f not in NUMERIC_FIELDS))
 # The event schemas that a rules version accepts (the event's own field schema_version).
-SCHEMA_VERSIONS: dict[int, tuple[int, ...]] = {1: (1,), 2: (1,), 3: (1, 2)}
+SCHEMA_VERSIONS: dict[int, tuple[int, ...]] = {1: (1,), 2: (1,), 3: (1, 2), 4: (1, 2)}
+PRICE_OPTIONAL_FROM = 4            # the first rules version that takes a purchase without a price
 TEAMS: tuple[str, ...] = ("blue", "red")
 REGIONS: dict[int, tuple[str, ...]] = {
     1: ("EUW", "NA", "KR", "BR"),
     2: ("EUW", "NA", "KR", "BR", "SEA"),   # v2: a new region (replay demo, slice 3)
     3: ("EUW", "NA", "KR", "BR", "SEA"),
+    4: ("EUW", "NA", "KR", "BR", "SEA"),
 }
 EVENT_TIME_FLOOR = datetime(2020, 1, 1, tzinfo=UTC)
 FUTURE_TOLERANCE_S = 300          # S1, D1.13: event_time > ingest_time + 5 min
@@ -67,7 +71,7 @@ PATCH_PATTERN = r"^[0-9]+\.[0-9]+"
 PLAYER_PATTERN = r"^p_[0-9]{6}"
 # Java's `$` also matches before a line ending at the very end: "14.3" and "14.3\n" both passed, and
 # gold showed two patches that look the same. `\z` is the end and nothing else (D5.7).
-PATTERN_END: dict[int, str] = {1: "$", 2: "$", 3: r"\z"}
+PATTERN_END: dict[int, str] = {1: "$", 2: "$", 3: r"\z", 4: r"\z"}
 # not_storable: the warehouse's own limits (warehouse/loader/load.py; a unit test compares).
 KEY_FIELDS: tuple[str, ...] = ("event_id", "match_id", "player_id", "champion_id",
                                "patch_version")
@@ -96,6 +100,7 @@ SOFT_CODES: tuple[str, ...] = (
     "self_kill",                     # S2
     "player_id_sentinel",            # S3
     "unexpected_field",              # S4
+    "price_unknown",                 # S5, from rules version 4 on
 )
 
 
@@ -104,6 +109,13 @@ def check_version(rules_version: int) -> int:
         raise ValueError(f"unknown rules version {rules_version!r}; "
                          f"known: {list(RULES_VERSIONS)}")
     return int(rules_version)
+
+
+def required_fields(rules_version: int) -> dict[str, tuple[str, ...]]:
+    """The fields that each event type must have (H7) under this rules version."""
+    if check_version(rules_version) < PRICE_OPTIONAL_FROM:
+        return REQUIRED_BY_TYPE
+    return {t: tuple(f for f in fields if f != "gold") for t, fields in REQUIRED_BY_TYPE.items()}
 
 
 # --- Spark expressions --------------------------------------------------------------
@@ -167,7 +179,7 @@ def hard_conditions(rules_version: int) -> list[tuple[str, Column]]:
     v = check_version(rules_version)
     et, typ = F.col("event_time"), F.col("event_type")
     per_type = F.lit(False)
-    for t, fields in REQUIRED_BY_TYPE.items():
+    for t, fields in required_fields(v).items():
         for f in fields:
             per_type = per_type | ((typ == F.lit(t)) & _missing(f))
     envelope = F.lit(False)
@@ -209,7 +221,8 @@ def hard_conditions(rules_version: int) -> list[tuple[str, Column]]:
 
 
 def soft_conditions(rules_version: int) -> list[tuple[str, Column]]:
-    """(code, condition) for S1-S4. From rules version 3 on, S4 knows `assists` (kills only)."""
+    """(code, condition) for S1-S5. From rules version 3 on, S4 knows `assists` (kills only).
+    S5 needs version 4: before it, H7 refuses the same row."""
     from pyspark.sql import functions as F
 
     v = check_version(rules_version)
@@ -221,14 +234,16 @@ def soft_conditions(rules_version: int) -> list[tuple[str, Column]]:
                 unexpected = unexpected | ((typ == F.lit(t)) & F.col(f).isNotNull())
         if v >= 3 and t != "kill":
             unexpected = unexpected | ((typ == F.lit(t)) & F.col("assists").isNotNull())
-    return [(c, _safe(cond)) for c, cond in (
+    rules = [(c, _safe(cond)) for c, cond in (
         ("future_event_time", F.col("event_time") > F.col("ingest_time")
          + F.expr(f"INTERVAL {FUTURE_TOLERANCE_S} SECONDS")),
         ("self_kill", (typ == F.lit("kill")) & (F.col("victim_id") == F.col("player_id"))),
         ("player_id_sentinel",
          ~_missing("player_id") & ~F.col("player_id").rlike(PLAYER_PATTERN + PATTERN_END[v])),
         ("unexpected_field", unexpected),
+        ("price_unknown", (typ == F.lit("item_purchase")) & _missing("gold")),
     )]
+    return rules if v >= PRICE_OPTIONAL_FROM else rules[:-1]
 
 
 def reason_code(rules_version: int) -> Column:

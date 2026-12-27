@@ -1,0 +1,34 @@
+The README's five commands in a row in a fresh clone, 27 December 2026 (UTC)
+
+Images and packages were already on the laptop. Kafka and Postgres were the ones that run here, because their names are fixed;
+so the clone had a topic, a registry topic, a database and a state folder of its own, and Postgres' password from here. All else as in the repo.
+
+10:01:20 clone of 26c7a32 Phase 10c commit 5: the public page says what it is, and the README leads to it
+10:01:20 5 commands from the README: ['make venv venv-dbt venv-dashboard', 'make up registry-up', 'make demo', 'make gold warehouse', 'make dashboard']
+10:01:20 Kafka and Postgres stay the containers that they are
+10:01:29 make venv venv-dbt venv-dashboard: exit 0, 9 s
+10:01:52 make up registry-up: exit 0, 23 s
+10:07:03 make demo: exit 0, 311 s
+10:08:25 make gold warehouse: exit 0, 82 s
+10:08:28 make dashboard: answers 'ok' after 3 s
+10:08:29 all: 428 s, not good: 0, files changed in the clone: 0
+
+What make demo said:
+[1/7] seed 1798365728111 (epoch ms, generated in Python)
+[2/7] checking services and starting Spark
+[3/7] baseline status: none
+[4/7] sending run with the simulator
+      1221 events, offsets p0 0..251, p1 0..232, p3 0..250, p4 0..182, p5 0..301
+[5/7] contiguity + freshness checks, then waiting for bronze (timeout 180s)
+      bronze caught up after 44.1s (batch 0)
+[6/7] waiting for silver (timeout 60s)
+      silver caught up after 22.8s (silver batch 1, past bronze version 1)
+[7/7] verifying bronze + silver against the manifest (spark-tools, read-only data)
+PASS: bronze 1221/1221 ids, 0 duplicates; silver ∪ late 1221/1221 ids, 0 duplicates; 295.4s total
+      run: |S| 1221, |L| 0, S ∩ L 0; tables: silver 1221 + late 0 vs bronze distinct keyed ids 1221; keyless 0 (control excluded 0)
+
+What make gold warehouse said:
+LOAD {"status": "loaded", "gold_run_id": 1, "load_id": 1, "silver_version": 1, "late_version": 0, "dlq_version": 0, "resolutions_version": 0, "silver_files": 1, "late_files": 0, "silver_rows": 1221, "late_rows": 0, "seconds": 0.41}
+BUILD {"status": "built", "load_id": 1, "build_id": 1, "seconds": 14.97}
+COMPARE {"status": "equal", "load_id": 1, "build_id": 1, "rows": {"fct_match": 20, "champion_patch_stats": 20}, "differences": 0, "seconds": 0.03}
+RELEASE {"status": "released", "load_id": 1, "build_id": 1, "gold_run_id": 1, "flag_changes": 0, "seconds": 0.01}

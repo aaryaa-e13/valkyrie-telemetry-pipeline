@@ -1,0 +1,51 @@
+# dbt's page about the warehouse, on GitHub Pages: every model, column and test, and which table is
+# made from which (D10.9). Built new on every push to main, from the fixture lake with invented data.
+# Pages must be switched on once by hand: Settings, Pages, Source: "GitHub Actions".
+name: pages
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: dbt's page
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      - run: make venv venv-dbt
+      - run: make dbt-docs
+      - run: mkdir site && cp warehouse/dbt/target/dbt-docs.html site/index.html
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+  deploy:
+    # The only job of this repo that may write anything, and only to Pages. It runs no code of ours.
+    name: put it on GitHub Pages
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      pages: write      # to put the page there
+      id-token: write   # to prove that it comes from this repo
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

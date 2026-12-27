@@ -31,10 +31,12 @@ def in_kafka(*args: str, stdin: str = "") -> str:
 
 def answer(timestamp: int) -> str:
     got: list[str] = []
-    p = Producer({"bootstrap.servers": "127.0.0.1:9092", "message.timeout.ms": 10_000})
+    # Kafka sends the client on to "localhost". Without v4 it may keep trying the IPv6 address.
+    p = Producer({"bootstrap.servers": "127.0.0.1:9092", "broker.address.family": "v4",
+                  "message.timeout.ms": 30_000})
     p.produce(TOPIC, b"x", timestamp=timestamp,
               on_delivery=lambda e, _: got.append(e.name() if e else "taken"))
-    p.flush(15)
+    p.flush(35)
     return got[0]
 
 

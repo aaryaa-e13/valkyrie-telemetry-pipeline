@@ -58,7 +58,7 @@ class TopicIdUnavailable(RuntimeError):
 
 
 class StopDuringWait(Exception):
-    """A stop request ended the wait for Kafka: nothing was written (exit 0)."""
+    """A stop request ended the wait for Kafka or the registry: nothing was written (exit 0)."""
 
 
 def wait_for_topic_id(read: Callable[[float], str], should_stop: Callable[[], bool], *,
