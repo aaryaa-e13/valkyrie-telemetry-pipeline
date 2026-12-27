@@ -5,6 +5,8 @@
 
 **A telemetry pipeline for an invented online game that loses no event and counts none twice, even while its parts are being killed. It runs on one laptop.**
 
+**[Open the dashboard](https://valkyrie.streamlit.app)** (a free host: when nobody was there for a while, it may need a minute to wake up)
+
 ```mermaid
 flowchart LR
     G[Simulator] -->|Avro| K[(Kafka)]
@@ -20,7 +22,7 @@ flowchart LR
     M["Prometheus, Grafana"] -. watch .-> K & B & P
 ```
 
-![Win rates by champion and patch, each with its 95 % interval](docs/evidence/phase10b/public-champions.png)
+![Win rates by champion and patch, each with its 95 % interval](docs/evidence/phase10c/public-champions.png)
 
 *The game is invented and a coin decides who wins, so the win rates say nothing about a champion. They show that the intervals are right.*
 

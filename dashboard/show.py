@@ -46,21 +46,28 @@ def limit_of(version: int) -> float | None:
 
 
 def strip(answer: Answer) -> None:
-    """Which release these numbers are, and whether to trust them."""
-    r = answer.release
+    """What these numbers are, and whether to trust them. Who runs the warehouse sees which release
+    it is; a visitor of the saved snapshot sees what the project is (D9.7)."""
+    r, s = answer.release, source()
+    saved = isinstance(s, SnapshotSource)
+    example = isinstance(s, SnapshotSource) and s.example
     if answer.note:
         st.warning(f"{answer.note} Below are the last good numbers, released "
                    f"{moment(r.released_at)}.", icon=":material/history:")
-    old = age(datetime.now(UTC) - r.released_at)
-    columns = st.columns([5, 3, 2, 2, 2])
-    for column, (label, value) in zip(columns, (
-            ("Released (UTC)", f"{r.released_at:%Y-%m-%d %H:%M}"), ("Age", old),
-            ("Build", str(r.build_id)),
-            ("Load", str(r.load_id)), ("Gold run", str(r.gold_run_id))), strict=True):
-        column.metric(label, value)
-    s = source()
-    saved = isinstance(s, SnapshotSource)
-    if saved and s.example:
+    if saved and not example:
+        matches = answer.tables["marts.fct_match"].num_rows
+        st.markdown(f"These **{matches:,} simulated matches** went through Kafka, Spark, Delta "
+                    "Lake, dbt and PostgreSQL, and in other runs the same pipeline was killed on "
+                    f"purpose and no event was lost or counted twice ([the code]({REPO})).")
+    else:
+        old = age(datetime.now(UTC) - r.released_at)
+        columns = st.columns([5, 3, 2, 2, 2])
+        for column, (label, value) in zip(columns, (
+                ("Released (UTC)", f"{r.released_at:%Y-%m-%d %H:%M}"), ("Age", old),
+                ("Build", str(r.build_id)),
+                ("Load", str(r.load_id)), ("Gold run", str(r.gold_run_id))), strict=True):
+            column.metric(label, value)
+    if example:
         st.info("Example data: matches made by the simulator for the tests. Spark never saw them, "
                 "so nothing was compared with its gold.", icon=":material/science:")
     elif r.equal:
@@ -72,8 +79,11 @@ def strip(answer: Answer) -> None:
     else:
         st.error("The newest comparison with Spark's gold found differences.",
                  icon=":material/error:")
-    if saved:
+    if example:
         st.caption("From a saved snapshot of this release, not from the live warehouse.")
+    elif saved:
+        st.caption(f"A saved snapshot of {r.released_at.day} {r.released_at:%B %Y}, not the live "
+                   "warehouse.")
 
 
 def about() -> None:

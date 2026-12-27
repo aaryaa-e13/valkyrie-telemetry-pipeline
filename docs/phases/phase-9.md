@@ -5,14 +5,14 @@
 **Read this first:**
 - **The game is invented, and a coin decides who wins.** So the win rates say nothing about a champion. They show that the intervals are right: about 95 of 100 should hold 50 %.
 - **A flag on the page "Players to look at" is a hint, not a verdict.** A very good player looks the same.
-- **Nothing is online.** There is a start file for a public page, tested on this laptop only.
+- **Nothing is online.** There is a start file for a public page, tested on this laptop only. *Phase 10c:* now it is online, at https://valkyrie.streamlit.app, and it follows main.
 
 ![Champions: win rates with their 95 % intervals, from the live warehouse on 26 December 2026](../evidence/phase9/live-champions.png)
 
 ### What it does
 
 - **Three pages about the newest released warehouse:** win rates by champion and patch, single matches with their ten players, and players with a flag.
-- **The strip on top** says which release the numbers are from, how old it is, and whether every column equals Spark's gold.
+- **The strip on top** says which release the numbers are from, how old it is, and whether every column equals Spark's gold. *Phase 10c:* the saved snapshot has one sentence about the project there instead (D9.7).
 - **It never mixes two releases.** dbt replaces the tables while somebody reads. The dashboard asks which build is released, reads, and asks again. If the two answers differ, it shows the last good numbers and says why (D9.2).
 - **It cannot hold up a build:** a login of its own that may only read, short connections, and time limits (D9.1).
 - **A number that is not known is shown as "not known",** never as 0.

@@ -4810,7 +4810,13 @@ The mentor sent 59,000 odd messages through the code. Three older faults stopped
 - **It has a `requirements.txt` of its own, 34 packages without a database driver.** So it could not reach Postgres even if it wanted to. For that, `psycopg` is imported in two modules only, `postgres.py` and `login.py`. A test compares the versions with `requirements/dashboard.txt`.
 - **Its settings lie beside it** and win over the project's: address 0.0.0.0, which a hosting service needs, and no question to the internet for our own address.
 - **The test starts it like a hosting service** (a bare copy of the repo, `streamlit run`, no driver, an environment that names Postgres) and visits it over Streamlit's own connection. Streamlit's test tool cannot show this fault: it puts the project's folder on the path by itself.
-- Not shown: a real hosting service. Nothing is online.
+- Not shown: a real hosting service. Nothing is online. (Since 27 December 2026 it is, see D9.7.)
+
+### D9.7 The public page says what it is, not which release it is (2026-12-27)
+- **The page is online:** https://valkyrie.streamlit.app, on Streamlit's free host, from the branch main. It is the start file of D9.6, so it shows the saved snapshot and can reach no database.
+- **A visitor saw five technical numbers first:** released, age, build, load, gold run. They help whoever runs the warehouse. For a saved snapshot they say nothing, and the age grows to weeks.
+- **So a saved snapshot begins with one sentence:** how many simulated matches these are, counted in the table, what they went through, and that the same pipeline was killed on purpose in other runs. Then the line about Spark's gold, then the snapshot's date in small letters.
+- **The live warehouse keeps its five numbers.** Example data for the tests keeps them too: Spark never saw it, so the sentence would be wrong there.
 
 ## Phase 10b: how fast is it, and what limits it?
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -203,6 +204,21 @@ def test_the_one_in_git_can_be_shown(page: str, show: Open, monkeypatch: pytest.
     monkeypatch.setenv("WAREHOUSE_PORT", "1")
     at = show(page, snapshot=FOLDER)
     assert not at.error and at.dataframe
-    assert "From a saved snapshot" in at.caption[0].value
-    if json.loads((FOLDER / "manifest.json").read_text())["example"]:
+    assert "saved snapshot of" in at.caption[0].value
+    manifest = json.loads((FOLDER / "manifest.json").read_text())
+    if manifest["example"]:
         assert "Example data" in at.info[0].value and "equals Spark's gold" not in texts(at)
+    else:
+        n = manifest["tables"]["marts.fct_match"]["rows"]
+        assert f"**{n:,} simulated matches**" in texts(at)
+
+
+def test_example_data_keeps_its_top(tmp_path: Path, show: Open) -> None:
+    """Matches that Spark never saw did not go "through Kafka and Spark", so the page must not say
+    it. They keep the five numbers and the line that says what they are."""
+    shutil.copytree(FOLDER, tmp_path / "s")
+    rewrite(tmp_path / "s", lambda m: m.update(example=True))
+    at = show("champions", snapshot=tmp_path / "s")
+    assert [m.label for m in at.metric] == ["Released (UTC)", "Age", "Build", "Load", "Gold run"]
+    assert "Example data" in at.info[0].value and "From a saved snapshot" in at.caption[0].value
+    assert "went through Kafka" not in texts(at) and "equals Spark's gold" not in texts(at)

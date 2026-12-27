@@ -88,16 +88,32 @@ def test_a_page_can_be_the_first_one_of_a_fresh_server(released: Args, show: Ope
     assert not (APP.parent / "pages").exists()
 
 
+STRIP = {"Released (UTC)", "Age", "Build", "Load", "Gold run"}
+
+
 @pytest.mark.parametrize("page", ["champions", "matches", "players"])
-def test_the_strip(case: tuple[Args, Draw], page: str) -> None:
+def test_the_strip(case: tuple[Args, Draw], page: str, request: pytest.FixtureRequest) -> None:
+    """Five numbers about the release for the live warehouse. For a saved snapshot none of them, but
+    one sentence that says what this is, with the matches counted."""
     db, draw = case
     at = draw(page)
     [s] = query(db, "select s.build_id, s.load_id, s.gold_run_id, to_char(s.released_at, "
-                    "'YYYY-MM-DD HH24:MI') as at from ops.status as s")
+                    "'YYYY-MM-DD HH24:MI') as at, to_char(s.released_at, 'FMDD FMMonth YYYY') "
+                    "as day, (select count(*) from marts.fct_match)::int as matches "
+                    "from ops.status as s")
     shown = metrics(at)
-    assert (shown["Released (UTC)"], shown["Build"], shown["Load"], shown["Gold run"]) == (
-        s["at"], str(s["build_id"]), str(s["load_id"]), str(s["gold_run_id"]))
-    assert " min" in shown["Age"]
+    if request.node.callspec.params["case"] != "snapshot":
+        assert (shown["Released (UTC)"], shown["Build"], shown["Load"], shown["Gold run"]) == (
+            s["at"], str(s["build_id"]), str(s["load_id"]), str(s["gold_run_id"]))
+        assert " min" in shown["Age"]
+        assert "simulated matches" not in at.main.markdown[0].value
+    else:
+        assert not STRIP & set(shown)
+        first = at.main.markdown[0].value
+        assert first.startswith(f"These **{s['matches']:,} simulated matches** went through Kafka")
+        assert "no event was lost or counted twice" in first and "](https://github.com/" in first
+        assert at.main.markdown[1].value.endswith("Every column equals Spark's gold.")
+        assert at.caption[0].value == f"A saved snapshot of {s['day']}, not the live warehouse."
     assert "Every column equals Spark's gold." in texts(at) and not at.warning or page == "matches"
 
 
