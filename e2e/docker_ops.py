@@ -15,10 +15,16 @@ from e2e.catchup import ContainerState, parse_timestamp
 
 COMPOSE = ("docker", "compose")
 GOLD_LABEL = "valkyrie.gold.token"            # on gold's container: whose run it belongs to
+MAINTENANCE_LABEL = "valkyrie.maintenance.token"
+MAINTENANCE_LIMIT_S = 3600
 
 
 class CommandError(RuntimeError):
     """A docker command failed or timed out."""
+
+
+class TimedOut(CommandError):
+    """The command's client was ended after its time. Its container may still run."""
 
 
 @dataclass(frozen=True)
@@ -44,7 +50,7 @@ def run(cmd: Sequence[str], *, timeout: float, stream: bool = False) -> Result:
     except FileNotFoundError as exc:
         raise CommandError(f"cannot run {cmd[0]!r}: {exc}") from exc
     except subprocess.TimeoutExpired as exc:
-        raise CommandError(f"timed out after {timeout:.0f}s: {' '.join(cmd)}") from exc
+        raise TimedOut(f"timed out after {timeout:.0f}s: {' '.join(cmd)}") from exc
     return Result(proc.returncode, proc.stdout or "", proc.stderr or "")
 
 
@@ -152,15 +158,25 @@ def run_gold_job(token: str) -> Result:
 
 
 def stop_gold_job(token: str, grace_s: int = 30) -> bool:
-    """Stop the container of exactly this gold run, and wait until it is gone. False if it has
-    none. Also one that was made but never started: its client died in between."""
-    found = run(["docker", "ps", "-aq", "--filter", f"label={GOLD_LABEL}={token}"], timeout=30)
+    """Stop the container of exactly this gold run (D7.4b)."""
+    return stop_labelled(GOLD_LABEL, token, grace_s)
+
+
+def stop_maintenance_job(token: str, grace_s: int = 30) -> bool:
+    """Stop the container of exactly this maintenance run (D10.5)."""
+    return stop_labelled(MAINTENANCE_LABEL, token, grace_s)
+
+
+def stop_labelled(label: str, token: str, grace_s: int) -> bool:
+    """Stop the container with this label, and wait until it is gone. False if there is none.
+    Also one that was made but never started: its client died in between."""
+    found = run(["docker", "ps", "-aq", "--filter", f"label={label}={token}"], timeout=30)
     if found.returncode != 0:
         raise CommandError(f"docker ps failed: {found.stderr.strip()}")
     for container in found.stdout.split():
         run(["docker", "stop", "-t", str(grace_s), container], timeout=grace_s + 30)
         run(["docker", "rm", "-f", container], timeout=30)      # gone already, as a rule (--rm)
-    left = run(["docker", "ps", "-aq", "--filter", f"label={GOLD_LABEL}={token}"], timeout=30)
+    left = run(["docker", "ps", "-aq", "--filter", f"label={label}={token}"], timeout=30)
     if left.returncode != 0 or left.stdout.split():
         raise CommandError(f"the container of {token} does not stop: {left.stdout.split()}")
     return bool(found.stdout.split())
@@ -181,12 +197,14 @@ def service_running(service: str, project: str = "valkyrie") -> bool:
 def run_maintenance_job(op: str, tables: Sequence[str], lake: str, token: str,
                         retain_hours: int, allowed: str | None = None) -> Result:
     """Run streaming.maintenance in the read-write spark-batch container (slice 6a);
-    `allowed` is the real VACUUM's checked list (a path inside the container)."""
-    cmd = [*COMPOSE, "--profile", "batch", "run", "--rm", "-T", "spark-batch",
+    `allowed` is the real VACUUM's checked list (a path inside the container). The label says
+    whose container it is."""
+    cmd = [*COMPOSE, "--profile", "batch", "run", "--rm", "-T",
+           "--label", f"{MAINTENANCE_LABEL}={token}", "spark-batch",
            "python", "-m", "streaming.maintenance", "--op", op, "--lake", lake,
            "--token", token, "--retain-hours", str(retain_hours)]
     if tables:
         cmd += ["--tables", ",".join(tables)]
     if allowed:
         cmd += ["--allowed", allowed]
-    return run(cmd, timeout=3600)
+    return run(cmd, timeout=MAINTENANCE_LIMIT_S)

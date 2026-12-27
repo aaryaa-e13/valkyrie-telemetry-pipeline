@@ -24,9 +24,11 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
+from urllib.parse import unquote
 
 COMMIT_RE = re.compile(r"^\d{20}\.json$")
 
@@ -129,6 +131,36 @@ def reconcile(commits: list[tuple[int, list[dict[str, Any]]]]) -> dict[str, Any]
         records += int(stats["numRecords"]) - int((dv or {}).get("cardinality", 0))
     return {"live_files": len(live), "removes": removes, "records": records,
             "files_without_numRecords": missing_stats, "files_with_deletion_vector": dv_files}
+
+
+class FileKey(NamedTuple):
+    """One live file: Delta re-adds the same path with a new deletion vector."""
+
+    path: str                         # relative to the table, as it is on the disk
+    vector: str
+    deleted: int                      # rows that the deletion vector takes away
+
+
+def states(commits: list[tuple[int, list[dict[str, Any]]]]
+           ) -> Iterator[tuple[int, dict[FileKey, int]]]:
+    """(version, live files with the rows that the log says) for each version, from 0 on. Always the
+    same dict, changed from version to version: whoever wants to keep one must copy it. A file
+    without a number in the log counts as 0, as in `reconcile`."""
+    live: dict[FileKey, int] = {}
+    keys: dict[tuple[str, str], FileKey] = {}
+    for version, actions in commits:
+        for action in actions:
+            if "add" in action:
+                add, dv = action["add"], action["add"].get("deletionVector") or {}
+                stats = json.loads(add["stats"]) if add.get("stats") else {}
+                key = FileKey(unquote(add["path"]), _dv_key(add), int(dv.get("cardinality", 0)))
+                keys[(add["path"], key.vector)] = key
+                live[key] = int(stats.get("numRecords", key.deleted)) - key.deleted
+            elif "remove" in action:
+                gone = keys.pop((action["remove"]["path"], _dv_key(action["remove"])), None)
+                if gone is not None:
+                    live.pop(gone, None)
+        yield version, live
 
 
 def live_adds(commits: list[tuple[int, list[dict[str, Any]]]]) -> list[dict[str, Any]]:

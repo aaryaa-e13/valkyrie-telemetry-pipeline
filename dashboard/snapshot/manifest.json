@@ -1,12 +1,12 @@
 {
  "format": 1,
- "example": true,
- "written_at": "2026-12-26T10:07:53+00:00",
+ "example": false,
+ "written_at": "2026-12-26T13:05:30+00:00",
  "release": {
-  "build_id": 2,
-  "load_id": 2,
-  "gold_run_id": 2,
-  "released_at": "2026-12-26T10:07:52.740207+00:00",
+  "build_id": 1,
+  "load_id": 1,
+  "gold_run_id": 1,
+  "released_at": "2026-12-26T13:05:18.847847+00:00",
   "equal": true
  },
  "flag_rule": {
@@ -17,7 +17,7 @@
   "marts.champion_patch_stats": {
    "file": "champion_patch_stats.parquet",
    "rows": 20,
-   "sha256": "ef640fc2908d6ac1ed1285ecd821c9afd69f8336c83b405c56f29317eee25372"
+   "sha256": "d49e53169918a2ade13b2eb5826d2509717801d7703ea6b59e75b470bcba4d2e"
   },
   "marts.dim_patch": {
    "file": "dim_patch.parquet",
@@ -26,23 +26,23 @@
   },
   "marts.fct_match": {
    "file": "fct_match.parquet",
-   "rows": 240,
-   "sha256": "f742a2443cf6b7cf8b23bf7b97ccd5effdfe25cd13dc84fd7d20eb4ebbca22a8"
+   "rows": 3667,
+   "sha256": "f8739024d960fca3bc37b596f3131102243601aa99a4a686dfb8ce496b7cc573"
   },
   "marts.fct_player_match": {
    "file": "fct_player_match.parquet",
-   "rows": 2400,
-   "sha256": "8315a4112a37eea9e2623dfad7887a66189a1417705cb6ef0dc0b45fc9cb9d78"
+   "rows": 36489,
+   "sha256": "7ba088d6693c7c2114d488684f3c761a9b078e3501ab5214dd03ba8a382f3e5d"
   },
   "marts.player_flags": {
    "file": "player_flags.parquet",
-   "rows": 199,
-   "sha256": "26bab1f397c9e150efcec619ab88ce151ac62c6e50acedf6f6ca390768a31cc8"
+   "rows": 3649,
+   "sha256": "d8659631c72337668ad691ce271f04240e45d89ee127356fdecc283ca80e5152"
   },
   "ops.flag_changes": {
    "file": "flag_changes.parquet",
-   "rows": 10,
-   "sha256": "e677ef3d4948419007813c33e1cabd73b33a6518198ea5cddd1785e7bb04c09a"
+   "rows": 114,
+   "sha256": "301ab68528fcbcf40e47414a96d29da87870831a21340c56a9855c1871c2b705"
   }
  }
 }

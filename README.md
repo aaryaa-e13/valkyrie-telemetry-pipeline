@@ -22,12 +22,12 @@ the chaos rounds) stay on the laptop.
 
 Design decisions and their tradeoffs are in [docs/DECISIONS.md](docs/DECISIONS.md). Problems hit
 along the way, with cause and fix, are in [docs/WHAT_BROKE.md](docs/WHAT_BROKE.md). The run
-outputs behind the numbers of Phases 2 to 9 are in [docs/evidence/phase2/](docs/evidence/phase2/),
+outputs behind the numbers of Phases 2 to 10b are in [docs/evidence/phase2/](docs/evidence/phase2/),
 [docs/evidence/phase3/](docs/evidence/phase3/), [docs/evidence/phase4/](docs/evidence/phase4/),
 [docs/evidence/phase5/](docs/evidence/phase5/),
 [docs/evidence/phase6/](docs/evidence/phase6/), [docs/evidence/phase6b/](docs/evidence/phase6b/),
-[docs/evidence/phase7/](docs/evidence/phase7/), [docs/evidence/phase8/](docs/evidence/phase8/) and
-[docs/evidence/phase9/](docs/evidence/phase9/).
+[docs/evidence/phase7/](docs/evidence/phase7/), [docs/evidence/phase8/](docs/evidence/phase8/),
+[docs/evidence/phase9/](docs/evidence/phase9/) and [docs/evidence/phase10b/](docs/evidence/phase10b/).
 
 ## Phase 1: ingestion
 
@@ -127,7 +127,7 @@ Each claim is checked by a command you can run, not by reading logs.
   data need `realtime` mode (D1.17). *Phase 2:* a watermark (W = 60 s) and a late table
   (D2.4); the dead-letter queue is Phase 3.
 - **Small scale.** Runs so far are tens to about 1,250 events. The simulator holds a whole run
-  in memory. No benchmark has been run.
+  in memory. No benchmark has been run. *Phase 10b:* runs up to 1 million messages, with numbers.
 - **JSON events.** Avro and a schema registry came with Phase 5.
 
 ## Phase 2: Delta, dedupe, watermark, idempotent MERGE
@@ -303,7 +303,7 @@ silver + late at a recorded cut --make gold--> gold: match_results, champion_pat
 | `make gold` | Recomputes the gold tables (`match_results`, `champion_patch_stats`) from silver ∪ late at the newest recorded cut, in `spark-gold` (`./data` read-only, only `data/lake/gold` writable); refuses while a replay is incomplete; "up to date" writes nothing; a crashed run is resumed at its own cut. May run while the job runs (D3.9) | nothing | the gold job: 37-55 s for a full recompute on about 11-15k silver rows, 22-23 s when up to date |
 | `make gold-unlock CONFIRM=1` | Operator action, fallback only: deletes a stale gold lease (only with the owner's OK). `make gold` takes a stale lease over by itself (D3.10) | nothing | seconds |
 | `make verify MANIFEST=... [LAYER=all\|gold] [VERIFY_ARGS=...]` | Adds R8-R14 (above). R12's replay audit checks only replays newer than the last verified one (`data/status/r12_verified.json`); `VERIFY_ARGS=--all-replays` re-checks every replay, `VERIFY_ARGS="--replay-id X"` one. R13 (gold) runs with `LAYER=gold` or `VERIFY_ARGS=--gold` | nothing | 726 s for `LAYER=all --gold --all-replays` over 11 replays (R12: 458 s; Phase 4's gate), 554 s over 9 (Phase 3's gate); 388 s for `--all-replays` over 3 replays (D3.8) |
-| `make optimize [TABLES=silver,control] [BACKUP=label] [LAKE=copy]` | OPTIMIZE (file compaction) in `spark-batch`. The job must be stopped and caught up; the wrapper holds both leases, checks that the rows did not change and that every old version still reads, then releases them. `BACKUP=` takes a dated, sha256-checked copy first; `LAKE=` works on a copy (D3.11) | nothing | about 55 min for silver and control (the OPTIMIZEs 75 s; checking that each of 556 versions still reads, about 54 min) |
+| `make optimize [TABLES=silver,control] [BACKUP=label] [LAKE=copy]` | OPTIMIZE (file compaction) in `spark-batch`. The job must be stopped and caught up; the wrapper holds both leases, checks that the rows did not change and that every old version still reads, then releases them. `BACKUP=` takes a dated, sha256-checked copy first; `LAKE=` works on a copy (D3.11) | nothing | 9 min for silver and control of a copy of the live lake: the OPTIMIZEs 40 s, checking that each of 2,086 versions still reads 8 min (D10.5) |
 | `make lake-backup BACKUP=label` | A dated copy of `data/lake`, `data/checkpoints` and `data/status` in `data/backup/<UTC>-label/` (file times kept, every file's sha256 checked on the copy), taken with the job stopped and both leases held (D3.11) | nothing | 7-9 s (59-61 MB, 10,183-10,359 files) |
 | `make vacuum-dry [BACKUP=label]` | VACUUM DRY RUN (RETAIN 168 HOURS) of every table, compared file by file with an independent list from the Delta log and the folder; reports any listed file that a pinned cut (control, replay, gold) still reads; deletes nothing; saves the list to `data/status/vacuum-dry-*.json` with its time (D3.11) | nothing | about 2.3 min for the 10 tables (with `BACKUP=`) |
 | `make vacuum CONFIRM=1 APPROVED=data/status/vacuum-dry-X.json TABLES=..` | Deletes files: only what the approved dry run listed (saved at most 24 hours ago), only on tables whose list holds orphans only, never the gold tables, never below 168 hours, never a file a pinned cut still reads (refused). Right before deleting, Delta's own DRY RUN of every table must list only approved files or orphans with 0 rows that aged since (each named); never a removed file. Then it checks every version still reads. Only with the owner's OK (D3.11) | nothing | about 42 min for 4 tables (the VACUUM job 104 s; checking every version, about 40 min) |
@@ -563,8 +563,6 @@ On topics of their own: 9 events of version 2 that came before the job knew thei
 - **Four smoke tests need the old pair** (`smoke-bad`, `smoke-replay`, `smoke-gold`, `smoke-faults`): they plant a match from a region that only rules version 1 refuses. They set it by themselves, and the job
   keeps it until the next `make spark-up` (D5.8). The test of the alert `StaleLease` needs it too, but does not set it: put `QUALITY_RULES_VERSION=1` in front of `make`.
 - **`make smoke-late` can end without a verdict on a lake with many small files.** The test judges late events only if each event reached its batch within 60 s. With 748 files in silver one waited 61.7 s; after `make optimize` (22 files) the test passed, with 57.1 s. No event was lost in either (D5.8).
-- **`make optimize` ends with an error on a lake with a long history,** although its work is done: its check of all old versions takes longer than the hour it gets. It then leaves two locks. Release them with `make replay-unlock` and `make gold-unlock`, but only after the
-  check in its container has ended too (WHAT_BROKE).
 - **Not shown:** Avro over days, a registry with more than one copy, a sender that is not ours.
 
 ## Phase 6: a warehouse in PostgreSQL, built with dbt
@@ -975,7 +973,7 @@ At `f42a811`, 24 December 2026 (`docs/evidence/phase8/gate/`):
 - **It never mixes two releases.** dbt replaces the tables while somebody reads. The dashboard asks which build is released, reads, and asks again. If the two answers differ, it shows the last good numbers and says why (D9.2).
 - **It cannot hold up a build:** a login of its own that may only read, short connections, and time limits (D9.1).
 - **A number that is not known is shown as "not known",** never as 0.
-- **A second source without Postgres:** one release as Parquet files in `dashboard/snapshot/`. It takes only the simulator's matches and refuses everything else (D9.4). The one in git is example data, and its pages say so.
+- **A second source without Postgres:** one release as Parquet files in `dashboard/snapshot/`. It takes only the simulator's matches and refuses everything else (D9.4). The one in git holds 3,667 simulated matches: 99,888 messages that went through the whole pipeline on 26 December 2026, with 152 cheaters among 3,667 players; the rule found 114 of them and flagged nobody else (pictures in `docs/evidence/phase10b`).
 
 ### How to run it
 
@@ -1014,6 +1012,43 @@ At `17ad1c0`, on 26 December 2026. The outputs are in `docs/evidence/phase9/`.
 - **The page does not refresh by itself.** A click or a reload asks for the newest release.
 - **The live warehouse cannot be made into a snapshot:** 9 of its rows have the player "0", from tests that send odd data on purpose. The rule stays strict.
 - **The live warehouse holds much test data:** most matches there have two players, and one starts in the future.
+
+## Phase 10b: how fast is it?
+
+Measured on the laptop with generated Avro messages; nothing else computed beside. Tables, conditions and what limits each number: [D10.6](docs/DECISIONS.md); the outputs: [docs/evidence/phase10b/](docs/evidence/phase10b/).
+
+| Question | Answer |
+|---|---|
+| How fast does the job catch up? | about 2,400 messages a second through silver (1 million waiting) |
+| How long does an event need at 100 a second? | 33 s in the middle, 51 s at worst |
+| And at 1,000 a second? | 65 s in the middle, 105 s at worst, and the job keeps up |
+| Gold, load and dbt over 1 million messages? | 89 s, 39 s and 85 s, with 0 differences |
+| And over 5 million? | 221 s, 454 s and 406 s, with 0 differences; Postgres had 1 GB for it |
+| And 5 million waiting messages, with a SIGKILL in the middle? | through in 41 minutes, every one of the 4,930,654 events once |
+| What is full first? | the processor |
+| Where does a silver batch of 40 rows spend its 18 seconds? | about 10 questions to Spark, 0.5 to 4 s each; the rows cost nothing |
+
+### Known limits (Phase 10b)
+- **Postgres' usual 512 MB were enough for 1 million messages. For 5 million, give it 1 GB:** at the first try, with 512 MB, its own health check restarted it while dbt built ([WHAT_BROKE](docs/WHAT_BROKE.md)). The same command without the setting puts it back, and the data stays:
+
+  ```
+  WAREHOUSE_MEM_LIMIT=1g make warehouse-up
+  ```
+
+- **verify loads every message of a run into memory.** Its usual heap of 1 GB holds 100,000 messages, not 1 million. For 1 million it needs 2.5 GB in a container of 5 GB, and about 16 minutes:
+
+  ```
+  make verify MANIFEST=manifests/run_X.json SPARK_TOOLS_DRIVER_MEMORY=2560m SPARK_TOOLS_MEM_LIMIT=5g
+  ```
+
+- **A job from before this phase can hold a silver batch in its checkpoint that is too large for it.** Then it fails at every start. Starting it with the new code helps; with old code, start it once with a larger heap (D10.8):
+
+  ```
+  make spark-up SPARK_DRIVER_MEMORY=2560m SPARK_MEM_LIMIT=5g
+  ```
+
+- **How many events are late depends on the batch size** while the job catches up: 1 to 7 % of the same 1 million. None is lost; they are in the late table, and gold reads it.
+- **An event needs more than 30 seconds,** because it waits for two batches in a row, bronze's and silver's.
 
 ## Real-data check (research, not part of the pipeline)
 

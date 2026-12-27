@@ -1,0 +1,151 @@
+Labels: old = before Phase 5 (64708c2), before = with Phase 5 (a7f86ae), main = 6c2108c (its silver is the same as in before), new = with D10.7 and D10.8 (7df273f). Seconds, middle over the batches.
+
+c6-1, batches without bad rows
+                                                   old    before
+batches                                             16        15
+rows in a batch                                   40.0        40
+WHOLE BATCH                                      17.63     17.59
+longest                                           30.7      28.9
+  job: plan_batch                                 6.69      7.01
+  job: write_silver                                5.6      5.21
+  job: write_control_row                          2.31      2.29
+  job: write_resolutions                          1.89      1.72
+  Spark: latestOffset                             0.23      0.19
+  Spark: getBatch                                  0.2       0.2
+  Spark: around the job's function                0.14      0.12
+  Spark: walCommit                                0.08      0.07
+  Spark: commitOffsets                            0.06      0.06
+  job: between the steps                          0.01      0.01
+  job: read_cut                                   0.01      0.01
+  Spark: queryPlanning                            0.01      0.01
+  job: write_dlq                                   0.0       0.0
+  job: write_late                                  0.0       0.0
+  rest that no clock covers                        0.0       0.0
+  rest, share of the batch in %                   0.02      0.02
+  Spark actions, old: write_silver: MERGE 3.50; write_control_row: save silver_batches 2.61; plan_batch/prior_max_us: first 2.08; write_silver: first 1.38; write_resolutions: count 1.27; plan_batch/split_counts: first 1.01; plan_batch/batch_counts: first 0.64; plan_batch/prior_max_us: load silver_batches 0.20; write_late: MERGE 0.13; write_late: first 0.04; write_silver: load late_events 0.03; write_resolutions: load dead_letter 0.02; write_resolutions: load dlq_resolutions 0.01; write_silver: createOrReplaceTempView 0.01; write_late: load game_events 0.01; -: unpersist 0.01
+  Spark actions, before: write_silver: MERGE 3.80; write_control_row: save silver_batches 2.84; plan_batch/prior_max_us: first 1.55; write_silver: first 1.41; write_resolutions: count 1.29; plan_batch/split_counts: first 0.98; plan_batch/batch_counts: first 0.80; plan_batch/prior_max_us: load silver_batches 0.18; write_silver: load late_events 0.04; write_resolutions: load dead_letter 0.02; write_resolutions: load dlq_resolutions 0.01; write_silver: createOrReplaceTempView 0.01; -: unpersist 0.00; write_resolutions: unpersist 0.00; write_silver: unpersist 0.00
+
+c6-1, batches with bad rows
+                                                   old    before
+batches                                             13        13
+rows in a batch                                     60        60
+WHOLE BATCH                                       26.8     27.29
+longest                                           29.4      38.0
+  job: write_dlq                                 10.76      11.2
+  job: plan_batch                                  6.8      6.99
+  job: write_silver                               3.51      2.68
+  job: write_control_row                          2.07      2.31
+  job: write_resolutions                          1.78      1.54
+  Spark: latestOffset                             0.19       0.2
+  Spark: getBatch                                 0.19       0.2
+  Spark: around the job's function                0.11      0.09
+  Spark: walCommit                                0.06      0.06
+  Spark: commitOffsets                            0.05      0.05
+  job: read_cut                                   0.01      0.01
+  job: between the steps                          0.01      0.01
+  Spark: queryPlanning                            0.01      0.01
+  job: write_late                                  0.0       0.0
+  rest that no clock covers                        0.0       0.0
+  rest, share of the batch in %                   0.01      0.01
+  Spark actions, old: write_dlq: MERGE 4.47; write_dlq: count 2.32; write_control_row: save silver_batches 2.23; write_silver: MERGE 1.67; write_dlq: first 1.65; plan_batch/prior_max_us: first 1.61; write_late: MERGE 1.31; write_resolutions: count 1.11; plan_batch/split_counts: first 0.86; plan_batch/batch_counts: first 0.69; write_silver: first 0.58; write_dlq: collect 0.52; write_late: first 0.39; plan_batch/prior_max_us: load silver_batches 0.17; write_dlq: load game_events 0.15; write_late: load game_events 0.07
+  Spark actions, before: write_dlq: MERGE 4.55; write_dlq: count 2.92; write_control_row: save silver_batches 2.39; plan_batch/prior_max_us: first 1.76; write_dlq: first 1.45; write_silver: MERGE 1.43; write_late: MERGE 1.30; write_resolutions: count 1.01; write_silver: first 0.85; plan_batch/split_counts: first 0.85; plan_batch/batch_counts: first 0.64; write_dlq: collect 0.59; write_late: first 0.54; plan_batch/prior_max_us: load silver_batches 0.19; write_dlq: load game_events 0.17; write_late: load game_events 0.07
+
+c6-2, batches without bad rows
+                                                   old    before
+batches                                             16        15
+rows in a batch                                   40.0        40
+WHOLE BATCH                                       17.3     18.84
+longest                                           26.4      29.0
+  job: plan_batch                                 6.41      7.57
+  job: write_silver                               5.44       5.7
+  job: write_control_row                          2.52      2.58
+  job: write_resolutions                           1.8      2.23
+  Spark: latestOffset                             0.18      0.18
+  Spark: getBatch                                 0.18      0.17
+  Spark: around the job's function                0.11      0.14
+  Spark: walCommit                                0.06      0.06
+  Spark: commitOffsets                            0.06      0.05
+  job: read_cut                                   0.01      0.01
+  job: between the steps                          0.01      0.01
+  Spark: queryPlanning                            0.01      0.01
+  job: write_dlq                                   0.0       0.0
+  job: write_late                                  0.0       0.0
+  rest that no clock covers                        0.0       0.0
+  rest, share of the batch in %                   0.02      0.02
+  Spark actions, old: write_silver: MERGE 3.37; write_control_row: save silver_batches 2.78; plan_batch/prior_max_us: first 1.63; write_resolutions: count 1.46; write_silver: first 1.35; plan_batch/split_counts: first 1.09; plan_batch/batch_counts: first 0.53; plan_batch/prior_max_us: load silver_batches 0.16; write_late: MERGE 0.11; write_silver: load late_events 0.04; write_late: first 0.03; write_resolutions: load dead_letter 0.02; write_resolutions: load dlq_resolutions 0.02; write_silver: createOrReplaceTempView 0.02; write_late: load game_events 0.01; -: unpersist 0.01
+  Spark actions, before: write_silver: MERGE 3.83; write_control_row: save silver_batches 2.82; plan_batch/prior_max_us: first 1.74; write_resolutions: count 1.69; write_silver: first 1.33; plan_batch/split_counts: first 0.98; plan_batch/batch_counts: first 0.88; plan_batch/prior_max_us: load silver_batches 0.18; write_late: MERGE 0.14; write_late: first 0.10; write_silver: load late_events 0.04; write_silver: createOrReplaceTempView 0.02; write_resolutions: load dead_letter 0.01; write_resolutions: load dlq_resolutions 0.01; write_late: load game_events 0.01; -: unpersist 0.00
+
+c6-2, batches with bad rows
+                                                   old    before
+batches                                             14        13
+rows in a batch                                   60.0        60
+WHOLE BATCH                                      25.74     28.45
+longest                                           31.5      32.3
+  job: write_dlq                                 10.83     11.62
+  job: plan_batch                                 6.06      6.89
+  job: write_silver                               3.16      3.56
+  job: write_control_row                           2.2      2.17
+  job: write_resolutions                          1.55      1.58
+  Spark: latestOffset                             0.19       0.2
+  Spark: getBatch                                  0.2      0.18
+  Spark: around the job's function                0.09      0.13
+  Spark: walCommit                                0.06      0.05
+  Spark: commitOffsets                            0.05      0.06
+  job: read_cut                                   0.01      0.01
+  job: between the steps                          0.01      0.01
+  Spark: queryPlanning                            0.01      0.01
+  job: write_late                                  0.0       0.0
+  rest that no clock covers                        0.0       0.0
+  rest, share of the batch in %                   0.01      0.01
+  Spark actions, old: write_dlq: MERGE 4.43; write_dlq: count 2.54; write_control_row: save silver_batches 2.22; plan_batch/prior_max_us: first 1.70; write_silver: MERGE 1.65; write_dlq: first 1.51; write_late: MERGE 1.14; write_resolutions: count 1.14; plan_batch/split_counts: first 0.76; plan_batch/batch_counts: first 0.65; write_silver: first 0.64; write_dlq: collect 0.42; write_late: first 0.35; plan_batch/prior_max_us: load silver_batches 0.16; write_dlq: load game_events 0.13; write_late: load game_events 0.07
+  Spark actions, before: write_dlq: MERGE 4.64; write_dlq: count 3.17; write_control_row: save silver_batches 2.44; plan_batch/prior_max_us: first 1.81; write_dlq: first 1.55; write_silver: MERGE 1.47; write_late: MERGE 1.46; write_resolutions: count 1.06; write_silver: first 0.84; plan_batch/batch_counts: first 0.70; plan_batch/split_counts: first 0.70; write_dlq: collect 0.54; write_late: first 0.46; plan_batch/prior_max_us: load silver_batches 0.17; write_dlq: load game_events 0.17; write_late: load game_events 0.07
+
+c6-3, batches without bad rows
+                                                   old    before
+batches                                             17        16
+rows in a batch                                     40      40.0
+WHOLE BATCH                                      18.14     20.48
+longest                                           32.9      36.0
+  job: plan_batch                                 7.42      8.65
+  job: write_silver                               6.28      6.78
+  job: write_control_row                           2.1       2.3
+  job: write_resolutions                          1.69      1.86
+  Spark: getBatch                                 0.21       0.2
+  Spark: latestOffset                              0.2      0.19
+  Spark: around the job's function                0.13      0.13
+  Spark: walCommit                                0.05      0.07
+  Spark: commitOffsets                            0.06      0.05
+  job: between the steps                          0.01      0.01
+  job: read_cut                                   0.01      0.01
+  Spark: queryPlanning                            0.01      0.01
+  job: write_dlq                                   0.0       0.0
+  job: write_late                                  0.0       0.0
+  rest that no clock covers                        0.0       0.0
+  rest, share of the batch in %                   0.02      0.01
+  Spark actions, old: write_silver: MERGE 4.52; plan_batch/prior_max_us: first 3.09; write_control_row: save silver_batches 2.35; write_resolutions: count 1.21; write_silver: first 1.14; plan_batch/split_counts: first 0.90; plan_batch/batch_counts: first 0.85; plan_batch/prior_max_us: load silver_batches 0.18; write_late: MERGE 0.11; write_late: first 0.07; write_silver: load late_events 0.04; write_resolutions: load dead_letter 0.02; write_resolutions: load dlq_resolutions 0.02; write_silver: createOrReplaceTempView 0.01; write_late: load game_events 0.01; -: unpersist 0.00
+  Spark actions, before: write_silver: MERGE 4.50; plan_batch/prior_max_us: first 3.29; write_control_row: save silver_batches 2.49; write_silver: first 1.43; write_resolutions: count 1.13; plan_batch/split_counts: first 0.95; plan_batch/batch_counts: first 0.77; write_late: MERGE 0.27; plan_batch/prior_max_us: load silver_batches 0.19; write_late: first 0.10; write_silver: load late_events 0.04; write_resolutions: load dead_letter 0.02; write_resolutions: load dlq_resolutions 0.02; write_silver: createOrReplaceTempView 0.01; write_late: load game_events 0.01; -: unpersist 0.00
+
+c6-3, batches with bad rows
+                                                   old    before
+batches                                             13        13
+rows in a batch                                     60        60
+WHOLE BATCH                                       31.5     31.52
+longest                                           39.1      39.8
+  job: write_dlq                                 12.42     13.52
+  job: plan_batch                                  7.7      8.12
+  job: write_silver                               4.86      4.68
+  job: write_control_row                          2.08       2.0
+  job: write_resolutions                          1.47      1.65
+  Spark: latestOffset                             0.21       0.2
+  Spark: getBatch                                 0.19      0.18
+  Spark: around the job's function                0.11      0.09
+  Spark: walCommit                                0.06      0.07
+  Spark: commitOffsets                            0.06      0.05
+  job: read_cut                                   0.01      0.01
+  job: between the steps                          0.01      0.01
+  Spark: queryPlanning                            0.01      0.01
+  job: write_late                                  0.0       0.0
+  rest that no clock covers                        0.0       0.0
+  rest, share of the batch in %                   0.01      0.01
+  Spark actions, old: write_dlq: MERGE 4.48; write_dlq: count 3.81; plan_batch/prior_max_us: first 2.97; write_silver: MERGE 2.49; write_control_row: save silver_batches 2.39; write_dlq: first 1.95; write_late: MERGE 1.11; write_silver: first 1.09; write_resolutions: count 0.87; write_late: first 0.78; plan_batch/batch_counts: first 0.68; plan_batch/split_counts: first 0.67; write_dlq: collect 0.54; plan_batch/prior_max_us: load silver_batches 0.18; write_dlq: load game_events 0.16; write_late: load game_events 0.10
+  Spark actions, before: write_dlq: MERGE 4.91; write_dlq: count 3.55; plan_batch/prior_max_us: first 3.03; write_silver: MERGE 2.78; write_dlq: first 2.28; write_control_row: save silver_batches 2.08; write_resolutions: count 1.02; write_late: MERGE 0.99; write_silver: first 0.91; plan_batch/split_counts: first 0.71; write_dlq: collect 0.64; plan_batch/batch_counts: first 0.57; write_late: first 0.55; write_dlq: load game_events 0.23; plan_batch/prior_max_us: load silver_batches 0.16; write_late: load game_events 0.06

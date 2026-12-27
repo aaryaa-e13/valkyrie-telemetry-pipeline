@@ -17,6 +17,7 @@ def test_defaults() -> None:
     assert cfg.late_path == "/data/lake/silver/late_events"
     assert (cfg.query_name, cfg.dedupe_horizon_days, cfg.allow_rebuild) == ("silver", 7, False)
     assert (cfg.watermark_delay_s, cfg.max_files_per_trigger) == (60, 1000)
+    assert cfg.max_bytes_per_trigger == 32 * 1024 * 1024
 
 
 def test_env_names() -> None:
@@ -24,12 +25,14 @@ def test_env_names() -> None:
         "BRONZE_PATH": "/b", "SILVER_PATH": "/s", "SILVER_CONTROL_PATH": "/k",
         "SILVER_CHECKPOINT_PATH": "/c", "SILVER_STATUS_PATH": "", "DEDUPE_HORIZON_DAYS": "3",
         "SILVER_ALLOW_REBUILD": "1", "SILVER_QUERY_NAME": "s2", "SILVER_LATE_PATH": "/l",
-        "WATERMARK_DELAY_S": "90", "SILVER_MAX_FILES_PER_TRIGGER": "2"})
+        "WATERMARK_DELAY_S": "90", "SILVER_MAX_FILES_PER_TRIGGER": "2",
+        "SILVER_MAX_BYTES_PER_TRIGGER": "1000"})
     assert (cfg.bronze_path, cfg.table_path, cfg.control_path, cfg.checkpoint_path) == (
         "/b", "/s", "/k", "/c")
     assert cfg.status_path == ""  # explicitly empty = disabled
     assert (cfg.dedupe_horizon_days, cfg.allow_rebuild, cfg.query_name) == (3, True, "s2")
     assert (cfg.late_path, cfg.watermark_delay_s, cfg.max_files_per_trigger) == ("/l", 90, 2)
+    assert cfg.max_bytes_per_trigger == 1000
 
 
 @pytest.mark.parametrize("env", [
@@ -39,6 +42,8 @@ def test_env_names() -> None:
     {"SILVER_LATE_PATH": "/data/lake/silver/game_events"},   # late == silver
     {"WATERMARK_DELAY_S": "0"},
     {"SILVER_MAX_FILES_PER_TRIGGER": "0"},
+    {"SILVER_MAX_BYTES_PER_TRIGGER": "0"},
+    {"SILVER_MAX_BYTES_PER_TRIGGER": "32m"},                 # a number of bytes, no unit
 ])
 def test_invalid_config_is_refused(env: dict[str, str]) -> None:
     with pytest.raises(ValueError):

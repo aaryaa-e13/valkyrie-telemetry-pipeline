@@ -4806,3 +4806,101 @@ The mentor sent 59,000 odd messages through the code. Three older faults stopped
 - **Its settings lie beside it** and win over the project's: address 0.0.0.0, which a hosting service needs, and no question to the internet for our own address.
 - **The test starts it like a hosting service** (a bare copy of the repo, `streamlit run`, no driver, an environment that names Postgres) and visits it over Streamlit's own connection. Streamlit's test tool cannot show this fault: it puts the project's folder on the path by itself.
 - Not shown: a real hosting service. Nothing is online.
+
+## Phase 10b: how fast is it, and what limits it?
+
+### D10.5 The check of old versions: every file once (2026-12-26)
+- **After `optimize` and `vacuum` a check asks whether every old version still holds its rows.** Until now Spark opened every file again for each version. The live lake has over 2,000 versions, so it needed four hours, and the command gives it one (D5.8).
+- A data file never changes, so four smaller questions give the same answer (`streaming/version_check.py`):
+  1. Spark opens every file once and counts its rows.
+  2. Our own log reader adds them up for every version and compares them with the log, file by file.
+  3. Delta opens one version per checkpoint, the last one before the next checkpoint. So it reads every checkpoint and nine of ten commits, and a fault in our own reader cannot hide.
+  4. Spark reads all checkpoints in one job, and they must name the same files and rows.
+- **Point 4 was not in the mentor's design; a test asked for it.** If a checkpoint lost a file that a later commit replaces, the versions in between are wrong and the last one is right again. The old check finds that, points 1 to 3 do not.
+- If point 3 or 4 finds a difference, Delta opens every version of that stretch. So the answer names exactly the wrong versions.
+- **The judge is the old check:** seven kinds of damage in copies of one table (a lost file, a lost row, a damaged file, a wrong number in the log, a checkpoint that lost a file, the same in one that heals, a damaged checkpoint). Both checks name the same versions each time.
+- **The new check sees one thing more:** two files with a wrong number of rows that add up to the right sum.
+- **Delta gets `DELTA_SNAPSHOT_PARTITIONS` here too** (4 instead of 50), as in the job, gold and the replay.
+- **After its hour a run that only reads is ended, container included, and both locks are given back.** Before, the container went on alone and the locks stayed. After a run that writes they still stay: nobody knows how far it came.
+- *Tradeoff:* one look of Delta takes 1.7 s on the laptop, so the check still grows with the lake: 8 minutes for the copy of the live lake (2,086 versions of silver and control, 2,115 files). 7.6 of them are Delta's 209 looks; reading every file took 14 seconds. With other work beside it.
+
+### D10.6 How fast it is (2026-12-26)
+On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker threads and a heap of 1,280 MB, generated Avro messages of event version 2 with 1 % copies and 0.5 % damaged ones.
+
+**Catching up** (1,001,323 messages wait in Kafka; the next batch starts at once):
+
+| Messages a batch | Messages a second, through silver | Bronze, while silver runs too | Events in the late table |
+|---|---|---|---|
+| 5,000 | 1,485 | 1,567 | 68,302 |
+| 20,000 | 2,473, 2,423, 2,098 | 3,199, 2,967, 2,547 | 21,990, 19,822, 21,648 |
+| 50,000 | 2,346 | 4,104 | 8,899 |
+
+- **The processor is full first.** The machine is at 75 to 79 % in the middle, the disk is busy 4 % of the time, Kafka uses a tenth of one core, the job stays under 2.4 of its 3 GiB.
+- **Every run ends with the same 986,492 events, each once.** Counted with Spark SQL that imports nothing from the job; verify agrees for one of the runs.
+- **The batch size decides how many events are late,** because the generator sends match by match, so the times jump back between batches. Late events go to their own table, and gold reads both.
+- **5 million did not get through at first.** After 11 minutes a join of silver's seventh batch no longer fitted into memory (WHAT_BROKE). With the limit of D10.8 they do, with a SIGKILL in the middle of a silver batch: 5,005,261 messages in 2,441 s, the kill and the new start included, so 2,050 a second. No silver batch had more than 133,350 messages, and the job used at most 2.5 of its 3 GiB. Spark SQL then found 4,930,654 events, each once, 24,691 dead letters and nothing missing.
+
+**A steady rate** (10 minutes each, the job's usual settings, from Kafka's clock to the commit):
+
+| Events a second | Middle | 95 % | Worst | One silver batch | Keeps up |
+|---|---|---|---|---|---|
+| 100 | 32.8 s | 43.7 s | 51.3 s | 18.3 s, 2,000 rows | yes |
+| 500 | 54.1 s | 76.6 s | 87.4 s | 31.7 s, 15,000 rows | yes |
+| 1,000 | 64.6 s | 93.1 s | 104.6 s | 37.9 s, 40,000 rows | yes |
+
+- An event waits for bronze's next batch, then for the silver batch before its own, then for its own. So the length of a silver batch counts about one and a half times.
+
+**Where a silver batch's time goes** (about 40 rows a batch, two versions of the job always side by side on two copies of the same lake, middle of about 15 batches each):
+
+| Files in silver, started first | Without bad rows: before Phase 5 / after it | With bad rows: before / after |
+|---|---|---|
+| 22, old code first | 17.6 s / 17.6 s | 26.8 s / 27.3 s |
+| 22, new code first | 17.3 s / 18.8 s | 25.7 s / 28.5 s |
+| 750, old code first | 18.1 s / 20.5 s | 31.5 s / 31.5 s |
+
+- **Every step has a clock, and the steps add up to the batch within 0.02 %.** Without bad rows: planning 7 s, writing silver 5.5 s, the control row 2.4 s, the resolutions 1.9 s. With bad rows the dead letters' step comes on top, 11 to 13.5 s.
+- **A batch is slow because of how often Spark is asked, not because of its rows.** There are about ten such questions in a batch, each takes 0.5 to 4 s, and 40 rows are nothing for any of them.
+- **Phase 5 costs 0 to 13 %,** 6 % on average over all batches.
+- **Reading old state again cost much:** the watermark 1.6 to 1.9 s with 22 files and 3.1 s with 750, the open dead letters 1.0 to 1.7 s. Only this job writes both. That is where D10.7 begins.
+
+**Gold and the warehouse:**
+
+| Messages | Gold | Load | dbt | Compare |
+|---|---|---|---|---|
+| 99,888 | 58 s | 3.7 s | 15 s | 0 differences |
+| 1,001,323 | 89 s | 39 s | 85 s | 0 differences |
+| 5,005,261 | 221 s | 454 s | 406 s (Postgres with 1 GB) | 0 differences over 183,550 matches |
+
+- **Verify needs more than its 1 GB heap for 1 million messages.** It loads every raw message of a run at once and gave up after 8 minutes. With 2.5 GB, set from outside, it says PASS after 16 minutes. For larger runs only the count is left.
+- **At 5 million Postgres got 1 GB instead of 512 MB** (`WAREHOUSE_MEM_LIMIT=1g`). The first build, with 512 MB, ended after 73 s, because our own health check restarted Postgres (WHAT_BROKE). With an init process and 1 GB it went through: no kill, no restart, and all of the 1 GB in use, the cache for files included. The init process with 512 MB was not tried. 512 MB stay the default: they were enough for 1 million.
+- **The build at 5 million writes 2.3 GB of temporary files,** and Docker's disk file on Windows does not shrink afterwards.
+- Each number is one run, except where three stand. Nothing else computed beside them.
+
+### D10.7 Silver remembers its last batch (2026-12-26)
+- **Every silver batch read two things again that only this job writes:** the control table, for the watermark, and the open dead letters. Now it keeps both from the batch before.
+- **Nothing is taken on trust.** Each value counts only while its tables have the versions that this job saw last. After any other write, for example a replay's, it is read again. A new job, a batch that runs again and the first batch after the snapshot read as before.
+- **What a batch writes, and in which order, is unchanged.** The test runs nine batches with and without the memory: every table and every control row are equal, clocks and first attempts aside (`tests/spark/test_silver_memory.py`).
+- *Rejected: trust the lease alone.* Only one job writes while it holds the lease, but a table can also be changed by hand, and looking at the newest version costs one look into a folder.
+- *Tradeoff:* the ids of the open dead letters stay in Spark's memory between batches.
+- **The second change: the dead letters' step asks Spark once for all its counts,** not three times (by reason, already accepted, already there). Then the MERGE takes its rows from the same memory. The rows and the order of the writes are unchanged; the tests with crashes after each step say so.
+- **How many seconds the two changes save is not measured yet.** The test counts reads: over nine batches the watermark is read once instead of eight times, the open dead letters four times instead of eight. The side-by-side runs did not start, because the laptop's disk had less than the 14 GB that a run needs here.
+
+### D10.8 A silver batch has a limit in bytes (2026-12-26)
+- **Why:** while the job catches up, silver's batches grew to 280,000 messages, and a join no longer fitted into memory. The job ended, and every new start failed at the same batch, because it was already planned in the checkpoint (WHAT_BROKE).
+- **`SILVER_MAX_BYTES_PER_TRIGGER`, 32 MiB,** beside the limit of 1,000 files. In quiet times the files are tiny and neither limit matters; while catching up a file has 0.84 MB and 3,333 messages, so a batch gets about 133,000. *Rejected: fewer files.* The same number would be far too small in quiet times or too large while catching up.
+- **It is a soft limit:** Delta stops at the first file that reaches it, so a batch can be larger by one file.
+- **Spark builds a join table in memory only for sides under 1 MB** (its own default is 10). It measures the compressed rows, and the table in memory is many times larger. Small batches keep the fast way. In the mentor's test this alone was not enough: a batch of 520,000 messages died later, with "Java heap space".
+- **A batch may now end inside a bronze version.** The limit of 1,000 files allowed that before, but it was rare. What it means:
+  - *Late events:* each batch is judged by the batches before it, so rows of one bronze version can be judged by its other rows. Smaller batches make more events late. They go to the late table, and none is lost.
+  - *A kill:* the checkpoint holds the place inside the version, so the batch runs again with the same rows and the same split (tested).
+  - *Replay:* it takes each dead letter's own watermark, never a bronze version.
+  - *verify, `make optimize` and the catch-up check* do not take a version as read until its last file is read. When the job has caught up, that is always so.
+- **The way out for a job with such a batch in its checkpoint:** start it once with this fix, or once with a larger heap. Both were done with the lake that crashed:
+
+| Start | Result |
+|---|---|
+| Old code, heap 1,280 MB | the same crash, after 3 minutes |
+| New code, heap 1,280 MB | the batch of 279,967 goes through in 88 s, the next ones have 133,000 |
+| Old code, heap 2,560 MB in a container of 5 GB | goes through in 90 s, and a batch of 559,955 after it in 143 s |
+
+- The command for the larger heap: `make spark-up SPARK_DRIVER_MEMORY=2560m SPARK_MEM_LIMIT=5g`, and without the two settings the next time.

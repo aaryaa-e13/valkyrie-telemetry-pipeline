@@ -1,0 +1,18 @@
+Postgres' own log, 26 December 2026, UTC (lines about checkpoints and refused connections left out):
+2026-12-26 18:52:56.341 UTC [1] LOG:  untracked child process (PID 154207) exited with exit code 0
+2026-12-26 18:53:25.515 UTC [1] LOG:  untracked child process (PID 154291) exited with exit code 2
+2026-12-26 18:53:25.515 UTC [1] LOG:  terminating any other active server processes
+2026-12-26 18:53:28.861 UTC [1] LOG:  all server processes terminated; reinitializing
+2026-12-26 18:53:28.937 UTC [154305] LOG:  database system was interrupted; last known up at 2026-12-26 18:53:12 UTC
+2026-12-26 18:53:37.334 UTC [154305] LOG:  database system was not properly shut down; automatic recovery in progress
+2026-12-26 18:53:37.349 UTC [154305] LOG:  redo starts at 9/B7A0DA20
+2026-12-26 18:53:42.751 UTC [154305] LOG:  redo done at 9/E147EB28 system usage: CPU: user: 1.17 s, system: 1.05 s, elapsed: 5.40 s
+2026-12-26 18:53:43.978 UTC [1] LOG:  database system is ready to accept connections
+
+The same on two throwaway containers: a process that lost its parent ends with 2.
+PID 1 is postgres:
+  untracked child process (PID 101) exited with exit code 2
+  terminating any other active server processes
+  all server processes terminated; reinitializing
+PID 1 is docker-init (--init):
+  nothing happened

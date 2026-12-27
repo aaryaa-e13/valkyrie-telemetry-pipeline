@@ -48,6 +48,10 @@ Live lake (data/lake). Order; each refusal is exit 2 and writes nothing:
                  lists is on disk; then check-versions;
     7. both leases released.
 
+The job gets one hour per run. If a run that only reads (vacuum-dry, check-versions) is not done by
+then, its container is stopped and both leases are given back: exit 1, and nothing is left behind.
+After a run that writes, the leases stay, because nobody knows how far it came (D10.5).
+
 optimize and vacuum first refuse (exit 2, no lease taken, nothing written) while a named
 table of the lake they work on exists without delta.enableExpiredLogCleanup = false in its
 JSON log, as the streaming job, gold and replay do (D4.1); the job checks it again.
@@ -117,6 +121,8 @@ JOB = "valkyrie-spark"
 OPS = ("optimize", "vacuum-dry", "vacuum", "backup", "log-protect", "log-check")
 LOG_PROTECT_HOLDER = "mt-log-protect-"     # new_token("log-protect")'s prefix (plan M4)
 RETAIN_HOURS = 168
+READ_ONLY_OPS = ("vacuum-dry", "check-versions")            # what the job does without writing
+TIMED_OUT = 124                   # such a run was ended after its time, container included
 APPROVED_MAX_AGE_S = 24 * 3600    # owner, 2026-12-16: an older approved dry run is refused
 LOOKAHEAD_S = 3600                # step 3f checks the files that age within this time
 TABLES: dict[str, str] = {               # the same names as streaming.maintenance.TABLES
@@ -694,7 +700,10 @@ def run(op: str, tables: Sequence[str], ops: Ops, paths: Paths, *, lake: Path | 
         code, output = ops.run_job(op, tables, container_lake, rep.token)
     rep.job_exit = code
     rep.job = job_lines(output)
-    if code != EXIT_OK:
+    ended = code == TIMED_OUT
+    if ended:
+        rep.problems.append(f"{op} was not done in time and was ended. It only reads: run it again")
+    elif code != EXIT_OK:
         why = [r.get("error") for r in rep.job if r.get("msg") == "maintenance refused"]
         rep.problems.append(f"the maintenance job exited {code}" + (f": {why}" if why else ""))
     else:
@@ -726,12 +735,19 @@ def run(op: str, tables: Sequence[str], ops: Ops, paths: Paths, *, lake: Path | 
             rep.checks["check_versions"] = [
                 {k: r.get(k) for k in ("table", "versions_checked", "mismatch_count")}
                 for r in lines if r.get("msg") == "maintenance table"]
-            if c2 != EXIT_OK:
+            ended = c2 == TIMED_OUT
+            if ended:
+                rep.problems.append(f"{op} itself is done, but the check of the old versions was "
+                                    "not done in time and was ended. Nothing says that a version "
+                                    "is damaged, and nothing says that none is")
+            elif c2 != EXIT_OK:
                 rep.problems.append(f"check-versions exited {c2}: "
                                     f"{[r.get('failures') for r in lines if r.get('failures')]}")
     if rep.problems:
         rep.exit_code = EXIT_FAILED
-        if live:
+        if live and ended:
+            release_leases(paths, rep.token, rep)
+        elif live:
             rep.leases = "kept (a check failed: look, then re-run the same command)"
     elif live:
         release_leases(paths, rep.token, rep)
@@ -881,7 +897,14 @@ def docker_ops(paths: Paths) -> Ops:
 
     def job(op: str, tables: Sequence[str], lake: str, token: str,
             allowed: str | None = None) -> tuple[int, str]:
-        r = d.run_maintenance_job(op, tables, lake, token, RETAIN_HOURS, allowed)
+        try:
+            r = d.run_maintenance_job(op, tables, lake, token, RETAIN_HOURS, allowed)
+        except d.TimedOut as exc:
+            if op not in READ_ONLY_OPS:
+                raise
+            d.stop_maintenance_job(token)              # raises if the container does not stop
+            print(f"{op}: {exc}\nIts container is stopped.", file=sys.stderr)
+            return TIMED_OUT, ""
         out = r.stdout + r.stderr
         sys.stderr.write(out)
         return r.returncode, out
