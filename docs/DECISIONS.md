@@ -4909,3 +4909,9 @@ On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker 
 | Old code, heap 2,560 MB in a container of 5 GB | goes through in 90 s, and a batch of 559,955 after it in 143 s |
 
 - The command for the larger heap: `make spark-up SPARK_DRIVER_MEMORY=2560m SPARK_MEM_LIMIT=5g`, and without the two settings the next time.
+
+### D10.9 One README for one minute, and a page for each phase (2026-12-27)
+- **The README has one screen for somebody who has one minute:** a sentence, a small diagram, a picture, five numbers with their evidence, five commands, what was proven under failure and what is not proven.
+- **The long texts of the phases moved to `docs/phases/`, one file each.** Unchanged except for links: a script moved them, put them together again and compared. The table of the folders and the paragraph about the checks on GitHub stand in the index there.
+- **A test follows every link and every path** in the README and in `docs/phases/` (`tests/unit/test_readme_links.py`). It needs no network, so a link to another site is only looked at for its form.
+- **35 SIGKILLs, not 30.** Counted again from the evidence: rounds 1, 2 and 7 with ten each and round 6 with five, all passed. Round 3 also had kills, but it failed (WHAT_BROKE), so it does not count. Kafka was stopped eight times, in rounds 5 and 6.
