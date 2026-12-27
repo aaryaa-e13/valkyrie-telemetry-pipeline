@@ -180,9 +180,10 @@ services:
       SPARK_NMT: ${SPARK_NMT:-}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       TOPIC_NAME: ${TOPIC_NAME:-game-events}
-      # Asked once per start: which number means which schema (streaming/known_schemas.py). The job
-      # goes on without an answer.
-      SCHEMA_REGISTRY_URL: http://schema-registry:8081
+      # Asked once per start: which number means which schema (streaming/known_schemas.py). Without an
+      # answer the job goes on with the schemas it knows, and refuses if it knows none (D5.4).
+      # Empty = nobody to ask, for a topic with JSON only (make ... SIM_MESSAGE_FORMAT=json).
+      SCHEMA_REGISTRY_URL: ${SPARK_REGISTRY_URL-http://schema-registry:8081}
       TRIGGER_INTERVAL: ${TRIGGER_INTERVAL:-10 seconds}
       MAX_OFFSETS_PER_TRIGGER: ${MAX_OFFSETS_PER_TRIGGER:-50000}
       BRONZE_PATH: /data/lake/bronze/game_events

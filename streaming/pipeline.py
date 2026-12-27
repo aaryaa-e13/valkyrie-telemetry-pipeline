@@ -9,7 +9,8 @@ progress, what has started is stopped, then `spark.stop()`, exit 0.
     2. bronze: log cleanup off (D4.1), guard, the topic's ID (D4.9), create/check table
        (streaming/bronze.py, D2.2). Kafka silent: up to 30 s of tries; a stop request ends
        them. Still silent: silver's guards run before the job gives up, so a refusal that
-       needs a person (exit 2) is not hidden behind "Kafka is silent" (exit 1)
+       needs a person (exit 2) is not hidden behind "Kafka is silent" (exit 1). Before that the
+       schema registry is asked. Silent, and no schema known yet: the same 30 s, then exit 2 (D5.4)
     3. silver: log cleanup off on its 6 tables (D4.1), guard, create/check tables
        (streaming/silver.py, D2.3)
     4. start bronze (Kafka -> bronze), then 5. silver (bronze -> silver)
@@ -189,7 +190,7 @@ class SparkSteps:
         self._kafka_df = kafka_source(self.spark, self.bcfg)
         try:
             return prepare_bronze(self.spark, self.bcfg, self._kafka_df, topic_check(
-                self.spark, self.bcfg, self._listener, self.should_stop))
+                self.spark, self.bcfg, self._listener, self.should_stop), self.should_stop)
         except TopicIdUnavailable as exc:
             self._silver_guards_without_kafka(exc)
             raise
@@ -330,8 +331,8 @@ def _start_and_supervise(steps: Steps, stop: StopRequest, poll_s: float) -> int:
             return stopped(current)
         current = STEPS[5]
         queries.append(step(current, steps.start_silver))
-    except StopDuringWait as exc:      # Kafka was silent, and a stop ended the wait (D4.9)
-        log.info("the wait for Kafka was cut short", extra={"fields": {"why": str(exc)}})
+    except StopDuringWait as exc:      # Kafka (D4.9) or the registry (D5.4) was silent
+        log.info("the wait was cut short", extra={"fields": {"why": str(exc)}})
         return stopped(STEPS[STEPS.index(current) - 1])      # this step was not finished
     except BronzeStartupError as exc:  # also SilverStartupError (subclass)
         log.error("start-up refused", extra={"fields": {"error": str(exc)}})

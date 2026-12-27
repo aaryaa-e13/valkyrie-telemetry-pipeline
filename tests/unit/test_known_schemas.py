@@ -13,6 +13,7 @@ from common import avro_wire
 from common.registry import Registered, RegistryRefused, RegistryUnavailable
 from streaming import known_schemas as ks
 from streaming.start_guard import BronzeStartupError
+from streaming.topic_guard import StopDuringWait
 
 V1, V2 = avro_wire.schema_text(1), avro_wire.schema_text(2)
 T1, T2 = datetime(2026, 12, 25, 8, tzinfo=UTC), datetime(2026, 12, 25, 9, tzinfo=UTC)
@@ -21,19 +22,34 @@ T1, T2 = datetime(2026, 12, 25, 8, tzinfo=UTC), datetime(2026, 12, 25, 9, tzinfo
 class Fake:
     url = "http://registry"
 
-    def __init__(self, *schemas: tuple[int, str], error: Exception | None = None) -> None:
-        self.schemas, self.error = schemas, error
+    def __init__(self, *schemas: tuple[int, str], error: Exception | None = None,
+                 answers_at: int = 1) -> None:
+        self.schemas, self.error, self.answers_at, self.asked = schemas, error, answers_at, 0
 
     def all(self, subject: str) -> list[Registered]:
         assert subject == "t-value"
-        if self.error:
+        self.asked += 1
+        if self.error and (self.answers_at == 1 or self.asked < self.answers_at):
             raise self.error
         return [Registered(n, i + 1, s) for i, (n, s) in enumerate(self.schemas)]
 
 
+class Clock:
+    def __init__(self) -> None:
+        self.t = 0.0
+
+    def __call__(self) -> float:
+        return self.t
+
+    def sleep(self, s: float) -> None:
+        self.t += s
+
+
 def start(cp: Path, *schemas: tuple[int, str], now: datetime = T1, **kw: Any
           ) -> dict[int, ks.Known]:
-    return ks.at_start(cp, "t", Fake(*schemas, **kw), now)  # type: ignore[arg-type]
+    clock = Clock()
+    answer = ks.ask(cp, "t", Fake(*schemas, **kw), clock=clock, sleep=clock.sleep)  # type: ignore
+    return ks.learn(cp, "t", answer, now)
 
 
 def test_a_number_is_learned_once_and_kept(tmp_path: Path) -> None:
@@ -49,12 +65,85 @@ def test_a_number_is_learned_once_and_kept(tmp_path: Path) -> None:
     assert known[6].fingerprint == avro_wire.fingerprint(V2)
 
 
-@pytest.mark.parametrize("error", [RegistryUnavailable("off"), RegistryRefused(500, None, "x")])
+ERRORS = [RegistryUnavailable("off"), RegistryRefused(500, None, "x"), ValueError("no JSON")]
+
+
+@pytest.mark.parametrize("error", ERRORS)
 def test_without_an_answer_the_job_goes_on_with_the_file(tmp_path: Path, error: Exception) -> None:
-    assert start(tmp_path, error=error) == {}                       # the very first start
     known = start(tmp_path, (5, V1))
-    assert start(tmp_path, error=error) == known
-    assert ks.at_start(tmp_path, "t", None) == known
+    clock, off = Clock(), Fake(error=error)
+    assert ks.ask(tmp_path, "t", off, clock=clock, sleep=clock.sleep) is None  # type: ignore
+    assert (off.asked, clock.t) == (1, 0.0), "it knows a schema: it does not wait"
+    assert ks.learn(tmp_path, "t", None) == known
+
+
+def test_without_an_address_nobody_is_asked(tmp_path: Path) -> None:
+    assert ks.ask(tmp_path, "t", None) is None and ks.learn(tmp_path, "t", None) == {}
+    known = start(tmp_path, (5, V1))
+    assert ks.ask(tmp_path, "t", None) is None and ks.learn(tmp_path, "t", None) == known
+
+
+EMPTY = '{"subject": "t-value", "schemas": []}'
+
+
+@pytest.mark.parametrize("error", ERRORS)
+@pytest.mark.parametrize("file", [None, EMPTY], ids=["no file", "a file without a schema"])
+def test_a_job_that_knows_no_schema_refuses_without_an_answer(
+        tmp_path: Path, error: Exception, file: str | None) -> None:
+    """The mentor's run: 739,860 messages became dead letters, because the registry was off."""
+    if file:
+        (tmp_path / ks.FILE_NAME).write_text(file)
+    clock, off = Clock(), Fake(error=error)
+    with pytest.raises(BronzeStartupError, match="holds no schema yet") as e:
+        ks.ask(tmp_path / "", "t", off, clock=clock, sleep=clock.sleep)      # type: ignore
+    assert (clock.t, off.asked) == (29.0, 30), "it asked again for 30 seconds"
+    for words in ("WHAT TO DO NEXT", "make registry-up TOPIC=t", "SIM_MESSAGE_FORMAT=json",
+                  "Nothing was written", "unknown_schema_id"):
+        assert words in str(e.value)
+    assert [f.name for f in tmp_path.iterdir()] == ([ks.FILE_NAME] if file else [])
+    assert not file or (tmp_path / ks.FILE_NAME).read_text() == file
+
+
+def test_the_checkpoints_folder_is_not_even_made(tmp_path: Path) -> None:
+    clock = Clock()
+    with pytest.raises(BronzeStartupError):
+        ks.ask(tmp_path / "bronze", "t", Fake(error=ERRORS[0]), clock=clock,  # type: ignore
+               sleep=clock.sleep)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_registry_that_comes_late_is_waited_for(tmp_path: Path) -> None:
+    clock, late = Clock(), Fake((5, V1), error=ERRORS[0], answers_at=20)
+    answer = ks.ask(tmp_path, "t", late, clock=clock, sleep=clock.sleep)     # type: ignore
+    assert (clock.t, late.asked) == (19.0, 20)
+    assert list(ks.learn(tmp_path, "t", answer, T1)) == [5]
+
+
+def test_a_registry_that_hangs_is_not_asked_for_longer_than_the_limit(tmp_path: Path) -> None:
+    clock = Clock()
+
+    class Hangs(Fake):
+        def all(self, subject: str) -> list[Registered]:
+            clock.sleep(5.0)
+            return super().all(subject)
+    slow = Hangs(error=ERRORS[0])
+    with pytest.raises(BronzeStartupError, match="within 30 s"):
+        ks.ask(tmp_path, "t", slow, clock=clock, sleep=clock.sleep)          # type: ignore
+    assert clock.t <= 30.0 + 5.0
+
+
+@pytest.mark.parametrize("stop_at", [0.0, 3.0])
+def test_a_stop_request_ends_the_wait(tmp_path: Path, stop_at: float) -> None:
+    clock = Clock()
+    with pytest.raises(StopDuringWait, match="schema registry"):
+        ks.ask(tmp_path, "t", Fake(error=ERRORS[0]), lambda: clock.t >= stop_at,  # type: ignore
+               clock=clock, sleep=clock.sleep)
+    assert clock.t == stop_at and list(tmp_path.iterdir()) == []
+
+
+def test_an_answer_without_a_schema_is_an_answer(tmp_path: Path) -> None:
+    """A topic with JSON only, and a registry that runs: the job starts, as before."""
+    assert start(tmp_path) == {} and list(tmp_path.iterdir()) == []
 
 
 def test_a_number_that_means_another_schema_now_is_refused(tmp_path: Path) -> None:

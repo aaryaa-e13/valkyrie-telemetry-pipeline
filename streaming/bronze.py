@@ -345,24 +345,29 @@ def topic_check(spark: SparkSession, cfg: BronzeJobConfig, listener: ProgressLog
 
 
 def prepare_bronze(spark: SparkSession, cfg: BronzeJobConfig, source_df: DataFrame,
-                   check_topic: Callable[[str], None] | None = None) -> str:
+                   check_topic: Callable[[str], None] | None = None,
+                   should_stop: Callable[[], bool] = lambda: False) -> str:
     """Start-up checks: an existing bronze table must have Delta's log cleanup off (D4.1;
     read from its JSON log, before any write), then the guard (it must see the table as it
-    was), then `check_topic(mode)` (`topic_check`; the job always gives it, tests without
-    Kafka leave it out), then create/check the table (a new one gets the property from the
-    session default). Before the table, the registry is asked for the schemas' numbers
-    (streaming/known_schemas.py). Returns the guard's mode. Raises BronzeStartupError, and what
-    streaming.topic_guard raises when Kafka does not answer."""
+    was), then the registry is asked for the schemas' numbers (streaming/known_schemas.py),
+    then `check_topic(mode)` (`topic_check`; the job always gives it, tests without Kafka leave
+    it out), then the schemas are kept, then create/check the table (a new one gets the property
+    from the session default). Asking comes before the topic's check because that one writes a
+    file: a start that the missing registry refuses writes nothing. `should_stop` ends the wait
+    for the registry. Returns the guard's mode. Raises BronzeStartupError, and what
+    streaming.topic_guard raises when Kafka does not answer or a stop ends a wait."""
     if problems := lp.unprotected({"bronze": cfg.table_path}):
         raise BronzeStartupError(lp.refusal("bronze", problems))
     mode = check_checkpoint_guard(spark, cfg.table_path, cfg.checkpoint_path,
                                   cfg.allow_rebuild)
+    answer = known_schemas.ask(cfg.checkpoint_path, cfg.topic,
+                               Registry(cfg.registry_url) if cfg.registry_url else None,
+                               should_stop)
     if check_topic is None:
         log.warning("the topic's ID was not checked: prepare_bronze got no check")
     else:
         check_topic(mode)
-    known_schemas.at_start(cfg.checkpoint_path, cfg.topic,
-                           Registry(cfg.registry_url) if cfg.registry_url else None)
+    known_schemas.learn(cfg.checkpoint_path, cfg.topic, answer)
     ensure_bronze_table(spark, cfg.table_path, bronze_schema(source_df))
     return mode
 

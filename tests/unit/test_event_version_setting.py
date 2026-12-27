@@ -67,3 +67,26 @@ def test_the_containers_get_the_same_two_settings() -> None:
     text = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     assert "SIM_EVENT_SCHEMA: ${SIM_EVENT_SCHEMA:-}" in text
     assert "QUALITY_RULES_VERSION: ${QUALITY_RULES_VERSION:-1}" in text
+
+
+# --- a topic with JSON only (D5.4) ----------------------------------------------------------------
+
+@pytest.mark.parametrize(("env", "address"), [
+    ({}, "not set"), ({"SIM_MESSAGE_FORMAT": "avro"}, "not set"),
+    ({"SIM_MESSAGE_FORMAT": "json"}, ""),
+])
+def test_with_json_only_the_job_gets_no_registry(folder: Path, env: dict[str, str],
+                                                 address: str) -> None:
+    """The job refuses to start when it has an address, no schema and no answer. So `make ...
+    SIM_MESSAGE_FORMAT=json` must give it no address; "not set" leaves the one in Compose."""
+    clean = {k: v for k, v in os.environ.items()
+             if k not in ("SIM_MESSAGE_FORMAT", "SPARK_REGISTRY_URL", "MAKEFLAGS")}
+    probe = "probe: ; @echo \"[$${SPARK_REGISTRY_URL-not set}]\""
+    make = ["make", "--no-print-directory", "-f", str(ROOT / "Makefile"), "--eval", probe, "probe"]
+    for command, more in ((make, env), ([*make, *(f"{k}={v}" for k, v in env.items())], {})):
+        out = subprocess.run(command, cwd=folder, env={**clean, **more}, capture_output=True,
+                             text=True, check=True).stdout
+        assert out.strip() == f"[{address}]"
+    # One dash: an empty value counts. With ":-" Compose would put the address back.
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "SCHEMA_REGISTRY_URL: ${SPARK_REGISTRY_URL-http://schema-registry:8081}\n" in compose

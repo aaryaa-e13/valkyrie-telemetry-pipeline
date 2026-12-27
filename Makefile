@@ -44,6 +44,11 @@ smoke-bad smoke-replay smoke-gold smoke-faults smoke-avro chaos: export SIM_EVEN
 
 # What a sender needs first: the registry with our schemas. Not for JSON (SIM_MESSAGE_FORMAT=json).
 SCHEMAS := $(if $(filter json,$(SIM_MESSAGE_FORMAT)),,registry-up)
+# With JSON only, the job gets no address either: it asks nobody and needs no registry (D5.4). Like
+# NMT, give the setting to every command of a sequence, or `up -d` recreates the job.
+ifeq ($(SIM_MESSAGE_FORMAT),json)
+export SPARK_REGISTRY_URL :=
+endif
 
 .DEFAULT_GOAL := help
 
