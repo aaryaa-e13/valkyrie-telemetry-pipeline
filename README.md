@@ -53,6 +53,7 @@ Only looking? `make venv-dashboard && make dashboard DASHBOARD_SOURCE=snapshot` 
 - **Kills lose nothing and store nothing twice:** the job, Kafka, the registry, gold, the loader, dbt and Airflow were each killed at chosen or random moments. After a kill a batch runs again, and the tables ignore what they already hold. That is *effectively once*, not "exactly once".
 - **The message format changed while the pipeline ran:** from JSON to Avro, then to a second schema version, with ten kills while it changed.
 - **Bad data goes to dead letters and can come back:** a replay heals it after the rules or the schema are corrected.
+- **Real matches went through too:** 60 of them, 50 sent twice, ten too late, and the job killed once. Every event was there once, and no real id or name was found in the lake, the logs or the database ([evidence](docs/evidence/real-matches/README.md)).
 - **The judges are tested too:** a lost event, a duplicate and a wrong table were planted, and the checks found them.
 - **What broke is written down:** [what broke and how it was fixed](docs/WHAT_BROKE.md). The best one: while the job caught up after a pause, its batches grew until one no longer fitted into memory, and it failed again at every new start.
 
@@ -60,8 +61,8 @@ Only looking? `make venv-dashboard && make dashboard DASHBOARD_SOURCE=snapshot` 
 
 - **One laptop, one Kafka broker, one Spark process.** A power cut of the whole machine was not tested, nor was more than one machine.
 - **Two of five promises (SLOs) were missed** in the two-hour run: recovery after a kill, and memory. Memory was repaired later; the two hours were not run again.
-- **Not in real time:** at 100 events a second an event needs 33 s in the middle until it is in silver, and 44 s at 95 %.
-- **All data is generated.** The cheat rule knows one kind of cheating.
+- **Not in real time:** at 100 events a second an event needs 33 s in the middle until it is in silver, and 43 s at 95 %.
+- **The numbers above come from generated data.** 60 real matches went through once, as a test. The cheat rule knows one kind of cheating.
 - **`make verify` holds a whole run in memory:** for 1 million messages it needs 2.5 GB of heap.
 
 ## More
@@ -85,6 +86,9 @@ The game, champions and simulator of VALKYRIE stay fictional. Code, method and t
 [research/real_match_data/](research/real_match_data/), see its
 [FINDINGS.md](research/real_match_data/FINDINGS.md). Raw data is never committed. The sample
 is small and not representative: recent games of top-ladder players on one server.
+
+Later 60 real matches went through the whole pipeline as a backfill, on a topic, a lake and a database of
+their own ([how and what](research/real_matches/README.md)).
 
 VALKYRIE isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
 

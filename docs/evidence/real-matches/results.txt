@@ -1,0 +1,82 @@
+# Real matches through the pipeline, 27 December 2026: counts only
+
+## Sent
+  5 matches: 1539 messages; expected dead letters {'missing_required_field': 11}, expected flags {'price_unknown': 1170}
+ 45 matches: 13489 messages; expected dead letters {'missing_required_field': 96}, expected flags {'price_unknown': 10329}
+ 50 matches: 15028 messages; expected dead letters {'missing_required_field': 107}, expected flags {'price_unknown': 11499}
+ 10 matches: 2960 messages; expected dead letters {'missing_required_field': 22}, expected flags {'price_unknown': 2226}
+
+## Steps
+07:56:08 real secret: exit 0
+07:56:09 before real matches: power Online, C: 10.5 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+07:57:00 real job: started
+07:57:09 real send-first5: exit 0, 9.3 s
+07:57:53 real: 5 matches are through, silver batch 2
+07:57:53 real job: memory 1470795776 bytes at most so far (page cache included)
+08:01:41 real verify-real5: exit 0, 228.3 s
+08:01:41 real verify real5: PASS, missing 0, rules R4=not checkable: R5=not checkable: R6a=PASS R6b=PASS R6c=PASS R6d=PASS R8=PASS R9=PASS R10a=PASS R10b=PASS R10c=PASS R10d=PASS R11=PASS R14=PASS R12=PASS R15=not checkable: R16=PASS
+08:01:42 real rows: bronze 1539, silver 1528, late 0, dead letters 11, resolutions 0
+08:02:03 real send-other45: exit 0, 21.0 s
+08:02:17 real job: memory 1470795776 bytes at most so far (page cache included)
+08:02:20 real: SIGKILL, exit 137; silver batch 3 planned, 2 committed
+08:03:43 real: all are through, silver batch 3
+08:03:43 real job: memory 1657774080 bytes at most so far (page cache included)
+08:08:10 real verify-real45: exit 0, 266.6 s
+08:08:10 real verify real45: PASS, missing 0, rules R4=not checkable: R5=not checkable: R6a=PASS R6b=PASS R6c=PASS R6d=PASS R8=PASS R9=PASS R10a=PASS R10b=PASS R10c=PASS R10d=PASS R11=PASS R14=PASS R12=PASS R15=not checkable: R16=PASS
+08:08:10 real rows: bronze 15028, silver 14921, late 0, dead letters 107, resolutions 0
+08:08:33 real send-again50: exit 0, 22.9 s
+08:09:14 real: again: all are through, silver batch 4
+08:09:14 real job: memory 1763766272 bytes at most so far (page cache included)
+08:09:14 real rows: bronze 30056, silver 14921, late 0, dead letters 107, resolutions 0
+08:12:58 real verify-real5-again: exit 0, 223.7 s
+08:12:58 real verify real5: PASS, missing 0, rules R4=not checkable: R5=not checkable: R6a=PASS R6b=PASS R6c=PASS R6d=PASS R8=PASS R9=PASS R10a=PASS R10b=PASS R10c=PASS R10d=PASS R11=not checkable: R14=PASS R12=PASS R15=not checkable: R16=PASS
+08:17:11 real verify-real45-again: exit 0, 252.9 s
+08:17:11 real verify real45: PASS, missing 0, rules R4=not checkable: R5=not checkable: R6a=PASS R6b=PASS R6c=PASS R6d=PASS R8=PASS R9=PASS R10a=PASS R10b=PASS R10c=PASS R10d=PASS R11=not checkable: R14=PASS R12=PASS R15=not checkable: R16=PASS
+08:17:16 real send-older10: exit 0, 5.1 s
+08:17:54 real: send-older: all are through, silver batch 5
+08:17:54 real job: memory 2158358528 bytes at most so far (page cache included)
+08:21:43 real verify-real10: exit 0, 228.9 s
+08:21:43 real verify real10: PASS, missing 0, rules R4=not checkable: R5=not checkable: R6a=PASS R6b=PASS R6c=PASS R6d=PASS R8=PASS R9=PASS R10a=PASS R10b=PASS R10c=PASS R10d=PASS R11=PASS R14=PASS R12=PASS R15=not checkable: R16=PASS
+08:21:43 real rows: bronze 33016, silver 14921, late 2938, dead letters 129, resolutions 0
+08:21:44 real job: memory 2158358528 bytes at most so far (page cache included)
+08:21:47 real job: stopped, exit 0, OOM False
+08:22:04 real db: exit 0, 1.1 s
+08:23:22 real gold: exit 0, 77.8 s
+08:23:36 real warehouse: exit 0, 14.5 s
+08:23:37 real compare: exit 0, 1.1 s
+08:25:50 real privacy-raw: exit 0, 133.0 s
+08:26:49 real privacy-older: exit 0, 58.3 s
+
+## Verify, rule by rule
+real5: PASS; missing 0; R4 not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only, R5 not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only, R6a PASS, R6b PASS, R6c PASS, R6d PASS, R8 PASS, R9 PASS, R10a PASS, R10b PASS, R10c PASS, R10d PASS, R11 PASS, R14 PASS, R12 PASS, R15 not checkable: the run has no bad copies (lake-wide: 0 valid_copy resolutions consistent), R16 PASS
+real45: PASS; missing 0; R4 not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only, R5 not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only, R6a PASS, R6b PASS, R6c PASS, R6d PASS, R8 PASS, R9 PASS, R10a PASS, R10b PASS, R10c PASS, R10d PASS, R11 PASS, R14 PASS, R12 PASS, R15 not checkable: the run has no bad copies (lake-wide: 0 valid_copy resolutions consistent), R16 PASS
+real5-again: PASS; missing 0; R4 not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only, R5 not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only, R6a PASS, R6b PASS, R6c PASS, R6d PASS, R8 PASS, R9 PASS, R10a PASS, R10b PASS, R10c PASS, R10d PASS, R11 not checkable: 1539 ids have more than one bronze copy (copies may sit in different batches), R14 PASS, R12 PASS, R15 not checkable: the run has no bad copies (lake-wide: 0 valid_copy resolutions consistent), R16 PASS
+real45-again: PASS; missing 0; R4 not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only, R5 not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only, R6a PASS, R6b PASS, R6c PASS, R6d PASS, R8 PASS, R9 PASS, R10a PASS, R10b PASS, R10c PASS, R10d PASS, R11 not checkable: 13489 ids have more than one bronze copy (copies may sit in different batches), R14 PASS, R12 PASS, R15 not checkable: the run has no bad copies (lake-wide: 0 valid_copy resolutions consistent), R16 PASS
+real10: PASS; missing 0; R4 not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only, R5 not checkable: W check: bad-data run (manifest v4 bad_data): R4/R5 are judged on good-data runs only, R6a PASS, R6b PASS, R6c PASS, R6d PASS, R8 PASS, R9 PASS, R10a PASS, R10b PASS, R10c PASS, R10d PASS, R11 PASS, R14 PASS, R12 PASS, R15 not checkable: the run has no bad copies (lake-wide: 0 valid_copy resolutions consistent), R16 PASS
+
+## gold
+exit 0, {"champion_patch_stats_rows": 235, "input_late_rows": 2938, "input_silver_rows": 14921, "match_results_rows": 60, "matches_complete": 60, "matches_total": 60, "picks_without_champion": 0, "picks_without_patch": 0, "rows_without_match": 0, "x_counts": {"X1": 0, "X2": 60, "X3": 0, "X4": 0}}
+
+## warehouse
+LOAD {"status": "loaded", "gold_run_id": 1, "load_id": 1, "silver_version": 2, "late_version": 1, "dlq_version": 3, "resolutions_version": 0, "silver_files": 18, "late_files": 8, "silver_rows": 14921, "late_rows": 2938, "seconds": 1.59}
+BUILD {"status": "built", "load_id": 1, "build_id": 1, "reported": {"picks_without_known_champion": 600, "matches_without_known_patch": 60, "matches_outside_their_patchs_dates": 0, "picks_without_known_player": 0, "kills_without_player": 0, "purchases_without_player": 0, "players_flagged": 0, "matches_not_scored": 60}, "seconds": 12.15}
+COMPARE {"status": "equal", "load_id": 1, "build_id": 1, "rows": {"fct_match": 60, "champion_patch_stats": 235}, "differences": 0, "seconds": 0.03}
+RELEASE {"status": "released", "load_id": 1, "build_id": 1, "gold_run_id": 1, "flag_changes": 0, "seconds": 0.01}
+
+## compare
+real5 messages 1539 accepted 1528 dead letters 11 matches 5
+real45 messages 13489 accepted 13393 dead letters 96 matches 45
+real10 messages 2960 accepted 2938 dead letters 22 matches 10
+fct_match 60 complete 60 not real 0
+fct_player_match (600, 0) (rows, rows with a known sum)
+by type and table [('champion_pick', 'late', 100), ('champion_pick', 'silver', 500), ('item_purchase', 'late', 2226), ('item_purchase', 'silver', 11499), ('kill', 'late', 592), ('kill', 'silver', 2822), ('match_end', 'late', 10), ('match_end', 'silver', 50), ('match_start', 'late', 10), ('match_start', 'silver', 50)]
+marts.player_flags 0
+ops.released_flags 0
+ops.flag_changes 0
+COMPARE PASS
+
+## privacy-raw
+{"real values": {"game_id": 50, "game_name": 50, "match_id": 60, "name_tag": 341, "player_name": 341, "puuid": 533, "summonerid": 338}, "searched": {"files and parts": 350, "tables": 20, "characters": 53932054, "plain lines": 4621}, "names that are only a number, not searched for in the plain lines": 6, "planted values found": "all", "real values found": {}}
+
+## privacy-older
+{"real values": {"game_id": 10, "game_name": 10, "match_id": 10, "name_tag": 69, "player_name": 69, "puuid": 350, "summonerid": 69}, "searched": {"files and parts": 351, "tables": 20, "characters": 53932458, "plain lines": 4622}, "names that are only a number, not searched for in the plain lines": 1, "planted values found": "all", "real values found": {}}

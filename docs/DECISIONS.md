@@ -1494,7 +1494,7 @@ said "heap peak <= 0.66 GiB", but after_silver's heap peak was 0.781 GiB.)
 ### DR.4 The sender, no flags, and a check that nothing real gets through (slice R.2, 2026-12-26)
 - **Everything is apart:** the topic `real-matches`, a lake folder and a database of their own. The sender has the topic's name in its code; the pipeline's own topic cannot be named. No call to the matches' API.
 - **All events of the chosen matches are sorted by time,** so nothing should be late. The first five oldest matches go first, then the others (`--skip 5`). *Tradeoff:* what the others did before the newest event of the first five can count as late. It is not lost: it is in the late table, and gold reads it.
-- **Each message is sent once.** Sending all 50 a second time adds no row either, but verify cannot judge such a run: a dead letter keeps the place of its first copy, and the second run's manifest names the second one. That test is R.3, with a count.
+- **Each message is sent once.** Sending all 50 a second time adds no row either, but verify cannot judge such a run: a dead letter keeps the place of its first copy, and the second run's manifest names the second one. That test is R.3, with a count. **It ran on 27 December 2026:** bronze grew by 15,028 rows, silver, late and the dead letters by none, and verify still said PASS for both first runs.
 - **The manifest is the simulator's own,** so verify needs no change. What the rules will refuse or flag is written there before anything is sent.
 - **No player of a real match gets a score or a flag.** The rule looks at the data: a match whose code begins with `rm_` does not count. *Rejected: a switch.* Somebody would forget it, and a flag is a hint about a real person.
 - **The privacy check reads every file that the pipeline wrote,** old Parquet files too, the logs, and a dump of the database. It looks for every real match id, player id and name. Then it plants one of each kind and must find it.
@@ -4850,9 +4850,11 @@ On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker 
 | Events a second | Middle | 95 % | Worst | One silver batch | Keeps up |
 |---|---|---|---|---|---|
 | 100 | 32.8 s | 43.7 s | 51.3 s | 18.3 s, 2,000 rows | yes |
+| 100, final code | 32.9 s | 43.3 s | 49.6 s | 19.2 s, 2,000 rows | yes |
 | 500 | 54.1 s | 76.6 s | 87.4 s | 31.7 s, 15,000 rows | yes |
 | 1,000 | 64.6 s | 93.1 s | 104.6 s | 37.9 s, 40,000 rows | yes |
 
+- The final code has D10.7 and D10.8; the other three rows are from before them. At 100 a second the two make no difference that can be seen (D10.7).
 - An event waits for bronze's next batch, then for the silver batch before its own, then for its own. So the length of a silver batch counts about one and a half times.
 
 **Where a silver batch's time goes** (about 40 rows a batch, two versions of the job always side by side on two copies of the same lake, middle of about 15 batches each):
@@ -4888,7 +4890,18 @@ On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker 
 - *Rejected: trust the lease alone.* Only one job writes while it holds the lease, but a table can also be changed by hand, and looking at the newest version costs one look into a folder.
 - *Tradeoff:* the ids of the open dead letters stay in Spark's memory between batches.
 - **The second change: the dead letters' step asks Spark once for all its counts,** not three times (by reason, already accepted, already there). Then the MERGE takes its rows from the same memory. The rows and the order of the writes are unchanged; the tests with crashes after each step say so.
-- **How many seconds the two changes save is not measured yet.** The test counts reads: over nine batches the watermark is read once instead of eight times, the open dead letters four times instead of eight. The side-by-side runs did not start, because the laptop's disk had less than the 14 GB that a run needs here.
+- The test counts reads: over nine batches the watermark is read once instead of eight times, the open dead letters four times instead of eight.
+- **What the two changes save (2026-12-27):** the job before them and after them side by side, on two copies of the same lake with 22 files, about 40 to 80 rows a batch, 28 to 32 batches each; then the new one alone. The middle of the batches:
+
+| Run | Without bad rows: before / after | With bad rows: before / after |
+|---|---|---|
+| side by side, old code first | 21.2 s / 19.1 s | 35.5 s / 32.7 s |
+| side by side, new code first | 20.0 s / 16.2 s | 36.1 s / 31.4 s |
+| new code alone | 15.8 s | 23.0 s |
+
+- **So 10 and 19 % without bad rows, 8 and 13 % with them.** On the mentor's machine it was 10 % (12.4 s to 11.1 s, alone). The goal, a small batch under 10 s, is missed.
+- **A part of the gain is lost again.** Without bad rows, both runs together: planning 7.5 s to 5.8 s, because the watermark is not read any more, and the resolutions 2.3 s to 0.8 s. But writing the control row went from 2.2 s to 3.6 s, most likely because the watermark's read had warmed up the same table, and now the write is the first to open it.
+- **At a steady 100 events a second nothing is gained:** a batch took 18.3 s before and 19.2 s after, an event 32.8 s and 32.9 s. The watermark's read (1.0 s) is gone there too, but the batches differ by more than that: in the first run they took 17.1 s in the first half and 21.3 s in the second. Every batch there has damaged events, so the open dead letters are read again each time, 0.8 s as before.
 
 ### D10.8 A silver batch has a limit in bytes (2026-12-26)
 - **Why:** while the job catches up, silver's batches grew to 280,000 messages, and a join no longer fitted into memory. The job ended, and every new start failed at the same batch, because it was already planned in the checkpoint (WHAT_BROKE).
@@ -4900,6 +4913,7 @@ On the laptop (8 threads, 11 GB for WSL), one Kafka broker, Spark with 4 worker 
   - *A kill:* the checkpoint holds the place inside the version, so the batch runs again with the same rows and the same split (tested).
   - *Replay:* it takes each dead letter's own watermark, never a bronze version.
   - *verify, `make optimize` and the catch-up check* do not take a version as read until its last file is read. When the job has caught up, that is always so.
+- **Small batches are not slower with it.** The new code of D10.7's side-by-side runs has this limit too, and it was the faster one in both orders.
 - **The way out for a job with such a batch in its checkpoint:** start it once with this fix, or once with a larger heap. Both were done with the lake that crashed:
 
 | Start | Result |

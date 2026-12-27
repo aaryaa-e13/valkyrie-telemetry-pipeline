@@ -15,7 +15,7 @@ into our five events. It uses no network and no Kafka, writes no file and prints
 .venv/bin/python -m research.real_matches.translate --raw realdata/raw
 ```
 
-**Slice R.2, sending them: ready and tested with invented matches, not run yet** (DR.4).
+**Done: slices R.2 to R.4, the run through Kafka, Spark, gold and a warehouse** (DR.4, [the numbers](../../docs/evidence/real-matches/)). The result is below.
 
 | Program | What it does |
 |---|---|
@@ -56,6 +56,27 @@ No player of a real match gets a score or a flag: the warehouse leaves out every
 | Dead letters because of "player 0" | 107: 7 kills and 100 purchases |
 | Dead letters with rules versions 1 to 3 | 11,606: `gold` is required, and no purchase has it |
 | **Dead letters with rules version 4** | **107**, the ones with "player 0" |
+
+## Through the pipeline (27 December 2026)
+
+Every number of the first four columns was written down before the run, but for one: of the 45, "0 to a few hundred" were expected to be late.
+
+| Step | Bronze | Silver | Late | Dead letters | Verify |
+|---|---|---|---|---|---|
+| The 5 oldest matches | 1,539 | 1,528 | 0 | 11 | PASS |
+| The other 45, the job killed with SIGKILL in the middle of a batch | 15,028 | 14,921 | 0 | 107 | PASS |
+| All 50 a second time | 30,056 | 14,921 | 0 | 107 | PASS for both first runs, again |
+| 10 matches that are older than all of those | 33,016 | 14,921 | 2,938 | 129 | PASS |
+
+- **Sending everything twice added nothing** but the raw copies in bronze.
+- **A backfill that comes too late is not lost:** all accepted events of the 10 older matches went to the late table, and gold reads it.
+- **The warehouse has all 60 matches,** complete, and each accepted event once: compared with gold and with the manifests, 0 differences.
+- **No player got a score or a flag,** and the gold spent is "not known" for all 600 seats, because the data has no price.
+- **Nothing real came through:** the lake, the logs, the manifests and the whole database were searched for every match id, player id and name of both folders. Found: 0. The values planted for the test were all found.
+- **What verify could not judge here:**
+  - *Being on time (R4, R5):* it judges that only in a run without expected dead letters, and each of these has some.
+  - *A good copy after a bad one (R15):* there was none.
+  - *The second sending (R11):* every event has two raw copies then, and with two copies this rule does not judge. So that sending is judged by its counts, in the table above.
 
 **Settled: rules version 4** keeps a purchase without a price, with the flag `price_unknown`. Its sums are
 "not known" (DR.3). A price is never guessed.

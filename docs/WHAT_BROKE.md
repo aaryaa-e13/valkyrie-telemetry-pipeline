@@ -1463,6 +1463,9 @@ Before the first commit I broke 14 things on purpose. Three stayed green, each f
 - **Not seen before,** because at 1 million events every health check got its answer in time.
 - **Lesson:** a check that looks at a program must not be able to hurt it. And a check is most likely to fail when the program is busy, so that is when it has to be harmless.
 
+### A registry test was red once on GitHub, because a message went to an address where nobody listens (found by the mentor)
+Kafka sends its clients to "localhost", and the test's client kept trying the IPv6 address of that name, so one of five messages had no answer after 10 seconds (`_MSG_TIMED_OUT`). The test now uses IPv4 only and waits 30 seconds; what it expects is unchanged.
+
 ## Phase 10c: before it is shown
 
 ### The registry was off at the very first start, and every message became a dead letter (found by the mentor)

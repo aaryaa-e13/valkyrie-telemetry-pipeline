@@ -66,3 +66,12 @@
 06:28:00 before c7-1: power Online, C: 10.7 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
 06:28:05 before c7-2: power Online, C: 10.6 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
 06:28:09 before c7-3: power Online, C: 10.6 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+08:28:52 before c7-1: power Online, C: 10.4 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+08:44:53 c7-1: 22 files, main first: exits {'main': 0, 'new': 0}, 836 s, machine 78.0 %
+08:44:58 before c7-2: power Online, C: 10.5 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+09:00:53 c7-2: 22 files, new first: exits {'new': 0, 'main': 0}, 836 s, machine 76.3 %
+09:00:58 before c7-3: power Online, C: 10.4 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+09:11:58 c7-3: 22 files, new first: exits {'new': 0}, 575 s, machine 46.2 %
+09:12:00 before r100final: power Online, C: 10.4 GiB free, running ['perf-registry', 'valkyrie-kafka', 'valkyrie-postgres']
+09:22:59 r100final: SENT {"topic": "perf-r100final", "sent": 60000, "from": 1798362778.8667424, "to": 1798363378.8630886, "per_second": 100.0, "worst_delay_ms": 6, "failed": 0, "left": 0}
+09:24:27 r100final: middle 32.9 s, 95 % 43.3 s, worst 49.605 s over 59984 rows; silver 32 batches, middle 19.16 s (first half 19.24, second 19.16), 2000.0 rows; all in 35 s after the last message; job 250.9 % of 400, machine 44.6 %; exit 0
