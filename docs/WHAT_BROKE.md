@@ -1481,3 +1481,9 @@ Kafka sends its clients to "localhost", and the test's client kept trying the IP
 - **Why nobody saw it before:** after the repair only the Spark tests that it touched ran on the laptop, and this one was not among them. The whole suite runs on GitHub before a merge, and there it stopped the merge.
 - **Fix:** the test gives its job no registry's address. What it expects is unchanged.
 - **Lesson:** a new refusal at the start can hide every refusal behind it. So after such a change every test that starts the real job has to run, not only the ones that the change touched.
+
+### One test file had filled its JVM's memory, and one run on GitHub was red
+- **What happened:** the 30th of the 31 tests in `test_dlq_oracle.py` failed on GitHub with an error inside a Spark task. On the mentor's machine all 31 passed, twice.
+- **Measured there, with the JVM's own log of its memory:** in the last third of the file up to 2,028 of 2,048 MB were in use. Once the JVM stopped everything to clean up, and 1,654 MB stayed. Every test copies a whole lake and checks it, and a test JVM keeps about 5 MB for each table that it ever opened (the known limit of Phase 3).
+- **Fix:** the twelve tests with a replay moved into a file of their own, `test_dlq_oracle_replay.py`. Each file gets a JVM of its own, so both halves start with an empty one. No test changed.
+- **Lesson:** a test file grows slowly, until one more test or another machine is too much. Then it fails somewhere, in a test that has nothing wrong. So look at the memory before you look at the test.
