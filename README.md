@@ -1020,13 +1020,14 @@ Measured on the laptop with generated Avro messages; nothing else computed besid
 | Question | Answer |
 |---|---|
 | How fast does the job catch up? | about 2,400 messages a second through silver (1 million waiting) |
-| How long does an event need at 100 a second? | 33 s in the middle, 51 s at worst |
+| How long does an event need at 100 a second? | 33 s in the middle, 50 s at worst |
 | And at 1,000 a second? | 65 s in the middle, 105 s at worst, and the job keeps up |
 | Gold, load and dbt over 1 million messages? | 89 s, 39 s and 85 s, with 0 differences |
 | And over 5 million? | 221 s, 454 s and 406 s, with 0 differences; Postgres had 1 GB for it |
 | And 5 million waiting messages, with a SIGKILL in the middle? | through in 41 minutes, every one of the 4,930,654 events once |
 | What is full first? | the processor |
-| Where does a silver batch of 40 rows spend its 18 seconds? | about 10 questions to Spark, 0.5 to 4 s each; the rows cost nothing |
+| Where does a silver batch of 40 rows spend its 16 to 19 seconds? | about 8 questions to Spark, most of them 0.5 to 4 s each; the rows cost nothing |
+| What did two changes to silver save ([D10.7](docs/DECISIONS.md))? | 10 and 19 % of a small batch in two runs, 8 and 13 % when it has bad rows; at 100 events a second nothing that can be seen |
 
 ### Known limits (Phase 10b)
 - **Postgres' usual 512 MB were enough for 1 million messages. For 5 million, give it 1 GB:** at the first try, with 512 MB, its own health check restarted it while dbt built ([WHAT_BROKE](docs/WHAT_BROKE.md)). The same command without the setting puts it back, and the data stays:
