@@ -33,6 +33,10 @@ the chaos rounds) stay on the laptop.
 On every push to main a second workflow builds dbt's page about the warehouse from the test lake and
 puts it on GitHub Pages (D10.9).
 
+On every push to main, and to a branch whose name begins with "v", a third one runs the README's five
+commands on a machine that has never seen the project (D10.10). It is a watchman: red means "look at
+it", not "do not merge".
+
 ## Repository layout
 
 | Path | Contents |

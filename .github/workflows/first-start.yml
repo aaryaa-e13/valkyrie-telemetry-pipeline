@@ -1,0 +1,40 @@
+# The README's five commands on a machine that has never seen the project (D10.10). On a laptop that
+# built it, images, packages and folders are there already, and the user id is the right one.
+# A watchman, not a gate: it downloads several GB from other people's servers, and a slow one must not
+# stop a merge. So never make it a required check. Red means: look at it.
+name: first-start
+
+on:
+  push:
+    branches: [main, "v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: first-start-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  first-start:
+    name: the README's five commands
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: false
+      - run: python3 .github/first_start.py
+      - name: the containers, and the last 80 lines of each
+        if: failure()
+        run: |
+          docker ps -a
+          for c in $(docker ps -aq); do
+            echo "== $(docker inspect -f '{{.Name}}: {{.State.Status}}, exit code {{.State.ExitCode}}' "$c")"
+            docker logs --tail 80 "$c" 2>&1 || true
+          done

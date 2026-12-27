@@ -51,6 +51,7 @@ make dashboard                      # http://127.0.0.1:8501
 In a fresh clone the five took 7 minutes ([the clock](docs/evidence/phase10c/fresh-clone.txt)), 5 of them `make demo`, whose last step
 is silent for more than 3 minutes. The images and packages were there already. The first time their download comes on top, and
 they need about 7 GB of disk.
+After every push to main GitHub runs these five commands on a machine that has never seen the project, and [each run's summary](https://github.com/aaryaa-e13/valkyrie-telemetry-pipeline/actions/workflows/first-start.yml) has the times.
 `make down` stops everything and keeps the data.
 
 Only looking? `make venv-dashboard && make dashboard DASHBOARD_SOURCE=snapshot` shows 3,667 simulated matches without Docker.
